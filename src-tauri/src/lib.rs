@@ -41,6 +41,30 @@ const HIDDEN_ARG: &str = "--hidden";
 /// Check for an update at once and, if there is one, install it and restart
 /// (support and the end-to-end update test; the same as pressing Restart).
 const UPDATE_NOW_ARG: &str = "--update-now";
+/// To the Ithmo that runs: start yourself again, as after an update. For the end-to-end test alone: no Ithmo
+/// that anybody downloads knows it.
+const RESTART_NOW_ARG: &str = "--restart-now";
+
+/// In the data folder: which version was started last. It's gone when somebody has pressed "Restart".
+const LAST_VERSION_FILE: &str = "last-version";
+
+/// Does this start come without its window? Only the one at login does. After an update, and when Ithmo
+/// starts itself again, the new one is given the words of the one before, also "quietly"; but there somebody
+/// has pressed a key, and waits for the window. (The updater has no way to change those words, and up to
+/// beta.5 it's the old version that writes them.) So the first start of a version is never a quiet one.
+fn comes_quietly(hidden: bool, last: Option<&str>, version: &str) -> bool {
+    hidden && last == Some(version)
+}
+
+/// Ithmo starts itself again: somebody has pressed a key for that. Its core has stopped by now.
+pub(crate) fn starts_again(app: &tauri::AppHandle) -> ! {
+    shell::QUITTING.store(true, Ordering::SeqCst);
+    instance::ending();
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join(LAST_VERSION_FILE));
+    }
+    app.restart()
+}
 
 /// A window as automation can reach it on Windows: Edge's WebDriver asks for a debugging port
 /// through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and wry's own browser arguments would otherwise
@@ -65,6 +89,9 @@ pub(crate) fn started_again(app: &tauri::AppHandle, args: &[String]) {
     let paths = send_with::paths_from_args(args);
     if !paths.is_empty() {
         send_with::add(app, paths)
+    } else if cfg!(debug_assertions) && args.iter().any(|a| a == RESTART_NOW_ARG) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { updates::starts_again(&app).await });
     } else if args.iter().any(|a| a == HIDDEN_ARG) {
         tracing::info!(target: "launch", "started quietly while it runs: nothing to show");
     } else {
@@ -232,6 +259,8 @@ pub fn run() {
             bridge::portal_save_settings,
             bridge::portal_send,
             bridge::portal_pick,
+            bridge::portal_ready,
+            bridge::portal_keep_ready,
             bridge::portal_describe,
             bridge::portal_preview,
             bridge::portal_thumbnail,
@@ -241,6 +270,8 @@ pub fn run() {
             bridge::portal_cancel,
             bridge::portal_continue,
             bridge::portal_send_the_rest,
+            bridge::portal_take_off,
+            bridge::portal_receive_into,
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,
@@ -258,6 +289,7 @@ pub fn run() {
             bridge::portal_update_check,
             bridge::portal_writing,
             bridge::portal_draft,
+            bridge::portal_is_private_copy,
             bridge::portal_keep_draft,
             bridge::portal_quit,
             bridge::portal_update_restart,
@@ -316,6 +348,14 @@ pub fn run() {
                 api.prevent_close();
                 instance::window_closed();
                 window::hide(window.app_handle(), "closed; Ithmo goes on without it");
+            }
+            // The pop-up is there for as long as Ithmo is. It has nothing to close it with, so this comes from
+            // outside ("End task", taskkill), and it would never have come up again
+            if window.label() == popup::LABEL
+                && let WindowEvent::CloseRequested { api, .. } = event
+                && !shell::QUITTING.load(Ordering::SeqCst)
+            {
+                api.prevent_close();
             }
             if window.label() == shell::MAIN
                 && let WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
@@ -399,9 +439,16 @@ pub fn run() {
             if !staged.is_empty() {
                 send_with::add(app.handle(), staged);
             }
-            if !std::env::args().any(|a| a == HIDDEN_ARG) {
+            let (version, last_version) = (app.package_info().version.to_string(), data_dir.join(LAST_VERSION_FILE));
+            let last = std::fs::read_to_string(&last_version).ok();
+            if !comes_quietly(std::env::args().any(|a| a == HIDDEN_ARG), last.as_deref(), &version) {
                 launch::step("window: showing");
                 window::show(app.handle(), "Ithmo started");
+            }
+            if last.as_deref() != Some(&version)
+                && let Err(e) = std::fs::write(&last_version, &version)
+            {
+                tracing::warn!(target: "launch", "which version this is couldn’t be written down: {e}");
             }
             window::changed(app.handle());
             instance::running(app.handle());
@@ -441,4 +488,17 @@ pub fn run() {
                 let _ = app;
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_start_at_login_comes_without_the_window() {
+        assert!(comes_quietly(true, Some("0.6.0-beta.6"), "0.6.0-beta.6"), "at login");
+        assert!(!comes_quietly(false, Some("0.6.0-beta.6"), "0.6.0-beta.6"), "by a person");
+        assert!(!comes_quietly(true, Some("0.6.0-beta.6"), "0.6.0-beta.7"), "after an update");
+        assert!(!comes_quietly(true, None, "0.6.0-beta.6"), "after one from beta.5, or it has started itself again");
+    }
 }

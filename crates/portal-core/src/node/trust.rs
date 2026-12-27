@@ -525,7 +525,7 @@ impl Node {
             accepts: Some(accepts),
             kind: Some(self.form().kind),
             system: Some(self.os_version.clone()),
-            one_folder: None,
+            one_folder: Some(self.keeps_many_together()),
         });
     }
 
@@ -561,19 +561,16 @@ impl Node {
                 s.folder_per_device = f;
             }
             if let Some(m) = patch.receive_mode {
-                // Each choice has its own default folder until one is chosen.
+                // In the same folder: the Ithmo folder is one inside it
                 let was = s.receive_mode.unwrap_or_default();
                 if patch.receive_dir.is_none() && m != was {
-                    let (old_default, new_default) = (default_dir(was), default_dir(m));
-                    if s.receive_dir == old_default {
-                        s.receive_dir = new_default;
-                    }
+                    s.receive_dir = super::put_away::receive_dir_as(was, &s.receive_dir, m);
                 }
                 s.receive_mode = Some(m);
-                s.place_asked = true;
+                s.ask_place = false;
             }
             if let Some(asked) = patch.place_asked {
-                s.place_asked = asked;
+                s.ask_place = !asked;
             }
             if let Some(m) = patch.many {
                 s.many = m;
@@ -609,6 +606,15 @@ impl Node {
         }
         if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
             self.answered_in_settings();
+        }
+        if let Some(many) = patch.many {
+            self.every_time_is(many);
+        }
+        // How many at once arrive here: the other computers may say so before they send (Mission 12 §15)
+        if patch.receive_mode.is_some() || patch.many.is_some() {
+            for link in self.links.values() {
+                self.send_status(link);
+            }
         }
         match patch.clipboard_sync {
             Some(true) => {

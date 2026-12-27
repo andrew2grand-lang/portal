@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { system } from './lib/system.mjs'
 import { addRule, freeze, markFile, ps, rulesFor, rulesWrong, startAs, webviews } from './windows.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32') {
@@ -105,6 +106,18 @@ try {
     ps(`Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${loginLine()}' } | Out-Null`)
     const quiet = await until(() => /launch: ready/.test(logFrom(offset)), 60000)
     check('  started with just that line, as Windows does: one Ithmo, and it stays quiet', !!quiet && running().length === 1 && !/window: showing/.test(logFrom(offset)), `${running().length} running`)
+    // …with its icon beside the clock, and its window opens when somebody opens it
+    const desk = await system()
+    const looks = async () => (await desk.ask('ithmos')).all
+    const said = (all) => all.map((i) => `${i.id}: ${i.shown} of ${i.windows} windows on screen, ${i.icons} icons`).join('; ')
+    const there = await looks()
+    check('  its icon is beside the clock, and no window on screen', there.length === 1 && there[0].icons === 1 && there[0].shown === 0, said(there))
+    const again = spawn(app, [], { stdio: 'ignore' })
+    await new Promise((r) => again.on('exit', r))
+    await sleep(1500)
+    const now = await looks()
+    check('  opened by a person: its window, and still that one Ithmo', now.length === 1 && now[0].id === there[0]?.id && now[0].shown === 1, said(now))
+    desk.close()
   }
 
   // Mission 12, item 32: several older ones at once, each of them whole (the owner's PC had eight). They came

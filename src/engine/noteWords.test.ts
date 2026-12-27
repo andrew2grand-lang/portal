@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
 import type { Action, NoteDoes, Peer, World } from './types'
 
@@ -20,6 +20,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   cancel: { type: 'cancel', id: transferId('01') },
   continue: { type: 'continue', id: transferId('01') },
   sendTheRest: { type: 'sendTheRest', id: transferId('01') },
+  takeOff: { type: 'takeOff', id: transferId('01'), ids: null },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
   tryNow: { type: 'tryNow', id: B },
@@ -126,6 +127,9 @@ const every: [string, NoteWords][] = [
   ['nothing ticked', nothingTicked],
   ['not added', notAdded(1)],
   ['not added, several', notAdded(12)],
+  ['a folder not added', foldersNotAdded(1)],
+  ['folders not added', foldersNotAdded(12)],
+  ['folders that may be missing', foldersNotAdded(null)],
   ['start', startNote(true)],
   ['start, in part', startNote(false)],
   ...[
@@ -326,6 +330,6 @@ describe('one thing after another', () => {
   it('names the computer and the folder it’s about', () => {
     expect(said(EXAMPLES.removePeer).title.words).toBe('Desk PC wasn’t removed')
     expect(said(EXAMPLES.renamePeer).line).toBe('It’s still called Desk PC.')
-    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to sam/Downloads.')
+    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to Downloads.')
   })
 })

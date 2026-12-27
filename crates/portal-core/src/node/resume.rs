@@ -30,6 +30,7 @@ use crate::store::{Many, ReceiveMode};
 use crate::transfer::finish::{self, Undone};
 use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
+use crate::transfer::put_away::MANY;
 use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
 use crate::transfer::{Failure, UNKNOWN, away, recv, send};
@@ -105,6 +106,7 @@ impl Node {
         let keep_many = straight && s.many == Many::Folder;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let into = t.own_folders_in_all().into_iter().next();
+        t.one_folder = keep_many && (into.is_some() || from.state.offer.items.len() > MANY);
         t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
@@ -145,6 +147,7 @@ impl Node {
                 let asks = asks.clone();
                 tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
             }),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -199,6 +202,7 @@ impl Node {
             }),
             cloud,
             coming: t.coming.clone(),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {

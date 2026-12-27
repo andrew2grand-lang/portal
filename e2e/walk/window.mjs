@@ -249,7 +249,7 @@ export async function closing(t) {
       await end()
       // (a connection that breaks is "reconnecting" there)
       await studio.event('transfer', (x) => x.id === id && x.shown && x.shown !== 'moving', 5000).then(({ shown }) => {
-        if (!/^(asleep|closed)$/.test(shown)) throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
+        if (shown !== 'closed') throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
       })
     })
     studio.line.rate = Infinity
@@ -260,7 +260,7 @@ export async function closing(t) {
   await check('Quit beside the clock during a send: the other computer reads that it’s closed there, and the rest goes by itself later', closes(() => system.tray('Quit Ithmo')))
   await check('The session ends during a send: the same, and Ithmo holds nothing up', closes(async () => {
     const took = await system.endsSession()
-    if (took > 1500) throw new Error(`Windows waited ${took} ms for it`)
+    if (took > 1000) throw new Error(`Windows waited ${took} ms for it`)
   }))
   await until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
 }
@@ -289,16 +289,17 @@ export async function losing(t) {
     await t.crash()
     await comesBack(lines)
   })
-  await check('Kept on the Shelf, and ended by force: it’s on the Shelf, and not in the box again', async () => {
+  // (at once: the Shelf's file may not be on the drive yet, and until it is the draft still has the text)
+  await check('Kept on the Shelf, and ended by force at that moment: it’s on the Shelf or in the box, never gone, and never twice', async () => {
     await page.press({ name: 'Add', place: 'Shelf' }, 'it’s kept, and the box is empty', async () => (await inBox()) === '')
-    await sleep(500)
     await t.crash()
     await t.go('Shelf', 'Shelf')
     await sleep(1000)
-    if (await inBox()) throw new Error(`the box has “${await inBox()}”`)
     const there = (await page.snap()).shelf.filter((i) => i.preview?.startsWith('Flat viewing, Saturday'))
-    if (there.length !== 1) throw new Error(`it’s on the Shelf ${there.length} times`)
-    await page.invoke('portal_shelf_remove', { ids: [there[0].id] })
+    const again = await inBox()
+    if (there.length + (again ? 1 : 0) !== 1 || (again && again !== lines)) throw new Error(`it’s on the Shelf ${there.length} times, and the box has “${again}”`)
+    if (again) await types('')
+    else await page.invoke('portal_shelf_remove', { ids: [there[0].id] })
   })
   if (!system.tray) return t.home()
   await check('Quit with a note that isn’t private: nothing is asked, and it’s there again', async () => {
@@ -319,14 +320,25 @@ export async function losing(t) {
     await sleep(500)
     if (!t.running()) throw new Error('it quit all the same')
   }
-  await t.go('Shelf', 'Shelf')
-  await page.press(lock, 'the lock is closed', async () => (await page.find(lock)).on === true)
+  const closes = () => page.press(lock, 'the lock is closed', async () => (await page.find(lock)).on === true)
+  const sealed = join(folders.data, 'draft.sealed')
+  const nowhere = () => {
+    const holds = [folders.data, folders.page].flatMap((dir) => filesWith(dir, words))
+    if (holds.length) throw new Error(`it’s in ${holds.join(', ')}`)
+    if (existsSync(sealed)) throw new Error('something typed is written down')
+  }
+  await check('Typed first, and locked then: what was written down of it is gone', async () => {
+    await types(words)
+    await until('it’s written down as long as it isn’t private', () => existsSync(sealed), 3000)
+    await closes()
+    await until('nothing is written down any more', () => !existsSync(sealed), 3000)
+    nowhere()
+  })
+  if (!(await page.find(lock)).on) await closes()
   await types(words)
   await check('A private note that’s typed: no file of Ithmo’s holds a word of it', async () => {
     await sleep(1000)
-    const holds = [folders.data, folders.page].flatMap((dir) => filesWith(dir, words))
-    if (holds.length) throw new Error(`it’s in ${holds.join(', ')}`)
-    if (existsSync(join(folders.data, 'draft.sealed'))) throw new Error('something typed is written down')
+    nowhere()
   })
   await check('Quit beside the clock, with a private note that isn’t kept and the window closed: it asks first; Go back', async () => {
     await closeWindow(t)

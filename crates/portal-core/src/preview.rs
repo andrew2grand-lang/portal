@@ -44,6 +44,26 @@ pub fn image_preview(path: &Path) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
+/// How many pixels the longer side of this picture has, as far as it matters (`transfer::cover`): None if this
+/// computer can't tell.
+pub fn longer_side(path: &Path) -> Option<u32> {
+    if portal_sys::fs::only_in_cloud(path) {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // (ImageIO makes it smaller, never larger: what comes back is the size of a small one)
+        let png = portal_sys::image::preview_png(path, crate::transfer::cover::LEAST_PX)?;
+        let side = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?));
+        Some(side(16)?.max(side(20)?))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+        reader.into_dimensions().ok().map(|(w, h)| w.max(h))
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn render(path: &Path) -> Option<Vec<u8>> {
     portal_sys::image::preview_png(path, PREVIEW_PX)

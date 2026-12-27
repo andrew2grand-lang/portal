@@ -245,6 +245,21 @@ pub struct PickedView {
     pub paths: Vec<std::path::PathBuf>,
     /// So many more were marked and have no place on a disk: that's said, never left out in silence.
     pub left_out: usize,
+    /// So many folders were marked and aren't among them. None: some may have been, Windows didn't say.
+    pub folders: Option<usize>,
+}
+
+/// What's under Ready to send, by its paths. The window's page can be loaded anew, or made anew with its whole
+/// window (Mission 12, item 32): it asks for them then. Only for as long as Ithmo runs.
+#[tauri::command]
+pub fn portal_ready() -> Vec<String> {
+    crate::send_with::ready()
+}
+
+/// …and that's what's there now.
+#[tauri::command]
+pub fn portal_keep_ready(paths: Vec<String>) {
+    crate::send_with::keep_ready(paths);
 }
 
 /// Windows: Add files, which takes the folders that are marked, too (Mission 12, item 31). None: Cancel.
@@ -262,7 +277,10 @@ pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out }))
+        if picked.as_ref().is_some_and(|p| p.folders.is_none()) {
+            tracing::warn!(target: "window", "the file dialog didn’t say what’s marked: folders may be missing");
+        }
+        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out, folders: p.folders }))
     }
     #[cfg(not(windows))]
     {
@@ -289,6 +307,7 @@ pub async fn portal_describe(
                         folder: i.kind == portal_core::proto::ItemKind::Folder,
                         bytes: i.bytes,
                         files: i.files,
+                        off: false,
                     },
                     cloud: up.map(|c| UpThereView { place: c.place, files: c.files, bytes: c.bytes, room: c.room }),
                 })
@@ -370,6 +389,26 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId)
 #[tauri::command]
 pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.send_the_rest(transfer_id).await
+}
+
+/// A folder was picked for received files, in Settings or on Received (Mission 12 §16).
+#[tauri::command]
+pub async fn portal_receive_into(
+    bridge: State<'_, Bridge>,
+    dir: String,
+    transfer_id: Option<TransferId>,
+) -> Result<(), String> {
+    bridge.core.receive_into(dir.into(), transfer_id).await
+}
+
+/// × on something that was added to a send, or on all of it (Mission 12 §17).
+#[tauri::command]
+pub async fn portal_take_off(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+    ids: Option<Vec<u64>>,
+) -> Result<(), String> {
+    bridge.core.take_off(transfer_id, ids).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
@@ -517,6 +556,13 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn portal_draft(bridge: State<'_, Bridge>) -> portal_core::draft::Draft {
     bridge.core.draft()
+}
+
+/// Something was pasted into a note: is it a private copy? Then its lock closes
+/// before a word of it is written down.
+#[tauri::command]
+pub async fn portal_is_private_copy(bridge: State<'_, Bridge>, text: String) -> Result<bool, String> {
+    Ok(bridge.core.is_private_copy(&text).await)
 }
 
 /// That's what's typed there by now: it's written down, never anything

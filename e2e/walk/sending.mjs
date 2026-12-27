@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac, win } from '../lib/app.mjs'
 import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
-import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
+import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, takesOff, twins, waits } from './common.mjs'
 
 /** What Ithmo writes into a report from the ⓘ beside a speed */
 export const WAS_SLOW = /^(Sending to|Receiving from) .+ was slow(: [\d.,]+ \S+|,) over .+\.$/
@@ -31,6 +31,11 @@ export async function sendList(t) {
       await picks(t, { name: 'Add folder', role: 'menuitem' }, true)
       if (await page.has({ name: 'Add folder', role: 'menuitem' })) await page.key('Escape')
     })
+  await check('The send list: the page is loaded anew (its process had crashed), and what’s on it is still there', async () => {
+    const before = await page.heading()
+    await page.exec('location.reload()')
+    await until('the list is there again', async () => (await page.on(before)) && (await page.has('Remove budget.xlsx')) && !(await page.has('Remove holiday.jpg')), 15_000)
+  })
   await check('The send list: Clear', () => page.press('Clear', 'the list is empty, and it’s the Send screen again', () => page.on(`Send to ${studio.name}`)))
   await check('A long send list draws only what’s in view: scrolled to, one goes with its ×, the last one with End and Delete, and then the mouse again; the others are sent', async () => {
     const photos = [...Array(60).keys()].map((i) => files.file(`photo ${String(i + 1).padStart(2, '0')}.txt`, 200 + i))
@@ -108,6 +113,31 @@ async function markedAndAdded(t) {
     await until('the folder is open', async () => (await system.ask('dialog')).items.length === 2, 10_000)
     await system.ask('dialog goes to', { path: join(dirname(four[0]), bills, 'may.txt') })
     await until('the file that was typed is on the send list', async () => (await page.on('1 item')) && (await page.says('may')) && !(await system.picker()), 10_000)
+    await t.home()
+  })
+  // The keyboard: Enter on a folder opens it, as in every dialog of Windows'. Files among them are added
+  await check('Add files: Enter on a marked folder opens it, and Enter with a file and a folder marked adds both', async () => {
+    await opens()
+    await system.ask('dialog mark', { names: [bills] })
+    await system.ask('dialog focus', { name: bills })
+    await system.ask('keys', { codes: [13] })
+    await until('the folder is open', async () => (await system.ask('dialog')).items.length === 2, 10_000)
+    await opens()
+    await system.ask('dialog mark', { names: [plan, photos] })
+    await system.ask('keys', { codes: [13] })
+    await until('both are on the send list', async () => (await page.on('2 items')) && !(await system.picker()), 10_000)
+    await t.home()
+  })
+  // (as soon as something is typed, Windows takes the mark off the folder, in plain sight: nothing goes missing
+  // in silence. Should another Windows leave it, Ithmo says "1 folder wasn’t added": portal-sys/src/pick.rs)
+  await check('Add files: a folder is marked, and then a file’s name typed: the mark goes, and the file is added', async () => {
+    await opens()
+    await system.ask('dialog mark', { names: [photos] })
+    await system.ask('dialog type', { text: note })
+    const { names: marked } = await system.ask('dialog marked')
+    if (marked.length) throw new Error(`still marked: ${marked.join(', ')}`)
+    await system.ask('dialog key')
+    await until('the file is on the send list', async () => (await page.on('1 item')) && !(await system.picker()), 10_000)
     await t.home()
   })
   if (await system.picker()) await system.closePicker()
@@ -406,7 +436,14 @@ export async function adding(t) {
     for (const names of [['afterwards.txt'], ['later.txt', 'later still.txt']]) {
       const them = names.length === 1 ? 'It' : 'They'
       await add(asked, ...names.map((name) => files.file(name)))
-      await page.press({ name: /^Don’t send the \d+ added items?$/, place: under }, `${them.toLowerCase()} won’t go, and the first goes on`, async () => !(await page.snap()).next.length && (await total()) === alone && !(await page.says('added.')) && page.on(under))
+      await until(`${them.toLowerCase()} can be listed`, async () => (await t.transfer(studio)).added?.things?.length === names.length)
+      if (names.length > 1) {
+        // One of them by its own ×, in the list that opens under the line
+        await page.press({ name: 'Show what was added', place: under }, 'each of them is there', async () => (await page.has({ name: `Remove ${names[0]}`, place: under })) && !!(await page.has({ name: `Remove ${names[1]}`, place: under })))
+        await takesOff(t, under, names[0], async () => (await page.says(`1 more item added. ${asked}`)) && (await page.snap()).next.flatMap((n) => n.names).join() === names[1])
+        await page.press({ name: 'Hide what was added', place: under }, 'the list closes', async () => !(await page.has({ name: `Remove ${names[1]}`, place: under })))
+      }
+      await takesOff(t, under, 'the 1 added item', async () => !(await page.snap()).next.length && (await total()) === alone && !(await page.says('added.')) && page.on(under))
     }
   })
   await check('Added, and nobody takes them back: they follow by themselves on the same screen, and Sent counts them all', async () => {

@@ -51,11 +51,46 @@ pub struct NextUp {
     /// It couldn't join a send that was under way: it goes on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
+    /// Sent to several computers in one go: the same round as with the others (`say_sent`).
+    #[serde(skip)]
+    pub round: Option<TransferId>,
+    /// Which of what was picked each of the `paths` was, once some of it was
+    /// taken off (Mission 12 §17); until then it's its place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<u32>,
 }
+
+/// A number for one thing that was added, the same for as long as it's here (`proto::AddedThing`).
+const PLACES: u32 = 20;
 
 impl NextUp {
     pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
-        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false }
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, round: None, places: Vec::new() }
+    }
+
+    /// Each thing, by its number.
+    pub fn things(&self) -> impl Iterator<Item = (u64, &PathBuf)> {
+        let place = |i: usize| self.places.get(i).map_or(i as u64, |p| u64::from(*p));
+        self.paths.iter().enumerate().map(move |(i, path)| ((self.id.0 << PLACES) | place(i), path))
+    }
+
+    /// Without these: how many that were.
+    pub fn take_off(&mut self, those: &dyn Fn(u64) -> bool) -> usize {
+        let before = self.paths.len();
+        let left: Vec<(u32, PathBuf)> = self
+            .things()
+            .filter(|(thing, _)| !those(*thing))
+            .map(|(thing, path)| ((thing & ((1 << PLACES) - 1)) as u32, path.clone()))
+            .collect();
+        if left.len() < before {
+            (self.places, self.paths) = left.into_iter().unzip();
+        }
+        before - self.paths.len()
+    }
+
+    /// Whose thing that is.
+    pub fn of(thing: u64) -> NextId {
+        NextId(thing >> PLACES)
     }
 }
 
@@ -170,7 +205,7 @@ impl Node {
     }
 
     /// Files for a busy device: they go next, or join what goes there already.
-    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>) {
+    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>, round: Option<TransferId>) {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
         let text = match self.active_with(&peer) {
@@ -178,7 +213,7 @@ impl Node {
             _ => format!("Next for {name}: it starts when the current transfer finishes"),
         };
         let n = NextUp::new(NextId(self.next_id), peer.clone(), paths, self.queue_clock());
-        self.next.items.push(n);
+        self.next.items.push(NextUp { round, ..n });
         self.say("next", text, None, None);
         self.next_changed(&peer);
     }
@@ -228,7 +263,9 @@ impl Node {
     pub(super) fn tell_next_on_link(&mut self, peer: &DeviceId) {
         self.tell_next_inner(peer, true);
         self.waiting_changed(peer);
+        self.tell_added(peer);
         self.tell_more(peer);
+        self.tell_taken_off(peer);
     }
 
     fn tell_next_inner(&mut self, peer: &DeviceId, force: bool) {

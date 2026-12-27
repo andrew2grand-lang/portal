@@ -47,6 +47,13 @@ async fn never(node: &TestNode, what: &str, for_: Duration, pred: impl Fn(&Snaps
     }
 }
 
+/// Quit: its folder, for whatever comes next.
+async fn quit(node: TestNode) -> tempfile::TempDir {
+    node.core.shutdown().await;
+    let TestNode { dir, .. } = node;
+    dir
+}
+
 async fn restart(node: TestNode) -> TestNode {
     let (name, port) = (node.name.clone(), node.port);
     node.core.shutdown().await;
@@ -444,6 +451,143 @@ async fn nothing_private_that_was_typed_is_written_anywhere() {
     assert_no_plaintext(a.dir.path(), "Milk, eggs");
     let lines: Vec<String> = a.drain_lines().iter().map(|l| format!("{l:?}")).collect();
     assert!(lines.iter().all(|l| !l.contains(SECRET) && !l.contains("Milk, eggs")), "a log line has what was typed");
+}
+
+/// "Kept" is said as soon as the Shelf has it, and the drive may take a second
+/// or two longer. Until its file is there the draft still has the text: ended
+/// by force in between, it was in neither of the two (the review of Mission 12).
+#[tokio::test]
+async fn what_went_to_the_shelf_stays_in_the_draft_until_it_is_on_the_drive() {
+    let slow = Duration::from_millis(1500);
+    let a = start("MacBook Pro", |_| {}).await;
+    a.core.shelf_add("", "Harbour walk, Sunday", false).await.unwrap();
+    let id = id_of(&a, "Harbour walk, Sunday").await;
+    let dir = quit(a).await;
+    let a = start_in("MacBook Pro", dir, |c| c.fault_slow_saves = Some(slow)).await;
+
+    let was = Seen { stamp: 1, text: "Harbour walk, Sunday".into(), private: false };
+    let change = Unsaved { id: id.clone(), text: "Harbour walk, Monday".into(), was };
+    a.core.keep_draft(Draft { changes: vec![change], ..typed(TYPED) });
+    assert!(a.core.draft_written());
+    // Add, and Save on the item's page: the window empties both as soon as it hears that they're kept
+    a.core.shelf_add("", TYPED, false).await.unwrap();
+    a.core.shelf_edit(&id, None, Some("Harbour walk, Monday".into())).await.unwrap();
+    a.core.keep_draft(typed("the next note"));
+    assert_eq!(a.core.draft(), typed("the next note"), "a window that’s loaded again gets only what isn’t kept");
+    a.core.draft_written();
+    let ended = as_it_is(&a);
+    // It's on the drive a moment later, and then it's nowhere else
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let next = start_in("MacBook Pro", as_it_is(&a), |_| {}).await;
+        let there = next.core.snapshot().await.unwrap();
+        if has(&there, "Harbour walk, Monday") && there.shelf.len() == 2 && next.core.draft() == typed("the next note")
+        {
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "it never is on the Shelf alone: {:?}", next.core.draft());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // Ended by force right after "kept": nothing is lost
+    let next = start_in("MacBook Pro", ended, |_| {}).await;
+    let (there, draft) = (next.core.snapshot().await.unwrap(), next.core.draft());
+    let kept: Vec<String> = there.shelf.iter().filter_map(|i| i.preview.clone()).collect();
+    assert!(
+        draft.note.contains(TYPED) || kept.iter().any(|t| t.starts_with("Flat viewing")),
+        "the note is gone: {draft:?}"
+    );
+    assert!(draft.note.contains("the next note"), "what was typed on is gone: {draft:?}");
+    let saved = kept.iter().any(|t| t == "Harbour walk, Monday");
+    assert!(saved || draft.changes.iter().any(|c| c.text == "Harbour walk, Monday"), "the change is gone: {draft:?}");
+}
+
+/// Ended between the two, a text is on the Shelf and in the draft: it's kept,
+/// so it isn't in the box once more.
+#[tokio::test]
+async fn what_is_on_the_shelf_already_is_not_in_the_box_again() {
+    let a = start("MacBook Pro", |_| {}).await;
+    a.core.keep_draft(typed(TYPED));
+    assert!(a.core.draft_written());
+    let ended = as_it_is(&a);
+    a.core.shelf_add("", TYPED, false).await.unwrap();
+    let dir = quit(a).await;
+    for f in ["shelf.sealed", "shelf.key"] {
+        std::fs::copy(dir.path().join(f), ended.path().join(f)).unwrap();
+    }
+    let next = start_in("MacBook Pro", ended, |_| {}).await;
+    assert_eq!(next.core.snapshot().await.unwrap().shelf.len(), 1);
+    assert_eq!(next.core.draft(), Draft::default());
+}
+
+/// An item that's locked on the other computer while its new text isn't saved
+/// here: what was typed and what it said were both still in the draft's file.
+#[tokio::test]
+async fn a_text_that_is_locked_on_another_computer_leaves_the_draft() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+    a.core.shelf_add("", "Harbour walk, Sunday", false).await.unwrap();
+    let id = id_of(&a, "Harbour walk, Sunday").await;
+    b.wait_for("there too", |s| has(s, "Harbour walk, Sunday")).await;
+    let was = Seen { stamp: 1, text: "Harbour walk, Sunday".into(), private: false };
+    let change = Unsaved { id: id.clone(), text: "Harbour walk, Monday".into(), was };
+    let both = Draft { changes: vec![change], ..typed("Milk") };
+    a.core.keep_draft(both.clone());
+    assert!(a.core.draft_written());
+
+    b.core.shelf_edit_page(&id, None, None, Some(true), None).await.unwrap();
+    a.wait_for("locked here too", |s| s.shelf.iter().any(|i| i.private)).await;
+    assert_eq!(a.core.draft(), typed("Milk"), "it’s still taken for one that may be written down");
+    assert!(a.core.draft_written());
+    let next = start_in("MacBook Pro", as_it_is(&a), |_| {}).await;
+    assert_eq!(next.core.draft(), typed("Milk"));
+    // A window that hasn't heard of the lock yet hands it over once more
+    a.core.keep_draft(both);
+    assert!(a.core.draft_written());
+    assert_eq!(a.core.draft(), typed("Milk"));
+}
+
+/// A full disk, or a virus scanner that has the file open: the next one can't
+/// be written, and that was the end of the last good one, too.
+#[test]
+fn a_write_that_fails_leaves_the_last_good_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = Drafts::open(dir.path(), Duration::ZERO);
+    drafts.keep(typed("Milk"));
+    assert!(drafts.written(Duration::from_secs(5)));
+    // (nothing can be sealed without the key: as good as a disk that's full)
+    let (key, away) = (dir.path().join("draft.key"), dir.path().join("away"));
+    std::fs::rename(&key, &away).unwrap();
+    std::fs::create_dir(&key).unwrap();
+    drafts.keep(typed("Milk, eggs"));
+    assert!(!drafts.written(Duration::from_secs(5)));
+    assert!(Drafts::file(dir.path()).exists(), "the last good one is gone");
+    // What was taken out must go all the same: it may be private by now
+    drafts.keep(Draft::default());
+    drafts.written(Duration::from_secs(5));
+    assert!(!Drafts::file(dir.path()).exists());
+}
+
+/// A key that can't be read for a moment (a virus scanner has it open) isn't
+/// one that's no good: text and key were both deleted.
+#[test]
+fn a_key_that_cant_be_read_for_a_moment_costs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = Drafts::open(dir.path(), Duration::ZERO);
+    drafts.keep(typed("Milk"));
+    assert!(drafts.written(Duration::from_secs(5)));
+    let (key, away) = (dir.path().join("draft.key"), dir.path().join("away"));
+    std::fs::rename(&key, &away).unwrap();
+    std::fs::create_dir(&key).unwrap();
+    let back = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::remove_dir(&key).unwrap();
+        std::fs::rename(&away, &key).unwrap();
+    });
+    let next = Drafts::open(dir.path(), Duration::ZERO);
+    back.join().unwrap();
+    assert_eq!(next.now(), typed("Milk"));
 }
 
 #[test]

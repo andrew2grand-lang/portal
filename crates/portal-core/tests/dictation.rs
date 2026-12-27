@@ -273,6 +273,43 @@ async fn a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating() {
     }
 }
 
+/// Review of item 19: Ithmo looks at the clipboard in the moment between Copy on Received putting the file
+/// there and saying so. It's one picture file then, and nobody's own copy.
+#[tokio::test]
+async fn copy_on_a_delivery_never_sends_it_back_however_long_the_clipboard_takes() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mut t = two_with(clip).await;
+        let shot = t.mac.dir.path().join("Screenshot 1.png");
+        std::fs::write(&shot, screenshot().png.unwrap()).unwrap();
+        t.mac.core.send(&t.pc.id().await, vec![shot]).await.unwrap();
+        t.pc.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+        t.pc.accept(false).await;
+        let s = t.pc.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+        t.on_pc.slow_to_write(1500);
+        t.pc.core.copy_received(s.transfer().unwrap().id).await.unwrap();
+        tokio::time::sleep(ms(1500)).await;
+        assert_eq!(t.on_mac.current(), Read::Empty, "it went back to where it came from");
+    }
+}
+
+/// Review of item 3: an app that changes the clipboard twice for one copy, a few milliseconds apart. Somebody
+/// copies the same words in it once more, since the other computer has something else by now.
+#[tokio::test]
+async fn copied_once_more_in_an_app_that_changes_the_clipboard_twice_goes_again() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let t = two_with(clip).await;
+        for n in 1..=3 {
+            t.on_mac.copy(text("what the Mac has now"));
+            tokio::time::sleep(ms(1700)).await;
+            t.on_pc.copy(text("the same words"));
+            tokio::time::sleep(ms(5)).await;
+            t.on_pc.copy(text("the same words"));
+            tokio::time::sleep(ms(1700)).await;
+            assert!(holds(&t.on_mac, &text("the same words")), "time {n}: {:?}", t.on_pc);
+        }
+    }
+}
+
 /// Dictated words that are there for longer than most, 1.3 s: nobody copied them, whenever Ithmo happens to look.
 #[tokio::test]
 async fn dictated_words_that_stay_a_little_longer_arent_said_either() {

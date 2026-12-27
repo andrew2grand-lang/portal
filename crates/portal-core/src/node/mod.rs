@@ -23,6 +23,7 @@ mod resume;
 mod shelf;
 mod speedline;
 mod system;
+mod take_off;
 mod trust;
 mod who;
 mod xfer;
@@ -175,6 +176,8 @@ pub struct Config {
     /// Tests: speak like a version from before Mission 11, which keeps one
     /// link to a computer and can't move a transfer to another.
     pub fault_cannot_move: bool,
+    /// …or can move and grow, but knows nothing of what beta.6 brought (`CAN_CLOUD`, `CAN_TAKE_OFF`).
+    pub fault_cannot_take_off: bool,
     /// Tests: the network this computer is on, which the test can change.
     pub fault_place: Option<FaultPlace>,
     /// Tests: this computer has slept for so many milliseconds in all (its
@@ -246,6 +249,7 @@ impl Config {
             fault_no_goodbye: false,
             fault_clock_ahead: None,
             fault_cannot_move: false,
+            fault_cannot_take_off: false,
             fault_place: None,
             fault_slept: None,
             fault_hears_wakes: false,
@@ -314,9 +318,11 @@ enum Cmd {
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<bool>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
+    TakeOff(TransferId, Option<Vec<u64>>, oneshot::Sender<Result<(), String>>),
+    ReceiveInto(PathBuf, Option<TransferId>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
@@ -325,6 +331,7 @@ enum Cmd {
     Resume(TransferId),
     UnqueueNext(NextId),
     ShelfAdd(String, String, bool, oneshot::Sender<Result<(), String>>),
+    IsPrivateCopy(String, oneshot::Sender<bool>),
     ShelfEdit(
         ShelfId,
         Option<String>,
@@ -394,10 +401,9 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
-        let data_dir = cfg.data_dir.clone();
-        let node = Node::new(cfg, events_tx).await?;
+        let drafts = Arc::new(Drafts::open(&cfg.data_dir, draft::PAUSE));
+        let node = Node::new(cfg, events_tx, drafts.clone()).await?;
         tokio::spawn(node.run(cmd_rx));
-        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
         Ok((Core { tx: cmd_tx, drafts }, events_rx))
     }
 
@@ -634,12 +640,14 @@ impl Core {
         self.shutdown_within(why, QUIT_WITHIN).await;
     }
 
-    /// …in this time: a computer that's being shut down gives nobody longer.
-    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
+    /// …in this time: a computer that's being shut down gives nobody longer. Was it enough? The other computers
+    /// have heard goodbye, and everything is saved.
+    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) -> bool {
         // (at the same time: what's typed is written down, whatever the rest of it waits for)
         let drafts = self.drafts.clone();
         let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
+        let (done, _) = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
+        done.unwrap_or(false)
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -676,6 +684,21 @@ impl Core {
         self.call(|tx| Cmd::SendTheRest(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// × on something that was added to a send under way, or on all of it (`None`), on either side (Mission 12 §17).
+    pub async fn take_off(&self, tid: TransferId, ids: Option<Vec<u64>>) -> Result<(), String> {
+        self.call(|tx| Cmd::TakeOff(tid, ids, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// A folder was picked for received files: in Settings, or on Received, where the first delivery (`tid`) goes
+    /// there, too. One that nothing can be saved in is turned down with the reason, and the old one stays
+    /// (Mission 12 §16).
+    pub async fn receive_into(&self, dir: PathBuf, tid: Option<TransferId>) -> Result<(), String> {
+        let look = dir.clone();
+        tokio::task::spawn_blocking(move || put_away::takes_files(&look)).await.map_err(|e| e.to_string())??;
+        let _ = self.tx.send(Cmd::ReceiveInto(dir, tid)).await;
+        Ok(())
+    }
+
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
     pub async fn pause(&self, tid: TransferId) {
         let _ = self.tx.send(Cmd::Pause(tid)).await;
@@ -689,6 +712,13 @@ impl Core {
     /// Add to Shelf: kept here and on the devices it's shared with.
     pub async fn shelf_add(&self, name: &str, text: &str, private: bool) -> Result<(), String> {
         self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Is this what's on the clipboard as a private copy, or was a moment ago?
+    /// Asked when something is pasted into a note, which is locked then:
+    /// before a word of it is written down (`crate::draft`).
+    pub async fn is_private_copy(&self, text: &str) -> bool {
+        self.call(|tx| Cmd::IsPrivateCopy(text.into(), tx)).await.unwrap_or(false)
     }
 
     /// Renames or edits a Shelf item.
@@ -834,6 +864,8 @@ struct Peer {
     os: Os,
     /// What it does with our files, as it last told us.
     accepts: Option<Incoming>,
+    /// More than fifty loose things from here go into one folder there, as it last told us.
+    one_folder: bool,
     paths: Vec<PathEntry>,
     link: Option<LinkId>,
     incompatible: Option<u32>,
@@ -854,6 +886,7 @@ impl Peer {
             name,
             os,
             accepts: None,
+            one_folder: false,
             paths: Vec::new(),
             link: None,
             incompatible: None,
@@ -952,7 +985,7 @@ enum Internal {
     /// What was added for a device with a send under way, listed (`join`).
     Listed(
         DeviceId,
-        Vec<NextId>,
+        Vec<u64>,
         Result<crate::transfer::plan::Planned, String>,
         Option<crate::transfer::cloud::Fetching>,
     ),
@@ -960,6 +993,8 @@ enum Internal {
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
     JoinedSaved(Vec<NextId>, Option<String>),
+    /// Which one Sent or Received shows, and its picture is large enough for that.
+    Covered(TransferId, crate::transfer::cover::Cover),
     /// The sender's offer grew: may it?
     MayGrow(TransferId, crate::proto::Offer, oneshot::Sender<bool>),
     /// (and, when the connection went, what the next run carries on from)
@@ -988,6 +1023,8 @@ enum Internal {
     },
     /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
     PictureBeside(TransferId, u64, crate::clip::Print),
+    /// Copy on a delivery is about to put these files there.
+    PuttingFiles(crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -1096,6 +1133,8 @@ struct Node {
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
     saves: crate::desk::Saves,
+    /// What's typed for the Shelf and not kept yet
+    drafts: Arc<Drafts>,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
     /// Test fault: (cut after this many bytes, already cut).
@@ -1141,7 +1180,7 @@ struct DoctorFacts {
 }
 
 impl Node {
-    async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>) -> crate::Result<Self> {
+    async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>, drafts: Arc<Drafts>) -> crate::Result<Self> {
         let identity = Identity::load_or_create(&cfg.data_dir)?;
         let mut store = Store::open(&cfg.data_dir)?;
         // A test build always gets the next test builds (Mission 10 §8: the switch is hidden
@@ -1177,8 +1216,9 @@ impl Node {
             can: if cfg.fault_cannot_move {
                 Vec::new()
             } else {
-                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE};
-                [CAN_MOVE, CAN_GROW, CAN_CLOUD].map(str::to_owned).to_vec()
+                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE, CAN_TAKE_OFF};
+                let new = [CAN_CLOUD, CAN_TAKE_OFF].into_iter().filter(|_| !cfg.fault_cannot_take_off);
+                [CAN_MOVE, CAN_GROW].into_iter().chain(new).map(str::to_owned).collect()
             },
             now: None, // (said by the handshake)
         }));
@@ -1307,6 +1347,7 @@ impl Node {
             kept_back: Vec::new(),
             journal,
             saves,
+            drafts,
             history,
             cut,
             cloud,
@@ -1372,11 +1413,12 @@ impl Node {
                         let links: Vec<Link> = self.links.values().cloned().collect();
                         let accept = self.stop();
                         self.wait_for_pause(&mut internal_rx, by).await;
-                        let (_, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
-                        if !saved.unwrap_or(false) {
+                        let (closed, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
+                        let saved = saved.unwrap_or(false);
+                        if !saved {
                             self.tech("stop", "the drive was busy: not everything was saved before it closed");
                         }
-                        let _ = done.send(());
+                        let _ = done.send(closed && saved);
                         return;
                     }
                     Some(cmd) => self.on_cmd(cmd),
@@ -1519,6 +1561,7 @@ impl Node {
                 appearance: s.appearance,
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
+                receive_chosen: put_away::is_chosen(s.receive_mode.unwrap_or_default(), &s.receive_dir),
                 many: s.many,
                 keep_dates: s.keep_dates,
                 bring_forward: s.bring_forward,
@@ -1580,6 +1623,7 @@ impl Node {
                     via: None,
                     incoming: t.incoming,
                     accepts: None,
+                    one_folder: false,
                     incompatible: None,
                     outdated: None,
                     their_app: None,
@@ -1625,6 +1669,7 @@ impl Node {
             via,
             incoming: trusted.map(|t| t.incoming).unwrap_or_default(),
             accepts: p.accepts,
+            one_folder: p.one_folder,
             incompatible: p.incompatible,
             outdated: p.incompatible.map(|theirs| match self.behind(p.their_app.as_deref(), theirs) {
                 Behind::Me => Outdated::ThisComputer,
@@ -1977,6 +2022,10 @@ impl Node {
             Cmd::SendTheRest(tid, heard) => {
                 let _ = heard.send(self.send_the_rest(tid));
             }
+            Cmd::ReceiveInto(dir, tid) => self.cmd_receive_into(dir, tid),
+            Cmd::TakeOff(tid, ids, heard) => {
+                let _ = heard.send(self.cmd_take_off(tid, ids));
+            }
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -2007,15 +2056,15 @@ impl Node {
             // clipboard, so not on this task; and it reads only a marked
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
-                let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
-                let held = self.held_text();
+                let (tx, private_copy) = (self.internal_tx.clone(), self.private_copy());
                 tokio::task::spawn_blocking(move || {
-                    let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = held(&text)
-                        || io.is_marked()
-                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = private_copy(&text);
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
+            }
+            Cmd::IsPrivateCopy(text, reply) => {
+                let private_copy = self.private_copy();
+                tokio::task::spawn_blocking(move || reply.send(private_copy(&text)));
             }
             Cmd::ShelfEdit(id, name, text, private, seen, reply) => {
                 let _ = reply.send(self.shelf_edit(&id, name, text, private, seen));
@@ -2139,7 +2188,8 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
-            Internal::Listed(peer, ids, plan, coming) => self.on_listed(peer, ids, plan, coming),
+            Internal::Covered(tid, cover) => self.on_covered(tid, cover),
+            Internal::Listed(peer, things, plan, coming) => self.on_listed(peer, things, plan, coming),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
@@ -2155,13 +2205,14 @@ impl Node {
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
+            Internal::PuttingFiles(print) => self.putting_files(print),
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::PictureBeside(tid, count, picture) => {
                 let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
                 self.on_picture_beside(count, picture, from);
             }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
+                self.on_clip_copied(count, before::There::Copy(before::Parts::of_files(&copied)));
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }
@@ -2382,7 +2433,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind, system, one_folder: _ } => {
+            Msg::Status { role, name, accepts, kind, system, one_folder } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2390,6 +2441,7 @@ impl Node {
                 let accepts = accepts.or((role == Role::Send).then_some(Incoming::Never));
                 if let Some(p) = self.peers.get_mut(&peer_id) {
                     p.accepts = accepts;
+                    p.one_folder = one_folder == Some(true);
                     p.name = name.clone();
                     if kind.is_some() {
                         p.kind = kind;
@@ -2463,6 +2515,8 @@ impl Node {
             Msg::More { tid, items, files, bytes } => {
                 self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
             }
+            Msg::Added { tid, things, more } => self.on_added(&link, tid, things, more),
+            Msg::TakeOff { tid, ids } => self.on_take_off(&link, tid, ids),
             Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
                 let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
                 self.on_from_cloud(&link, tid, on, now)
@@ -2955,8 +3009,8 @@ fn local_bind_for(ifaces: &[Iface], addr: &SocketAddr) -> Option<dial::LocalBind
 /// task has ended and every link's socket is closed, so the port is free for
 /// the next app at once (Mission 08 §7.2: the launch test's first app found
 /// it still listening on Windows CI). At most 2 s: a peer that stopped
-/// reading mustn't hold up quitting.
-async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) {
+/// reading mustn't hold up quitting. True: they all are.
+async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) -> bool {
     let all = async {
         if let Some(t) = accept {
             let _ = t.await;
@@ -2966,7 +3020,7 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
         }
     };
     let within = by.saturating_duration_since(Instant::now()).min(Duration::from_secs(2));
-    let _ = tokio::time::timeout(within, all).await;
+    tokio::time::timeout(within, all).await.is_ok()
 }
 
 async fn accept_loop(

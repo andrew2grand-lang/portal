@@ -134,6 +134,9 @@ const CASES = [
     await red.click()
     await page.getByText('Nothing in History.').waitFor({ timeout: 2000 }).catch(() => no('and a real second press doesn’t clear it'))
     if (await key(page, 'Undo').count()) no('there’s still an Undo')
+    // (the key goes with the list: the keyboard is on the title, not nowhere)
+    const at = await page.evaluate(() => document.activeElement?.textContent)
+    if (at !== 'History') no(`the keyboard is on “${at?.slice(0, 40)}”`)
   }],
   ['Send, before the core has answered', 'online&pick=mixed', async (page, no) => {
     await key(page, 'Add files').click()

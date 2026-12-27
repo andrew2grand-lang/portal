@@ -9,7 +9,7 @@ import { OPENS, whileWorking } from './working'
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
-  'portal_writing', 'portal_draft', 'portal_keep_draft',
+  'portal_writing', 'portal_draft', 'portal_keep_draft', 'portal_is_private_copy', 'portal_ready', 'portal_keep_ready',
 ])
 
 /** What opens a window of the system's: the key that did it isn't at work for as long as that's open */
@@ -73,7 +73,9 @@ export interface CoreMe {
   /** "A folder for each device" */
   folderPerDevice: boolean
   receiveMode: CoreReceiveMode
-  /** More than fifty at once, straight into the folder (Mission 11 §4.5) */
+  /** Somebody chose a folder of their own: files go there, or into one inside it, and not to Downloads (Mission 12 §16) */
+  receiveChosen: boolean
+  /** More than fifty at once, straight into the folder: together in one, or loose (Mission 12 §15) */
   many: CoreMany
   keepDates: boolean
   /** Mission 08 §2.4 and §2.5 */
@@ -115,6 +117,8 @@ export interface CorePeer {
   incoming: CoreIncoming
   /** What it does with files from this computer, once it has said */
   accepts: CoreIncoming | null
+  /** More than fifty loose things from here arrive together in one folder there, as it has said (Mission 12 §15) */
+  oneFolder: boolean
   incompatible: number | null
   /** With `incompatible`: which side needs the update, decided by the core
       from the app versions (then the protocol numbers). Older cores leave it out. */
@@ -208,8 +212,11 @@ export interface CoreListedItem {
 export interface CoreResult {
   savedTo: string | null
   reveal: string | null
-  /** The first item on this computer: the success screen's picture */
+  /** Which item the success screen shows, by its name in `items`, and where it is on this computer: the same one on
+      both (Mission 12 §20). `picture`: its own picture is large enough to stand there (looked at after the finish) */
+  cover?: string
   first: string | null
+  picture?: boolean
   /** One file that's safe to Open (documents, images, media; never apps or scripts) */
   open?: string | null
   files: number
@@ -230,7 +237,7 @@ export interface CoreResult {
 }
 
 export type CoreReceiveMode = 'loose' | 'app_folder' | 'numbered'
-export type CoreMany = 'ask' | 'folder' | 'loose'
+export type CoreMany = 'folder' | 'loose'
 /** Where a delivery can be put, once it's there */
 export type CorePlace = CoreReceiveMode | 'together'
 
@@ -242,6 +249,8 @@ export interface CorePutAway {
   chosen: CorePlace
   /** Somebody has pressed one of them here */
   answered: boolean
+  /** …and "Do this whenever more than 50 arrive" was ticked for it here */
+  ticked: boolean
   /** "From Desk PC, 22 Dec": the folder they'd be together in, or are in */
   folder: string
   /** The folder they're loose in: "Downloads" */
@@ -249,6 +258,16 @@ export interface CorePutAway {
   moving: boolean
   /** "2 files stayed in Downloads." */
   note?: string | null
+}
+
+/** One thing that was added to a send that's under way. `ends`: where it ends, in bytes of the whole send, once it's a part of that */
+export interface CoreAddedThing {
+  id: number
+  name: string
+  folder: boolean
+  bytes: number
+  files: number
+  ends?: number
 }
 
 export interface CoreTransfer {
@@ -262,13 +281,24 @@ export interface CoreTransfer {
   accepting?: boolean
   /** The receiver's "Files from <this computer>" is Never */
   block: 'not_accepted' | null
-  items: { name: string; folder: boolean; bytes: number; files: number }[]
+  items: { name: string; folder: boolean; bytes: number; files: number; off?: boolean }[]
   /** With what's `added` */
   totalBytes: number
   fileCount: number
   /** Files added while it's under way, waiting to join it (Mission 11 §3.2).
       `asks`: the other computer asks its person first */
-  added?: { items: number; files: number; bytes: number; asks: boolean } | null
+  added?: {
+    items: number
+    files: number
+    bytes: number
+    asks: boolean
+    /** Each of them, once they're listed: they can be taken off again (Mission 12 §17). On the receiver only when the sender's version can do that */
+    things?: CoreAddedThing[]
+    /** …and those that are a part of the send by now, until the last of them is through */
+    joined?: CoreAddedThing[]
+  } | null
+  /** Sender: the other computer's person took so many of them off */
+  takenOff?: { items: number } | null
   /** What went before it in the same send, as transfers of their own */
   earlier?: { items: number; files: number; bytes: number } | null
   /** Offered a second ago, and a person there has to answer */
@@ -288,6 +318,8 @@ export interface CoreTransfer {
   saveTo: string | null
   /** Receiver, done: what Received asks about where it is */
   putAway?: CorePutAway | null
+  /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
+  oneFolder?: boolean
   /** How it's going, as shown (Mission 11 §2.8); null once it's over */
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
@@ -408,8 +440,6 @@ export type CoreDoes =
   | 'send_clipboard'
   | 'copy'
   | 'show'
-  | 'leave_them'
-  | 'one_folder'
   | 'decline'
   | 'accept'
   | 'ignore'
@@ -506,6 +536,8 @@ export interface CoreClip {
 export interface CoreClipWhole {
   text?: string | null
   picture?: string | null
+  /** The text goes on: this is only its beginning */
+  more?: boolean
 }
 
 /** Sharing the Shelf with one paired device (Mission 05 §3.2) */
@@ -629,8 +661,8 @@ export type CoreEvent =
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
   | ({ type: 'note' } & CoreNote)
-  /** The pop-up says that this transfer is there: its bar's moment is over (moment.ts) */
-  | { type: 'told'; transfer: string | null }
+  /** The pop-up says that these transfers are there: their bars' moment is over (moment.ts) */
+  | { type: 'told'; transfers: string[] }
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
@@ -662,8 +694,13 @@ export const core = {
   saveSettings: (patch: SettingsPatch) => invoke<void>('portal_save_settings', { patch }),
   /** One transfer per device; says per device what didn't start */
   send: (peerIds: DeviceId[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
-  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel */
-  pick: () => invoke<{ paths: string[]; leftOut: number } | null>('portal_pick'),
+  /** What was under Ready to send before the window was loaded or made anew */
+  ready: () => invoke<string[]>('portal_ready'),
+  /** That's what's there now */
+  keepReady: (paths: string[]) => invoke<void>('portal_keep_ready', { paths }),
+  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. `leftOut`: marked, and
+      not on a disk; `folders`: folders that were marked and aren't among the paths (null: Windows didn't say) */
+  pick: () => invoke<{ paths: string[]; leftOut: number; folders: number | null } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
@@ -678,6 +715,8 @@ export const core = {
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
   sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
+  receiveInto: (dir: string, transferId: TransferId | null) => invoke<void>('portal_receive_into', { dir, transferId }),
+  takeOff: (transferId: TransferId, ids: number[] | null) => invoke<void>('portal_take_off', { transferId, ids }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
   /** "Try again now" (Mission 12 §5): this computer is tried at once */
@@ -704,6 +743,8 @@ export const core = {
   restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
   /** What was typed for the Shelf and isn't kept on it yet, from before a start (Mission 12, item 27) */
   draft: () => invoke<ShelfDraft>('portal_draft'),
+  /** Something was pasted into a note: is it a private copy? */
+  isPrivateCopy: (text: string) => invoke<boolean>('portal_is_private_copy', { text }),
   /** That's what's typed by now, never anything private. False: what was handed over before couldn't be written */
   keepDraft: (draft: ShelfDraft) => invoke<boolean>('portal_keep_draft', { draft }),
   /** Something typed on the Shelf would be lost (it's private), or no more: yes or no, never what. No update restarts over it by itself */

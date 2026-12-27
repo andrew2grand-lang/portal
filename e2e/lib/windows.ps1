@@ -160,6 +160,7 @@ public static class Desk {
   }
 
   // What the taskbar and a dialog's own frame send
+  public static void Minimise(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
   public static void Place(long h, int x, int y, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, x, y, w, t, 0x0014); }
   // (where it is and what's in front stays as it is)
@@ -168,10 +169,14 @@ public static class Desk {
 
   // What Windows sends to every window when it shuts down, restarts or logs out: may it, and then that it
   // does. (It waits five seconds for each answer. A program that has ended doesn't answer the second one)
-  public static void EndSession(long[] windows) {
+  public static void AskSession(long[] windows) {
     IntPtr answer;
     foreach (long h in windows) SendMessageTimeout(new IntPtr(h), 0x0011, IntPtr.Zero, IntPtr.Zero, 2, 5000, out answer);
-    foreach (long h in windows) SendMessageTimeout(new IntPtr(h), 0x0016, new IntPtr(1), IntPtr.Zero, 2, 5000, out answer);
+  }
+  // (`ends` false: somebody stopped the shutdown)
+  public static void TellSession(long[] windows, bool ends) {
+    IntPtr answer;
+    foreach (long h in windows) SendMessageTimeout(new IntPtr(h), 0x0016, new IntPtr(ends ? 1 : 0), IntPtr.Zero, 2, 5000, out answer);
   }
 
   // How any program has File Explorer show a file
@@ -193,6 +198,20 @@ public static class Desk {
   }
 
   [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr SendText(IntPtr h, uint m, IntPtr w, string text);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr w, StringBuilder text);
+  // The words in a plain message box
+  public static string Says(long box) {
+    var all = new StringBuilder();
+    IntPtr h = IntPtr.Zero;
+    while ((h = FindWindowEx(new IntPtr(box), h, "Static", null)) != IntPtr.Zero) {
+      var text = new StringBuilder(1024);
+      GetText(h, 0x000D, new IntPtr(1024), text);
+      all.Append(text);
+    }
+    return all.ToString();
+  }
+  // Is this one of ours one of those that stay above all ordinary windows?
+  public static bool StaysAbove(long h) { return (GetWindowLong(new IntPtr(h), -20) & 0x8) != 0; }
   public static void Type(long h, string text) { SendText(new IntPtr(h), 0x000C, IntPtr.Zero, text); }
 
   // Pressed together, wherever the keyboard is: what a global shortcut listens to
@@ -309,11 +328,11 @@ function Answer($ask) {
   switch ($ask.do) {
     'windows' { return @{ windows = (Windows) } }
     'ithmos' { return (Ithmos) }
-    # What "End task" and taskkill begin with: every window of that Ithmo is asked to close
+    # What "End task" and taskkill begin with: every window of that Ithmo is asked to close (`kind`: only this one)
     'ask to close' {
       $one = New-Object 'System.Collections.Generic.HashSet[uint32]'
       [void]$one.Add([uint32]$ask.of)
-      $its = [Desk]::Kinds($one)
+      $its = @([Desk]::Kinds($one) | Where-Object { -not $ask.kind -or $_[1] -eq $ask.kind })
       foreach ($w in $its) { [Desk]::Close([long]$w[2]) }
       return @{ asked = @($its | ForEach-Object { $_[1] }) }
     }
@@ -336,6 +355,14 @@ function Answer($ask) {
       return @{}
     }
     'dialog key' { DialogKey; return @{} }
+    # What's marked in its list now
+    'dialog marked' { return @{ names = @(DialogItems | Where-Object { $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } | ForEach-Object { $_.Current.Name }) } }
+    # Typed into its line, and its key isn't pressed
+    'dialog type' { [Desk]::Type((Numbered '1148' 'Edit').Current.NativeWindowHandle, [string]$ask.text); return @{} }
+    # The keyboard is on this one in its list
+    'dialog focus' { (DialogItem ([string]$ask.name)).SetFocus(); Start-Sleep -Milliseconds 200; return @{} }
+    # What a plain message box of Ithmo's says, and whether it stays above the other windows
+    'message' { return @{ says = [Desk]::Says([long]$ask.handle); above = [Desk]::StaysAbove([long]$ask.handle) } }
     'dialog open' {
       $r = (DialogItem ([string]$ask.name)).Current.BoundingRectangle
       foreach ($i in 1, 2) { [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false) }
@@ -376,9 +403,14 @@ function Answer($ask) {
     'end session' {
       $its = Pids
       $clock = [Diagnostics.Stopwatch]::StartNew()
-      [Desk]::EndSession([long[]]@([Desk]::Kinds($its) | ForEach-Object { $_[2] }))
+      $all = [long[]]@([Desk]::Kinds($its) | ForEach-Object { $_[2] })
+      [Desk]::AskSession($all)
+      [Desk]::TellSession($all, $true)
       return @{ took = [int]$clock.ElapsedMilliseconds }
     }
+    # The same in two steps: other programs may take their time, or stop it
+    'session asks' { $its = Pids; [Desk]::AskSession([long[]]@([Desk]::Kinds($its) | ForEach-Object { $_[2] })); return @{} }
+    'session tells' { $its = Pids; [Desk]::TellSession([long[]]@([Desk]::Kinds($its) | ForEach-Object { $_[2] }), [bool]$ask.ends); return @{} }
     'tray menu' {
       $one = New-Object 'System.Collections.Generic.HashSet[uint32]'
       [void]$one.Add([uint32]$ask.of)
@@ -407,6 +439,7 @@ function Answer($ask) {
       return @{ colours = $seen.Count; black = [math]::Round(100 * $black / [math]::Max(1, $all)) }
     }
     'restore' { [Desk]::Restore([long]$ask.handle); return @{} }
+    'minimise' { [Desk]::Minimise([long]$ask.handle); return @{} }
     'size' { [Desk]::Size([long]$ask.handle, [int]$ask.w, [int]$ask.h); return @{} }
     'place' { [Desk]::Place([long]$ask.handle, [int]$ask.x, [int]$ask.y, [int]$ask.w, [int]$ask.h); return @{} }
     'close' { [Desk]::Close([long]$ask.handle); return @{} }
@@ -479,6 +512,21 @@ function Answer($ask) {
         foreach ($i in [Desk]::Lines([long]$h)) { $items += @{ name = $i[0]; on = $i[1]; x = $i[2]; y = $i[3] } }
       }
       return @{ items = $items; menus = $open.Count }
+    }
+    'browser menu' {
+      # A browser draws its menus itself: their lines, as Windows tells them to a screen reader
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $auto = [System.Windows.Automation.AutomationElement]
+      $line = New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
+      $items = @()
+      foreach ($w in $auto::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($w.Current.ClassName -notlike 'Chrome_WidgetWin*' -and $w.Current.ClassName -notlike 'Mozilla*') { continue }
+        foreach ($i in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $line)) {
+          $r = $i.Current.BoundingRectangle
+          if ($r.Width -gt 1 -and $r.Height -gt 1) { $items += @{ name = $i.Current.Name; x = [int]($r.X + $r.Width / 2); y = [int]($r.Y + $r.Height / 2) } }
+        }
+      }
+      return @{ items = $items }
     }
     'picture' {
       # (all of the screen, or a piece of it)

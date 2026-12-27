@@ -33,7 +33,7 @@ describe('the preview’s messages', () => {
 
   it('have the core’s labels on their keys, one main key at most and the last one, and no × on a question', () => {
     const labels = new Map([...rust.matchAll(/Does::(\w+) => "([^"]+)"/g)].map(([, does, label]) => [does.replace(/(?!^)[A-Z]/g, (c) => `_${c}`).toLowerCase(), label]))
-    expect(labels.size).toBe(12)
+    expect(labels.size).toBe(10)
     for (const [name, m] of Object.entries({ ...MESSAGES, ...LONG })) {
       for (const k of m.keys) expect(k.label, `${name}: ${k.does}`).toBe(labels.get(k.does))
       expect(m.keys.filter((k) => k.main).length, name).toBeLessThanOrEqual(1)

@@ -152,8 +152,8 @@ const CASES = [
   // What Received asks (§4.5, §8.2): one screen all along, whatever is pressed; its lists in a card
   ['done-many', 'done-many&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
-    await t.change('together', () => pick('Keep them together'), { stays: true })
-    await t.change('and loose again', () => pick('Leave them loose'), { stays: true })
+    await t.change('loose', () => pick('Leave them loose'), { stays: true })
+    await t.change('and together again', () => pick('Keep them together'), { stays: true })
   }],
   ['done-first', 'done-first&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
@@ -278,7 +278,11 @@ const CASES = [
     await t.mock('tickOnly')
     await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
     await t.change('three more than that', () => addFiles(t).then(() => t.page.getByText('6 more items', { exact: true }).waitFor({ timeout: 3000 })), { stays: true })
-    await t.change('they’re taken back', () => t.page.getByRole('button', { name: /^Don’t send the/ }).click(), { stays: true })
+    // (Mission 12 §17: a second press, as on the Shelf)
+    const off = () => t.page.getByRole('button', { name: /^Remove the \d+ added items/ })
+    await t.change('× asks for a second press', () => off().click(), { stays: true })
+    await t.page.waitForTimeout(500)
+    await t.change('they’re taken off', () => off().click(), { stays: true })
   }],
   ['add-while-reconnecting', 'sending&long=1&devices=2', async (t) => {
     await t.mock('tickOnly')
@@ -306,6 +310,10 @@ const CASES = [
   ['drop-blip', 'sending&long=1&devices=2', (t) => t.change('gone and back within two seconds', () => t.mock('blip'), { stays: true })],
   // Everything the send had is there: what was added goes on with it, or follows as a transfer of its
   // own (an older version there, somebody who's asked each time). One send either way, on both sides
+  ['added-list', 'added&long=1&still=1&devices=2', async (t) => {
+    await t.change('Show', () => key(t.page, 'Show what was added').click(), { stays: true, mayMove: ['meter'] })
+    await t.change('Hide', () => key(t.page, 'Hide what was added').click(), { stays: true, mayMove: ['meter'] })
+  }],
   ['added-joins', 'added&long=1&devices=2', (t) => t.change('what was added goes on with it', () => t.mock('joins'), { stays: true })],
   ['added-follows', 'added&long=1&devices=2', (t) => t.change('what was added follows it', () => t.mock('follows'), { stays: true })],
   ['added-follows-in', 'receiving&long=1&devices=2', async (t) => {

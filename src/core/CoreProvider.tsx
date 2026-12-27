@@ -19,9 +19,9 @@ import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, arrivedNote, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
+import { looksForComputers, receivedIds, screenName, sending, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
@@ -183,8 +183,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
       if (came) say(`From ${came.from}, ready to paste`, undefined, true)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
-      // What was typed into an item that another computer has removed goes into the Shelf's box
-      if (!small) itemsAre(value.shelf.map((i) => i.id))
+      // What was typed into an item that another computer has removed goes into the Shelf's box; into one that it has
+      // locked, under the lock
+      if (!small) itemsAre(value.shelf)
       // A note that was too long for the Shelf goes from its box once it has arrived as a file
       const { asFile } = writing()
       if (asFile) {
@@ -217,8 +218,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       if (!alive) return
       if (payload.type === 'told') {
         // The pop-up says that it's there: a window that's opened now shows that, and no bar (Mission 12, item 39)
-        const id = payload.transfer
-        if (id) setShown((prev) => told(prev, id, last?.transfers ?? [], Date.now()))
+        setShown((prev) => told(prev, payload.transfers, last?.transfers ?? [], Date.now()))
       } else if (payload.type === 'snapshot') {
         newsCame = true
         accept(payload)
@@ -445,6 +445,18 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     [patchUi, takePaths, fail],
   )
 
+  // What's under Ready to send outlives this page (Mission 12, item 32): when it's loaded or made anew, after what
+  // draws it had ended, the list is there again. (null: what was there before isn't known yet)
+  const readyPaths = useRef<string[] | null>(null)
+  const { queue } = ui
+  useEffect(() => {
+    const now = queue.map((q) => q.path)
+    const known = readyPaths.current
+    if (small || !known || (known.length === now.length && known.every((p, i) => p === now[i]))) return
+    readyPaths.current = now
+    core.keepReady(now).catch((e: unknown) => log('Couldn’t note what’s ready to send', 'keepReady', e))
+  }, [queue, small, log])
+
   const sendingQueue = useRef(false)
   /** The dispatcher itself, for a note's key that does something of the window's own */
   const again = useRef<(a: Action) => void>(() => {})
@@ -574,7 +586,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'chooseReceiveDir':
           void whileWorking(open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined }), OPENS)
-            .then((dir) => (typeof dir === 'string' ? core.saveSettings({ receiveDir: dir }) : undefined))
+            .then((dir) => (typeof dir === 'string' ? core.receiveInto(dir, a.id ?? null) : undefined))
             .catch(report)
           return
         case 'setOpenAtLogin':
@@ -614,7 +626,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           if (hostSide === 'win' && !a.folders) {
             core.pick().then((picked) => {
               if (picked?.paths.length) takePaths(picked.paths)
-              if (picked?.leftOut) note(notAdded(picked.leftOut))
+              if (picked && picked.folders !== 0) note(foldersNotAdded(picked.folders))
+              else if (picked?.leftOut) note(notAdded(picked.leftOut))
             }, report)
             return
           }
@@ -955,19 +968,29 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'sendTheRest':
           void core.sendTheRest(a.id).catch(report)
           return
+        case 'takeOff':
+          void core.takeOff(a.id, a.ids).catch(report)
+          return
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)
           return
         case 'showReceived':
-          setUi((u) => (u.panel ? { ...u, panel: null, back: u.panel } : u))
+          // (nothing is said about it any more: it's there)
+          setUi((u) => ({ ...u, panel: null, back: u.panel ?? u.back ?? 'send', notes: closeKind(u.notes, 'arrived') }))
           return
+        case 'sayArrived': {
+          const session = latest.current.sessions.find((s) => s.id === a.id)
+          if (session) note(arrivedNote(session, latest.current), true)
+          return
+        }
         case 'dismiss': {
           if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
-          // It came over a page: back there, as it was (with the last of them)
+          setUi((u) => ({ ...u, notes: closeKind(u.notes, 'arrived') }))
+          // It came over a page, or over a transfer: back there, as it was (with the last of them)
           const { back } = latest.current
-          if (!back || shownSessions(latest.current).some((s) => s.id !== a.id)) return
-          patchUi({ panel: back, back: undefined })
+          if (!back || receivedIds(latest.current).some((id) => id !== a.id)) return
+          patchUi({ panel: back === 'send' ? null : back, back: undefined })
           if (back === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           return
         }
@@ -994,9 +1017,20 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   useEffect(() => {
     if (small) return
     const off = listen(STAGED_EVENT, () => void takeStaged())
-    void takeStaged()
+    // (what was there before comes first, and then what's new)
+    void core
+      .ready()
+      .then((before) => {
+        readyPaths.current ??= before
+        queuePaths(before)
+      })
+      .catch((e: unknown) => {
+        readyPaths.current ??= []
+        log('Couldn’t read what was ready to send', 'ready', e)
+      })
+      .then(takeStaged)
     return () => void off.then((f) => f())
-  }, [takeStaged, small])
+  }, [takeStaged, queuePaths, log, small])
 
   // The pop-up over the desktop was pressed: the window goes to what it was about. (One that's there already
   // stays as it is, with what's being typed in it)

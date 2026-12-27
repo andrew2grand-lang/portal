@@ -243,6 +243,18 @@ pub fn window_answers(class: &str, title: &str, pid: u32, within: std::time::Dur
     }
 }
 
+/// A plain message of the system's own, for a program that has no window yet and won't get one. Comes back
+/// once somebody has read it. It stands above every other window: a program that has waited for a while isn't
+/// let to the front any more, and the message lay behind what was open, with only a mark on the taskbar.
+pub fn say(title: &str, words: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
+    };
+    let (title, words) = (windows::core::HSTRING::from(title), windows::core::HSTRING::from(words));
+    // SAFETY: two texts that live until it's closed, and no window it belongs to.
+    unsafe { MessageBoxW(None, &words, &title, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST) };
+}
+
 /// Brings a window that's shown already in front of the others without
 /// activating it (Mission 08 §2.4): whatever the person is typing in keeps the
 /// keyboard. A hidden one is shown by the window's owner (`tao`), never here:

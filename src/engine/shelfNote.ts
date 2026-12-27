@@ -150,7 +150,24 @@ export function bringBack({ note, changes }: ShelfDraft) {
     note: note ? { ...now.note, text: text ? `${note}\n${text}` : note } : now.note,
     small: [...changes.map((c) => ({ ...c, private: false })), ...now.small],
   })
-  goneGoToTheBox()
+  asTheyAreThere()
+}
+
+/** How many questions about something that was pasted are open: is it a private copy? Until then nothing is handed over */
+let asking = 0
+/** A private copy may come from an app that nobody asks about its marks but the core. If `words` were one, the note
+    they were pasted into is private, before anything of it is written down. (Add would find it out, too: too late) */
+export function pasted(privateCopy: Promise<boolean>, words: string, what: Kept = 'note') {
+  asking++
+  void privateCopy
+    .catch(() => false)
+    .then((secret) => {
+      asking--
+      const has = (text?: string) => secret && !!text?.includes(plainLines(words))
+      const lock = (c: Change) => (c.id === what && has(c.text) ? { ...c, private: true } : c)
+      // (told in any case: what waited can go now)
+      set({ note: what === 'note' && has(now.note.text) ? { ...now.note, private: true } : now.note, change: now.change && lock(now.change), small: now.small.map(lock) })
+    })
 }
 
 /** A moment after the last letter it's asked once more whether it's really there; one that isn't is tried again (ms) */
@@ -177,7 +194,7 @@ export function keepDrafts(keep: (draft: ShelfDraft) => Promise<boolean>, had: S
   }
   const tell = () => {
     const draft = draftOf(now)
-    if (!asked && !sameDraft(draft, said)) hand(draft, true)
+    if (!asked && !asking && !sameDraft(draft, said)) hand(draft, true)
   }
   tell()
   const off = subscribeWriting(tell)
@@ -310,7 +327,7 @@ export function putDown(place: Place | null = null) {
   if (!change) return
   const others = now.small.filter((c) => c.id !== change.id)
   set({ change: null, small: isChanged(change) ? [...others, { ...change, place }] : others })
-  goneGoToTheBox()
+  asTheyAreThere()
 }
 
 /** Its page opens again: with the change that waited, and where somebody was in it. Null: nothing waited */
@@ -335,11 +352,26 @@ export function forgetChanges(ids: readonly ShelfId[] | null) {
   if ([...now.small, ...(now.change ? [now.change] : [])].some((c) => !stays(c))) set({ change: now.change && stays(now.change) ? now.change : null, small: now.small.filter(stays) })
 }
 
-/** What's on the Shelf, by the core's last news; null: none has come yet */
-let there: ReadonlySet<ShelfId> | null = null
-export function itemsAre(ids: readonly ShelfId[]) {
-  there = new Set(ids)
+/** What's on the Shelf, by the core's last news, and which of it is private; null: none has come yet */
+let there: ReadonlyMap<ShelfId, boolean> | null = null
+export function itemsAre(items: readonly Pick<ShelfItem, 'id' | 'private'>[]) {
+  there = new Map(items.map((i) => [i.id, i.private]))
+  asTheyAreThere()
+}
+function asTheyAreThere() {
+  lockedAreLocked()
   goneGoToTheBox()
+}
+
+/** An item was locked on another computer: what's changed in it here is private from now on, before a word of it is
+    drawn or written down again. What was only read goes back to its dots, as its text is nobody's to see any more until
+    somebody asks. (Its text is read again when its page is there: `itemIsNow`) */
+function lockedAreLocked() {
+  const opened = (c: Change) => !c.was.private && !!there?.get(c.id)
+  const { change, small } = now
+  if (![...small, ...(change ? [change] : [])].some(opened)) return
+  const lock = (c: Change): Change => (opened(c) ? { ...c, private: true, was: { ...c.was, private: true } } : c)
+  set({ change: change && opened(change) && !isTyped(change) ? null : change && lock(change), small: small.map(lock) })
 }
 
 /** An item that was removed on another computer has no row any more to come back from: what was typed there goes into
@@ -389,6 +421,7 @@ export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf
 /** For tests: as when Ithmo has just been opened */
 export function forgetWriting() {
   there = null
+  asking = 0
   set(FRESH)
 }
 
