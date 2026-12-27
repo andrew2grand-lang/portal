@@ -819,10 +819,10 @@ async fn case_11_a_drop_while_the_last_file_is_saved() {
     assert_eq!(kept, 1, "saved once, not twice");
 }
 
-// ---- 12. the version before this one on one side ---------------------------------------------------------------------
+// ---- 12. an older version on one side ----------------------------------------------------------------------------------
 
-/// The Mac runs this version, the PC `examples/peer` as the tag
-/// `v0.6.0-beta.4` has it (`check.yml` builds it: the job "long outages").
+/// The Mac runs this version, the PC `examples/peer` as the tag of an older one has it: `v0.6.0-beta.4`,
+/// or with `ITHMO_BEFORE=beta.5` that one (`check.yml` builds both: the job "long outages").
 /// It never listens after they've paired: every connection is one it makes,
 /// through the network that fails.
 struct WithTheOldOne {
@@ -839,7 +839,7 @@ struct WithTheOldOne {
 
 fn the_old_one() -> PathBuf {
     let path = std::env::var_os("ITHMO_OLD_PEER");
-    path.expect("ITHMO_OLD_PEER: examples/peer built from the tag v0.6.0-beta.4").into()
+    path.expect("ITHMO_OLD_PEER: examples/peer built from the older version's tag").into()
 }
 
 impl WithTheOldOne {
@@ -915,7 +915,7 @@ impl WithTheOldOne {
 const IN_THE_OLD_WAY: Duration = Duration::from_secs(12);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the peer program of an older version; on main CI"]
 async fn case_12a_the_old_one_sends() {
     let mut duo = WithTheOldOne::start().await;
     let file = duo.file(duo.pc.path(), 21);
@@ -936,7 +936,7 @@ async fn case_12a_the_old_one_sends() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the peer program of an older version; on main CI"]
 async fn case_12b_the_new_one_sends_and_is_closed_in_the_middle() {
     let mut duo = WithTheOldOne::start().await;
     let file = duo.file(duo.mac.dir.path(), 22);
@@ -961,7 +961,7 @@ async fn case_12b_the_new_one_sends_and_is_closed_in_the_middle() {
 
 /// This version is closed in the middle and opened again: it goes on by itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the peer program of an older version; on main CI"]
 async fn case_12c_the_new_one_is_closed_and_opened_again() {
     let mut duo = WithTheOldOne::start().await;
     let file = duo.file(duo.mac.dir.path(), 23);
@@ -985,10 +985,10 @@ async fn case_12c_the_new_one_is_closed_and_opened_again() {
     assert!(same(&file, &pc.path().join("Received/video.mov")), "the file isn't right");
 }
 
-/// beta.4 is ended in the middle and opened again: it waits for its person,
-/// as it always has. This version says so, and Cancel ends it on both.
+/// The older one is ended in the middle and opened again. beta.4 waits for its person, as it always
+/// has: this version says so, and Cancel ends it on both. beta.5 goes on by itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the peer program of an older version; on main CI"]
 async fn case_12d_the_old_one_is_ended_and_opened_again() {
     let mut duo = WithTheOldOne::start().await;
     let file = duo.file(duo.mac.dir.path(), 24);
@@ -998,6 +998,11 @@ async fn case_12d_the_old_one_is_ended_and_opened_again() {
     w.until("half of it", 30 * S, |s| s.bytes > 36 * MB).await;
     duo.end().await;
     duo.open_deaf(&["--auto"]).await;
+    if common::before() != "beta.4" {
+        w.until("the end", 40 * S, |s| s.shown == "done").await;
+        assert!(same(&file, &duo.pc.path().join("Received/video.mov")), "the file isn't right");
+        return;
+    }
     duo.mac
         .wait_for("it to say who it waits for", |s| {
             s.transfers.iter().any(|t| t.phase == TransferPhase::Paused && t.shown == Some(Shown::Waiting))

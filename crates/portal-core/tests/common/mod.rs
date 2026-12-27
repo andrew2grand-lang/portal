@@ -75,6 +75,12 @@ impl Drop for Events {
     }
 }
 
+/// The older version that's on the other side in `old_version.rs` and in cases 12a to 12d of
+/// `outages.rs` ("beta.4", unless `ITHMO_BEFORE` names another).
+pub fn before() -> String {
+    std::env::var("ITHMO_BEFORE").unwrap_or_else(|_| "beta.4".into())
+}
+
 /// A limit that is exact on a person's computer. GitHub's shared computers
 /// stand still for half a second now and then, and what waits for a silence
 /// waits longer for one that answers late: there it gets a little more.

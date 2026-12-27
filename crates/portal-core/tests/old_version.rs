@@ -1,9 +1,9 @@
-//! This version beside the one before it, and after it (Mission 11 §13.9,
-//! §13.10). The PC runs the real core of v0.6.0-beta.4 in a process of its own
-//! (`fixtures/beta4/driven.rs`, built from that tag: `check.yml`, "long
-//! outages"); the outages between the two are cases 12a to 12d of `outages.rs`.
+//! This version beside the ones before it, and after them (Mission 11 §13.9,
+//! §13.10; Mission 12 §5). The PC runs the real core of an older version in a process of its own
+//! (`fixtures/beta4/driven.rs` and `beta5/driven.rs`, built from the tags v0.6.0-beta.4 and -beta.5:
+//! `check.yml`, "long outages"); the outages between the two are cases 12a to 12d of `outages.rs`.
 //!
-//!   ITHMO_BETA4=…/driven cargo test -p portal-core --test old_version -- --ignored
+//!   ITHMO_BEFORE=beta.5 ITHMO_OLD_DRIVEN=…/driven cargo test -p portal-core --test old_version -- --ignored
 mod common;
 
 use std::io::Write;
@@ -17,10 +17,10 @@ use portal_core::clip::{Contents, MemoryClipboard, Read};
 use portal_core::events::{Snapshot, TransferPhase};
 use portal_core::node::PairAction;
 
-const NEEDS: &str = "ITHMO_BETA4: fixtures/beta4/driven.rs, built among the examples of the tag v0.6.0-beta.4";
+const NEEDS: &str = "ITHMO_OLD_DRIVEN: fixtures/<version>/driven.rs, built among the examples of that version's tag";
 const LONG: Duration = Duration::from_secs(20);
 
-/// beta.4, running on the data in `dir`.
+/// The older version, running on the data in `dir`.
 struct Old {
     child: Child,
     log: PathBuf,
@@ -31,7 +31,7 @@ impl Drop for Old {
         let _ = self.child.kill();
         let _ = self.child.wait();
         if std::thread::panicking() {
-            eprintln!("---- beta.4\n{}", std::fs::read_to_string(&self.log).unwrap_or_default());
+            eprintln!("---- {}\n{}", common::before(), std::fs::read_to_string(&self.log).unwrap_or_default());
         }
     }
 }
@@ -39,12 +39,12 @@ impl Drop for Old {
 impl Old {
     async fn open(dir: &Path, port: u16) -> Old {
         let log = dir.join("driven.log");
-        let program = std::env::var_os("ITHMO_BETA4").expect(NEEDS);
+        let program = std::env::var_os("ITHMO_OLD_DRIVEN").expect(NEEDS);
         let mut c = Command::new(program);
         c.arg("--data").arg(dir).arg("--receive").arg(dir.join("Received"));
         c.args(["--name", "Old PC", "--port", &port.to_string()]);
         c.stdin(Stdio::piped()).stdout(std::fs::File::create(&log).unwrap()).stderr(Stdio::null());
-        let old = Old { child: c.spawn().expect("beta.4 starts"), log };
+        let old = Old { child: c.spawn().expect("the older version starts"), log };
         old.says("on port ").await;
         old
     }
@@ -84,7 +84,7 @@ fn text(s: &str) -> Contents {
     Contents { text: Some(s.into()), ..Default::default() }
 }
 
-/// This version (the Mac) and beta.4 (the PC), paired, both the same person's.
+/// This version (the Mac) and the older one (the PC), paired, both the same person's.
 async fn both() -> (TestNode, Arc<MemoryClipboard>, Old, tempfile::TempDir, u16) {
     let clip = Arc::new(MemoryClipboard::default());
     let mine = clip.clone();
@@ -121,7 +121,7 @@ fn on_shelf(s: &Snapshot, what: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the core of an older version; on main CI"]
 async fn the_clipboard_goes_both_ways_and_a_private_copy_neither() {
     let (mut mac, clip, mut old, _dir, _) = both().await;
     let has = |what: &str| matches!(clip.current(), Read::Contents { contents, .. } if contents == text(what));
@@ -143,7 +143,7 @@ async fn the_clipboard_goes_both_ways_and_a_private_copy_neither() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the core of an older version; on main CI"]
 async fn the_shelf_goes_both_ways_and_the_lock_with_it() {
     let (mut mac, _clip, mut old, _dir, _) = both().await;
     old.told("shelf kept on the old one");
@@ -165,15 +165,15 @@ async fn the_shelf_goes_both_ways_and_the_lock_with_it() {
     assert!(!on_shelf(&mac.core.snapshot().await.unwrap(), "kept on the old one"), "it came back");
 }
 
-/// The update itself: beta.4 is in the middle of a send, is closed, and this version opens its data.
+/// The update itself: the older version is in the middle of a send, is closed, and this version opens its data.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
-async fn this_version_opens_what_beta_4_left_and_goes_on() {
+#[ignore = "needs the core of an older version; on main CI"]
+async fn this_version_opens_what_the_older_one_left_and_goes_on() {
     let (mut mac, _clip, mut old, dir, port) = both().await;
     let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
     old.told("shelf kept on the old one");
     mac.wait_for("what the old one keeps", |s| on_shelf(s, "kept on the old one")).await;
-    // A folder whose order beta.4 decided: the big ones in the middle
+    // A folder whose order the older version decided: the big ones in the middle
     let folder = dir.path().join("Holiday");
     std::fs::create_dir(&folder).unwrap();
     for (n, mb) in [(1u8, 3usize), (2, 90), (3, 1), (4, 120), (5, 2)] {
@@ -199,7 +199,7 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
     assert!(s.peers.iter().any(|p| p.name == "New Mac" && p.paired && p.yours == Some(true)), "{:?}", s.peers);
     let done = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Done);
     if !done(&s) {
-        // Whoever closed beta.4 is asked, or it goes on by itself: either way one key at most
+        // Whoever closed it is asked, or it goes on by itself: either way one key at most
         let paused = s.transfers.iter().find(|t| t.phase == TransferPhase::Paused).map(|t| t.id);
         if let Some(tid) = paused {
             new.core.continue_transfer(tid).await.unwrap();
@@ -213,12 +213,12 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
     common::assert_tidied_up(&mac.received()).await;
 }
 
-/// It refuses a "\" in a name and a first one like "A:B.pdf", and everything with it: it gets "_" for those.
+/// beta.4 refuses a "\" in a name and a first one like "A:B.pdf", and everything with it: it gets "_" for those.
 /// And it can't start a file again that changed on the way: that one stays as it was read, and it's said here.
-/// (Mission 11 §13)
+/// (Mission 11 §13) beta.5 takes the names as they are, and such a file from its beginning.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+#[ignore = "needs the core of an older version; on main CI"]
 async fn names_it_would_refuse_and_a_running_recording_arrive() {
     let (mut mac, _, old, dir, _) = both().await;
     let out = mac.dir.path().join("out");
@@ -247,7 +247,11 @@ async fn names_it_would_refuse_and_a_running_recording_arrive() {
     let t = s.transfers.last().unwrap();
     assert_eq!(t.phase, TransferPhase::Done, "{:?}", t.failure);
     let received = dir.path().join("Received");
-    for name in ["A_B test.pdf", "back_slash.txt", "Trip/x_y:z.txt", "Screen recording.mov"] {
+    let names = match common::before().as_str() {
+        "beta.4" => ["A_B test.pdf", "back_slash.txt", "Trip/x_y:z.txt", "Screen recording.mov"],
+        _ => ["A:B test.pdf", "back\\slash.txt", "Trip/x\\y:z.txt", "Screen recording.mov"],
+    };
+    for name in names {
         assert!(received.join(name).is_file(), "{name}: {}", old.all());
     }
     let notes = &t.result.as_ref().unwrap().notes;
