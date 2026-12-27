@@ -22,7 +22,7 @@ import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
-import { fileMade, fileSent, fileStands, isWriting, writing } from '../engine/shelfNote'
+import { fileMade, fileSent, fileStands, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { LINKS, reportForm } from '../links'
@@ -485,8 +485,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         }
         case 'startAgain':
-          // What's typed on the Shelf is only in this page's memory: it's shown, and the note with the key stays
-          if (isWriting()) {
+          // A private note on the Shelf is only in this page's memory: it's shown, and the note with the key stays
+          if (wouldBeLost()) {
             patchUi({ panel: 'shelf', connect: { busy: false } })
             say('A note on the Shelf isn’t kept yet')
             return

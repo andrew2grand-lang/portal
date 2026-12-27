@@ -11,7 +11,7 @@ import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
 import { plainLines } from '../engine/shelfNote'
-import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
 import type { DeviceId } from '../engine/ids'
 
 export { scenarioList as scenarios }
@@ -916,6 +916,10 @@ export function installMockCore(scenario: string, os: Os) {
   let update = updateFor(params.get('update'))
   /** Something typed on the Shelf isn't kept yet, says the window */
   let unkept = false
+  /** `&draft=keep`: what's typed on the Shelf is there again when the page is loaded once more, as after a start */
+  const KEPT = 'ithmo.mock.draft'
+  const keeps = params.get('draft') === 'keep'
+  let draft: ShelfDraft = JSON.parse((keeps && sessionStorage.getItem(KEPT)) || '{"note":"","changes":[]}')
   // `&clip=history|sync|asking|request|private|picture|files|taken|paused`: the clipboard's states
   // (`private`: a private copy, from `&app=Tor Browser`, or `&app=none`: nobody knows which; `picture`: a private picture)
   const clipKind = params.get('clip')
@@ -1765,6 +1769,12 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_writing':
           unkept = !!a.on
           return null
+        case 'portal_draft':
+          return draft
+        case 'portal_keep_draft':
+          draft = a.draft as ShelfDraft
+          if (keeps) sessionStorage.setItem(KEPT, JSON.stringify(draft))
+          return true
         // (the real one is gone after this)
         case 'portal_quit':
           return null
