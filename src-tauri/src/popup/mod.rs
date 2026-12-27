@@ -248,7 +248,8 @@ fn route(app: &AppHandle, news: News) {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename = "told", rename_all = "camelCase")]
 struct Told {
-    transfers: Vec<portal_core::ids::TransferId>,
+    /// In the window's form (`Display`): as a number, no transfer the window knows would have it.
+    transfers: Vec<String>,
 }
 
 impl Told {
@@ -258,7 +259,7 @@ impl Told {
             News::Sent { each, .. } => each.clone(),
             _ => vec![],
         };
-        Self { transfers }
+        Self { transfers: transfers.iter().map(ToString::to_string).collect() }
     }
 }
 
@@ -819,8 +820,10 @@ mod tests {
         let each: Vec<_> = (1..=3).map(TransferId::from_number).collect();
         let News::Sent { transfer, to, what, part, moved, .. } = sent() else { unreachable!() };
         let told = Told::of(&News::Sent { transfer, each: each.clone(), to, what, part, moved });
-        assert_eq!(serde_json::to_value(&told).unwrap(), serde_json::json!({ "type": "told", "transfers": each }));
-        assert_eq!(Told::of(&arrived()).transfers, [TransferId::from_number(1)]);
+        // (letter for letter as the window has a transfer's id: it once was a number, and nothing knew it)
+        let transfers = ["0000000000000001", "0000000000000002", "0000000000000003"];
+        assert_eq!(serde_json::to_value(&told).unwrap(), serde_json::json!({ "type": "told", "transfers": transfers }));
+        assert_eq!(Told::of(&arrived()).transfers, ["0000000000000001"]);
     }
 
     /// Item 39: "it says it's arrived before the 2-second minimum time for the loading screen".
