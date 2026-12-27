@@ -9,7 +9,7 @@ import { OPENS, whileWorking } from './working'
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
-  'portal_writing', 'portal_draft', 'portal_keep_draft',
+  'portal_writing', 'portal_draft', 'portal_keep_draft', 'portal_ready', 'portal_keep_ready',
 ])
 
 /** What opens a window of the system's: the key that did it isn't at work for as long as that's open */
@@ -145,6 +145,8 @@ export interface CoreClipPeer {
 
 export interface CoreReach {
   state: 'connecting' | 'unreachable'
+  /** Why it isn't there: only what's known (Mission 12 §12) */
+  why?: 'asleep' | 'closed' | 'other_network' | 'not_found'
   sinceMs: number
   attempts: number
   lastFailure: string | null
@@ -269,6 +271,8 @@ export interface CoreTransfer {
   earlier?: { items: number; files: number; bytes: number } | null
   /** Offered a second ago, and a person there has to answer */
   unanswered: boolean
+  /** "Try again now" was just pressed, and it's being tried */
+  trying?: boolean
   autoAccepted: boolean
   bytes: number
   elapsedMs: number | null
@@ -341,6 +345,8 @@ export type CoreShown =
   | 'reconnecting'
   | 'looking'
   | 'asleep'
+  | 'closed'
+  | 'other_network'
   | 'offline'
   | 'paused_here'
   | 'paused_there'
@@ -656,8 +662,13 @@ export const core = {
   saveSettings: (patch: SettingsPatch) => invoke<void>('portal_save_settings', { patch }),
   /** One transfer per device; says per device what didn't start */
   send: (peerIds: DeviceId[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
-  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel */
-  pick: () => invoke<{ paths: string[]; leftOut: number } | null>('portal_pick'),
+  /** What was under Ready to send before the window was loaded or made anew */
+  ready: () => invoke<string[]>('portal_ready'),
+  /** That's what's there now */
+  keepReady: (paths: string[]) => invoke<void>('portal_keep_ready', { paths }),
+  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. `leftOut`: marked, and
+      not on a disk; `folders`: folders that were marked and aren't among the paths (null: Windows didn't say) */
+  pick: () => invoke<{ paths: string[]; leftOut: number; folders: number | null } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
@@ -674,6 +685,8 @@ export const core = {
   sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
+  /** "Try again now" (Mission 12 §5): this computer is tried at once */
+  tryNow: (peerId: DeviceId) => invoke<void>('portal_try_now', { peerId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),
   sendAgain: (transferId: TransferId) => invoke<void>('portal_send_again', { transferId }),
   history: () => invoke<CoreHistoryEntry[]>('portal_history'),

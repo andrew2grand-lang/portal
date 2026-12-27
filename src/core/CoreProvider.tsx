@@ -19,7 +19,7 @@ import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
@@ -444,6 +444,18 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     [patchUi, takePaths, fail],
   )
 
+  // What's under Ready to send outlives this page (Mission 12, item 32): when it's loaded or made anew, after what
+  // draws it had ended, the list is there again. (null: what was there before isn't known yet)
+  const readyPaths = useRef<string[] | null>(null)
+  const { queue } = ui
+  useEffect(() => {
+    const now = queue.map((q) => q.path)
+    const known = readyPaths.current
+    if (small || !known || (known.length === now.length && known.every((p, i) => p === now[i]))) return
+    readyPaths.current = now
+    core.keepReady(now).catch((e: unknown) => log('Couldn’t note what’s ready to send', 'keepReady', e))
+  }, [queue, small, log])
+
   const sendingQueue = useRef(false)
   /** The dispatcher itself, for a note's key that does something of the window's own */
   const again = useRef<(a: Action) => void>(() => {})
@@ -613,7 +625,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           if (hostSide === 'win' && !a.folders) {
             core.pick().then((picked) => {
               if (picked?.paths.length) takePaths(picked.paths)
-              if (picked?.leftOut) note(notAdded(picked.leftOut))
+              if (picked && picked.folders !== 0) note(foldersNotAdded(picked.folders))
+              else if (picked?.leftOut) note(notAdded(picked.leftOut))
             }, report)
             return
           }
@@ -687,7 +700,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'saveReport': {
           if (!latest.current.report || latest.current.report.saving) return
           setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
-          // Closed meanwhile (or another one opened): then the window's foot, or a note, says how it went
+          // Closed meanwhile (or another one opened): then a note says how it went
           const done = (p: Partial<ReportState>, elsewhere: () => void) => {
             if (!latest.current.report?.saving) elsewhere()
             setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))
@@ -945,6 +958,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'resume':
           void core.resume(a.id).catch(report)
           return
+        case 'tryNow':
+          void core.tryNow(a.id).catch(report)
+          return
         case 'continue':
           void core.continueTransfer(a.id).catch(report)
           return
@@ -990,9 +1006,20 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   useEffect(() => {
     if (small) return
     const off = listen(STAGED_EVENT, () => void takeStaged())
-    void takeStaged()
+    // (what was there before comes first, and then what's new)
+    void core
+      .ready()
+      .then((before) => {
+        readyPaths.current ??= before
+        queuePaths(before)
+      })
+      .catch((e: unknown) => {
+        readyPaths.current ??= []
+        log('Couldn’t read what was ready to send', 'ready', e)
+      })
+      .then(takeStaged)
     return () => void off.then((f) => f())
-  }, [takeStaged, small])
+  }, [takeStaged, queuePaths, log, small])
 
   // The pop-up over the desktop was pressed: the window goes to what it was about. (One that's there already
   // stays as it is, with what's being typed in it)

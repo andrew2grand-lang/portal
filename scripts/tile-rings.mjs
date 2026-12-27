@@ -72,6 +72,19 @@ function measure() {
     })
 }
 
+/** In the page: hears of the waiting card's new size right after the card itself, in the same frame and before it's
+    painted, and writes down where a ring is cut off then. (The window that's snapped or put back jumps far) */
+function watchPainted() {
+  window.__cut = []
+  const card = document.querySelector('[class*="waitCard"]')
+  if (!card) return
+  new ResizeObserver(() => {
+    const [c, box] = [card, card.querySelector('[data-tile]').parentElement].map((el) => el.getBoundingClientRect())
+    const by = Math.round(Math.max(c.top - box.top, box.bottom - c.bottom, c.left - box.left))
+    if (by > 0) window.__cut.push(`${innerWidth}×${innerHeight}: ${by} px`)
+  }).observe(card)
+}
+
 const bad = new Map()
 let clusters = 0
 const seen = new Set()
@@ -101,14 +114,17 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
     await act?.(page)
     await page.waitForSelector('[data-tile]', { state: 'attached', timeout: 8000 })
     await page.waitForTimeout(900)
+    await page.evaluate(watchPainted)
     // sizes: widths from the minimum, heights through the card's three steps and the welcome's two
     for (let w = 420; w <= 700; w += 31) {
       for (let h = 560; h <= 900; h += 17) {
         await page.setViewportSize({ width: w, height: h })
-        await page.waitForTimeout(20)
+        // (what the last frame has painted, not what the next one will)
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
         await check(page, scene, dpr)
       }
     }
+    for (const at of await page.evaluate(() => window.__cut)) note('a ring is cut off for a frame, on the way to another size', `${scene} ${at} @${dpr}x`)
   }
   await ctx.close()
 }

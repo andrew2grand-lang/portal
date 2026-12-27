@@ -12,13 +12,14 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::events::{ReachState, ReachStep, ReachView};
+use crate::events::{ReachState, ReachStep, ReachView, WhyAway};
 use crate::model::DeviceId;
 use crate::util::now_ms;
 
 /// "Isn't reachable" no sooner than this after a period starts (the default
-/// of `Config::reach_grace`).
-pub const GRACE: Duration = Duration::from_secs(20);
+/// of `Config::reach_grace`): when a transfer that waits for it comes to rest,
+/// too (Mission 12 §5), and the window's own limit (`buildWorld.ts`).
+pub const GRACE: Duration = Duration::from_secs(10);
 /// …and only after this many attempts failed.
 pub const MIN_FAILURES: u32 = 2;
 /// With no address to try, "not found" counts as a failed attempt this often.
@@ -145,12 +146,18 @@ impl Reaches {
             .collect()
     }
 
+    /// The window shows it as away by now, and not that it's connecting.
+    pub fn is_unreachable(&self, id: &DeviceId) -> bool {
+        self.map.get(id).is_some_and(|r| r.gone || (r.since.elapsed() >= self.grace && r.failures >= MIN_FAILURES))
+    }
+
     /// `next`: when it's tried next (`effort`).
     pub fn view(&self, id: &DeviceId, next: Option<Instant>) -> Option<ReachView> {
         let r = self.map.get(id)?;
-        let unreachable = r.gone || (r.since.elapsed() >= self.grace && r.failures >= MIN_FAILURES);
+        let unreachable = self.is_unreachable(id);
         Some(ReachView {
             state: if unreachable { ReachState::Unreachable } else { ReachState::Connecting },
+            why: WhyAway::NotFound, // (`Node::why_away` knows better)
             since_ms: r.since_ms,
             attempts: r.attempts,
             last_failure: r.last_failure.clone(),

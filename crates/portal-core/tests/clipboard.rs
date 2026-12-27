@@ -1076,9 +1076,19 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     mac_clip.set_front(Some("com.apple.Terminal"), Some("Terminal"));
     mac_clip.copy_from_page(text("ls -la"), None);
     arrives(&pc_clip, holds(&text("ls -la"))).await;
-    // And once Ithmo is in front it's still that
-    mac_clip.set_front(ithmo, None);
-    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"]);
+    // And once Ithmo is in front it's still that; also after a dictation has put it back
+    for dictates in [false, true] {
+        mac_clip.set_front(Some("com.apple.Terminal"), Some("Terminal"));
+        if dictates {
+            tokio::time::sleep(Duration::from_millis(1700)).await;
+            mac_clip.copy_private_from("org.nspasteboard.TransientType", None);
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            mac_clip.copy_from_page(text("ls -la"), None);
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+        }
+        mac_clip.set_front(ithmo, None);
+        assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "dictated: {dictates}");
+    }
 }
 
 /// …and Windows knows whose a copy is, however old it is.

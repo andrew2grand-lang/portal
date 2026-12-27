@@ -142,8 +142,10 @@ export function device(id: DeviceId, name: string, os: CoreOs, kind?: CoreKind |
 /** Before the core answers; only ever shown mid-sentence */
 const placeholderMe: Device = { id: deviceId(''), name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
-/** "Connecting…" for this long after a computer is lost: the first attempts run. */
-const CONNECTING_FOR_MS = 5_000
+/** "Connecting…" for this long after a computer is lost: the first attempts run.
+    As long as a transfer says that it reconnects (Mission 12 §5), and as this
+    computer looks around on another network before it says so (§12). */
+const CONNECTING_FOR_MS = 10_000
 
 function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (p.incompatible) return 'incompatible'
@@ -156,11 +158,13 @@ function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (!r) return 'connecting'
   // Mission 10 §1.3: "Connecting…" is for a real attempt: the first few seconds
   // after the computer was lost, and while an attempt follows a sighting (the
-  // core found it on the network just now). Waiting out the core's 20 s grace
-  // period isn't one: a computer nothing can find is "Asleep or off", the same
-  // word on its tile, on Clipboard, on the Send screen and in Settings.
-  if (r.step === 'trying_found') return 'connecting'
-  if (r.state === 'connecting' && now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
+  // core found it on the network just now). Not once it's shown as away: a shut
+  // Mac is sighted every few minutes, for a moment (Mission 12 §21). Waiting out the core's 20 s grace
+  // period isn't one: a computer nothing can find is "Not found" (or what it
+  // said itself, Mission 12 §12), the same word on its tile, on Clipboard, on
+  // the Send screen and in Settings.
+  if (r.state !== 'connecting') return 'unreachable'
+  if (r.step === 'trying_found' || now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
   return 'unreachable'
 }
 
@@ -177,12 +181,14 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
 }
 
 function peerOf(p: CorePeer, myProto: number, now: number): Peer {
+  const status = statusOf(p, now)
   return {
     ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
-    status: statusOf(p, now),
+    status,
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
+    why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
     // Which computer needs the update: the core's answer (it compares the
@@ -451,6 +457,7 @@ export function sessionOf(t: CoreTransfer): Session {
     autoAccepted: t.autoAccepted,
     shown: t.shown ?? undefined,
     unanswered: t.unanswered,
+    trying: t.trying,
     added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,

@@ -94,6 +94,17 @@ pub fn add(app: &AppHandle, paths: Vec<PathBuf>) {
     });
 }
 
+/// The window's own send list, as it last said it is.
+static READY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn ready() -> Vec<String> {
+    READY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn keep_ready(paths: Vec<String>) {
+    *READY.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+}
+
 /// What's waiting for the window's send list (taken once; the window asks
 /// through `bridge::portal_take_staged`).
 pub fn take_staged() -> Vec<String> {

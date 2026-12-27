@@ -245,6 +245,21 @@ pub struct PickedView {
     pub paths: Vec<std::path::PathBuf>,
     /// So many more were marked and have no place on a disk: that's said, never left out in silence.
     pub left_out: usize,
+    /// So many folders were marked and aren't among them. None: some may have been, Windows didn't say.
+    pub folders: Option<usize>,
+}
+
+/// What's under Ready to send, by its paths. The window's page can be loaded anew, or made anew with its whole
+/// window (Mission 12, item 32): it asks for them then. Only for as long as Ithmo runs.
+#[tauri::command]
+pub fn portal_ready() -> Vec<String> {
+    crate::send_with::ready()
+}
+
+/// …and that's what's there now.
+#[tauri::command]
+pub fn portal_keep_ready(paths: Vec<String>) {
+    crate::send_with::keep_ready(paths);
 }
 
 /// Windows: Add files, which takes the folders that are marked, too (Mission 12, item 31). None: Cancel.
@@ -262,7 +277,10 @@ pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out }))
+        if picked.as_ref().is_some_and(|p| p.folders.is_none()) {
+            tracing::warn!(target: "window", "the file dialog didn’t say what’s marked: folders may be missing");
+        }
+        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out, folders: p.folders }))
     }
     #[cfg(not(windows))]
     {
@@ -383,6 +401,13 @@ pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: TransferId) ->
 #[tauri::command]
 pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.resume(transfer_id).await;
+    Ok(())
+}
+
+/// "Try again now" (Mission 12 §5): this computer is tried at once. Trying by itself goes on underneath.
+#[tauri::command]
+pub async fn portal_try_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
+    bridge.core.try_now(&peer_id).await;
     Ok(())
 }
 

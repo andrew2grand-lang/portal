@@ -47,9 +47,9 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
       </StateTile>
       <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
       <ul className={s.checks} aria-label="Things to check">
-        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
+        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same network (Wi-Fi, a hotspot or a cable)?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
           <li key={q}>
-            {/* Mission 09 §1.2: the Wi-Fi question carries the Wi-Fi symbol */}
+            {/* Mission 09 §1.2: the question about the network carries the Wi-Fi symbol */}
             <span className={s.checkMark} aria-hidden>
               {i === 1 ? <WifiIcon size={13} weight="regular" /> : '?'}
             </span>
@@ -129,7 +129,7 @@ function LookingSheet() {
   return (
     <Pane>
       <div className={s.looking}>
-        <Head title="Looking for your computers…" sub={`Keep ${APP_NAME} open on the other one, on the same Wi-Fi.`} />
+        <Head title="Looking for your computers…" sub={`Keep ${APP_NAME} open on the other one, on the same network (Wi-Fi, a hotspot or a cable).`} />
         {/* A short window keeps its room for what's found (§11) */}
         {!(short && found) && (
           <div className={s.lookingRings} data-found={found ? '' : undefined} data-short={short ? '' : undefined}>

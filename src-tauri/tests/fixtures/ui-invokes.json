@@ -500,6 +500,24 @@
   "args": {}
  },
  {
+  "cmd": "portal_ready",
+  "args": {}
+ },
+ {
+  "cmd": "portal_keep_ready",
+  "args": {
+   "paths": [
+    "/Users/sam/Desktop/plan.pdf"
+   ]
+  }
+ },
+ {
+  "cmd": "portal_keep_ready",
+  "args": {
+   "paths": []
+  }
+ },
+ {
   "cmd": "portal_describe",
   "args": {
    "paths": [
@@ -573,6 +591,12 @@
   "cmd": "portal_resume",
   "args": {
    "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
+  "cmd": "portal_try_now",
+  "args": {
+   "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   }
  },
  {

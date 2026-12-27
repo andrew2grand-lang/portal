@@ -67,6 +67,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Vec<DeviceId>>(cmd, args, "peerIds")?;
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
+        "portal_ready" => {}
+        "portal_keep_ready" => {
+            arg::<Vec<String>>(cmd, args, "paths")?;
+        }
         "portal_pick" => {}
         "portal_describe" => {
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
@@ -101,6 +105,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_resume" => {
             arg::<TransferId>(cmd, args, "transferId")?;
+        }
+        "portal_try_now" => {
+            arg::<DeviceId>(cmd, args, "peerId")?;
         }
         "portal_fix_firewall" => {}
         "portal_send_again" => {
@@ -270,6 +277,8 @@ const COMMANDS: &[&str] = &[
     "portal_set_connected",
     "portal_save_settings",
     "portal_send",
+    "portal_ready",
+    "portal_keep_ready",
     "portal_pick",
     "portal_describe",
     "portal_preview",
@@ -282,6 +291,7 @@ const COMMANDS: &[&str] = &[
     "portal_send_the_rest",
     "portal_pause",
     "portal_resume",
+    "portal_try_now",
     "portal_fix_firewall",
     "portal_send_again",
     "portal_take_staged",
