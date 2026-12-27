@@ -51,13 +51,13 @@ pub struct NextUp {
     /// It couldn't join a send that was under way: it goes on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
+    /// Sent to several computers in one go: the same round as with the others (`say_sent`).
+    #[serde(skip)]
+    pub round: Option<TransferId>,
     /// Which of what was picked each of the `paths` was, once some of it was
     /// taken off (Mission 12 §17); until then it's its place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<u32>,
-    /// Sent to several computers in one go: the same round as with the others (`say_sent`).
-    #[serde(skip)]
-    pub round: Option<TransferId>,
 }
 
 /// A number for one thing that was added, the same for as long as it's here (`proto::AddedThing`).
@@ -65,7 +65,7 @@ const PLACES: u32 = 20;
 
 impl NextUp {
     pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
-        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, places: Vec::new(), round: None }
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, round: None, places: Vec::new() }
     }
 
     /// Each thing, by its number.
