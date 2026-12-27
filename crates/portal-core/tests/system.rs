@@ -304,8 +304,8 @@ async fn a_real_change_of_network_is_noticed_at_once() {
 /// which hardware address belongs to an IP address, the system asks five times and then says "host is down"
 /// (64) at once, without asking (`arpt_down` in Apple's `in_arp.c`). In both of the owner's drops the
 /// connection came right as such a wait ended. One address of this computer's own network that nobody has is
-/// tried as Ithmo tries one: once a second, each try four seconds long. That Ithmo asks around first after a
-/// change of network (`effort::ASK_FIRST`) stands on this.
+/// tried as Ithmo tries one: once a second, each try four seconds long. If this passes, a Mac should ask around
+/// before it tries an address after a change of network: that's built, on the branch `mission-12-asks-first`.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "tries an address of the network: only on GitHub's computers"]

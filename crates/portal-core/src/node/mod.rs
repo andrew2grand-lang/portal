@@ -1255,7 +1255,7 @@ impl Node {
             })
         };
 
-        let (cfg_grace, loopback_only) = (cfg.reach_grace, cfg.loopback_only);
+        let cfg_grace = cfg.reach_grace;
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1291,7 +1291,7 @@ impl Node {
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
-            effort: effort::Effort::new(Instant::now()).careful(cfg!(target_os = "macos") && !loopback_only),
+            effort: effort::Effort::new(Instant::now()),
             sent: Sent::default(),
             tries: Default::default(),
             lanes: HashMap::new(),
