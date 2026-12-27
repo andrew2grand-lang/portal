@@ -1,7 +1,7 @@
 //! Where a delivery is, once it has landed (Mission 11 §4.5, §8.2). Received
 //! asks two things at most, never both: whether more than fifty at once stay
-//! loose or go into one folder, and, with the first delivery ever, where files
-//! go from now on. What's pressed happens at once, the last press counts, and
+//! as Settings has put them, in one folder or loose (Mission 12 §15), and, with
+//! the first delivery ever, where files go from now on. What's pressed happens at once, the last press counts, and
 //! everything that speaks of the delivery follows: "saved in …", Show, Copy
 //! (what's on the clipboard already, too), Recent and History.
 //!
@@ -38,8 +38,10 @@ pub struct PutAway {
     lines: Vec<HistoryId>,
     /// What's asked on Received (None: Settings has decided).
     asks: Option<Asks>,
-    /// Somebody has pressed one of the pictures.
+    /// Somebody has pressed one of the pictures…
     answered: bool,
+    /// …and ticked that it's to be so every time.
+    ticked: bool,
     /// The folder they're loose in, and the Ithmo folder.
     base: PathBuf,
     app: PathBuf,
@@ -124,6 +126,7 @@ impl PutAway {
             many: asks == Asks::Many,
             chosen: self.wanted,
             answered: self.answered,
+            ticked: self.ticked,
             folder: self.name.clone(),
             loose: name_of(&self.base),
             moving: self.moving.is_some(),
@@ -131,9 +134,9 @@ impl PutAway {
         })
     }
 
-    /// More than fifty at once: loose, or together? Nobody has said yet.
-    pub fn asks_about_many(&self) -> bool {
-        self.asks == Some(Asks::Many) && !self.answered
+    /// Many at once, in one folder of their own (or on their way there).
+    pub fn together(&self) -> bool {
+        self.wanted == Place::Together
     }
 
     pub fn is_moving(&self) -> bool {
@@ -210,6 +213,17 @@ impl Transfer {
 }
 
 impl Node {
+    /// More than fifty loose things from another computer are together in one folder here: with
+    /// "One folder", or because every delivery has one of its own.
+    pub(super) fn keeps_many_together(&self) -> bool {
+        let s = self.store.settings();
+        match s.receive_mode.unwrap_or_default() {
+            ReceiveMode::Loose => s.many == Many::Folder,
+            ReceiveMode::Numbered => true,
+            ReceiveMode::AppFolder => false,
+        }
+    }
+
     /// A send is over, all parts of it: is there something to ask about where it is?
     pub(super) fn ask_where(&mut self, tid: TransferId) {
         let over = |t: &&Transfer| {
@@ -223,20 +237,21 @@ impl Node {
         let s = self.store.settings();
         let mode = s.receive_mode.unwrap_or_default();
         let (base, app) = loose_and_app(mode, &s.receive_dir);
-        let many = things.len() > MANY && mode == ReceiveMode::Loose && s.many != Many::Loose;
+        let many = things.len() > MANY && mode == ReceiveMode::Loose;
         // (somebody may have chosen another folder while it came)
         let within = |t: &Thing| t.at.parent().is_some_and(|p| p == base || own.iter().any(|o| p == o));
         // One such question at a time, also when two deliveries came at once
         let first = !s.place_asked && !self.transfers.iter().any(Transfer::asks_first);
-        let asks = match s.many {
-            Many::Ask if many && things.iter().all(within) => Some(Asks::Many),
-            Many::Folder if many && things.iter().all(within) => None,
+        let asks = match () {
+            _ if many && things.iter().all(within) => Some(Asks::Many),
             _ if first && own.is_empty() => Some(Asks::First),
             // (a big first part in its folder, and no more than that to say)
             _ if own.is_empty() => return,
             _ => None,
         };
         let place = if own.is_empty() { mode.into() } else { Place::Together };
+        // (with "One folder", a send that was many only in all its parts isn't in it yet)
+        let wanted = if asks == Some(Asks::Many) && s.many == Many::Folder { Place::Together } else { place };
         let mut made: Vec<_> = own.iter().map(|f| (Place::Together, f.clone())).collect();
         if place == Place::Numbered {
             made.push((place, dir.clone()));
@@ -250,12 +265,13 @@ impl Node {
             lines,
             asks,
             answered: false,
+            ticked: false,
             base,
             app,
             name,
             place,
             dir: own.into_iter().next().unwrap_or(dir),
-            wanted: if asks.is_none() { Place::Together } else { place },
+            wanted,
             moving: None,
             saving: None,
             made,
@@ -264,8 +280,7 @@ impl Node {
             copy: Vec::new(),
         });
         self.dirty = true;
-        // (with the setting, a send that was many only in all its parts isn't there yet)
-        if asks.is_none() {
+        if wanted == Place::Together || asks.is_none() {
             self.put_there(tid);
         }
     }
@@ -281,9 +296,8 @@ impl Node {
             (Some(Asks::First), Place::Numbered) => Some(ReceiveMode::Numbered),
             _ => return Err("That can’t be chosen here.".into()),
         };
-        // "Do this whenever more than 50 arrive" is ticked: it means what's chosen last
-        let ticked = self.store.settings().many == every_time(put.wanted);
-        let many = (mode.is_none() && ticked).then(|| every_time(place));
+        // "Do this whenever more than 50 arrive" was ticked here: it means what's chosen last
+        let many = (mode.is_none() && put.ticked).then(|| every_time(place));
         (put.wanted, put.answered) = (place, true);
         // The first delivery ever: this is how it's done from now on
         let receive_dir = mode.map(|m| put.dir_for(m).clone());
@@ -293,6 +307,13 @@ impl Node {
         self.dirty = true;
         self.put_there(tid);
         Ok(())
+    }
+
+    /// "Do this whenever more than 50 arrive", or Settings: which deliveries on screen it was ticked for.
+    pub(super) fn every_time_is(&mut self, many: Many) {
+        for p in self.transfers.iter_mut().filter_map(|t| t.put_away.as_mut()) {
+            p.ticked = p.asks == Some(Asks::Many) && p.answered && every_time(p.wanted) == many;
+        }
     }
 
     /// Where files go was chosen in Settings: Received doesn't ask about it any
@@ -369,11 +390,12 @@ impl Node {
         let Some(p) = self.put_away_of(tid) else { return };
         let (goal, lines) = (p.moving.take().unwrap_or(p.wanted), p.lines.clone());
         let before = p.numbered.clone();
+        // (nobody pressed anything: Settings says so)
+        let by_itself = p.asks != Some(Asks::First) && !p.answered;
         let (moved, what, why, tone) = match went {
             Err(e) => {
                 p.note = Some(match p.things.len() {
-                    // (nobody pressed anything: Settings says so)
-                    _ if p.asks.is_none() => {
+                    _ if by_itself => {
                         format!("They couldn’t be kept in one folder: they’re loose in {}.", name_of(&p.base))
                     }
                     1 => "It couldn’t be moved. It’s where it was.".into(),
@@ -384,6 +406,10 @@ impl Node {
             Ok((dir, new, Moved { moved, stayed, gone })) => {
                 p.things = things;
                 p.note = p.left_behind(&stayed, gone);
+                // Nothing of it is there any more: that's said once, and there's nothing left to choose
+                if gone == p.things.len() && p.asks == Some(Asks::Many) {
+                    p.asks = None;
+                }
                 if new {
                     p.made.retain(|(place, _)| *place != goal);
                     p.made.push((goal, dir.clone()));

@@ -115,7 +115,7 @@ fn new_installs_go_straight_into_downloads() {
     assert_eq!(store.settings().receive_dir, downloads_dir());
     assert!(store.settings().keep_dates, "original dates kept (the owner's round)");
     assert_eq!(store.settings().receive_note, None);
-    assert_eq!(store.settings().many, Many::Ask);
+    assert_eq!(store.settings().many, Many::Folder, "more than fifty: together, by itself (Mission 12 §15)");
     assert!(!store.settings().place_asked, "the first delivery asks (Mission 11 §8.2)");
 }
 

@@ -836,6 +836,8 @@ struct Peer {
     os: Os,
     /// What it does with our files, as it last told us.
     accepts: Option<Incoming>,
+    /// More than fifty loose things from here go into one folder there, as it last told us.
+    one_folder: bool,
     paths: Vec<PathEntry>,
     link: Option<LinkId>,
     incompatible: Option<u32>,
@@ -856,6 +858,7 @@ impl Peer {
             name,
             os,
             accepts: None,
+            one_folder: false,
             paths: Vec::new(),
             link: None,
             incompatible: None,
@@ -1578,6 +1581,7 @@ impl Node {
                     via: None,
                     incoming: t.incoming,
                     accepts: None,
+                    one_folder: false,
                     incompatible: None,
                     outdated: None,
                     their_app: None,
@@ -1622,6 +1626,7 @@ impl Node {
             via,
             incoming: trusted.map(|t| t.incoming).unwrap_or_default(),
             accepts: p.accepts,
+            one_folder: p.one_folder,
             incompatible: p.incompatible,
             outdated: p.incompatible.map(|theirs| match self.behind(p.their_app.as_deref(), theirs) {
                 Behind::Me => Outdated::ThisComputer,
@@ -2374,7 +2379,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind, system, one_folder: _ } => {
+            Msg::Status { role, name, accepts, kind, system, one_folder } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2382,6 +2387,7 @@ impl Node {
                 let accepts = accepts.or((role == Role::Send).then_some(Incoming::Never));
                 if let Some(p) = self.peers.get_mut(&peer_id) {
                     p.accepts = accepts;
+                    p.one_folder = one_folder == Some(true);
                     p.name = name.clone();
                     if kind.is_some() {
                         p.kind = kind;

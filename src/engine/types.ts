@@ -80,6 +80,8 @@ export interface Peer extends Device {
   incoming: Incoming
   /** What it does with this computer's files, once it has said */
   accepts?: Incoming
+  /** More than fifty loose things from here arrive together in one folder there, as it has said (Mission 12 §15) */
+  oneFolder?: boolean
   /** Status incompatible: which computer needs the update */
   outdated?: 'peer' | 'self' | 'neither'
   /** Its address, for "MacBook Pro (192.168.1.20) wants to pair" */
@@ -164,8 +166,8 @@ export interface SettingsState {
   folderPerDevice: boolean
   /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
-  /** More than fifty at once, straight into the folder: ask, one folder, or loose */
-  many: 'ask' | 'folder' | 'loose'
+  /** More than fifty at once, straight into the folder: one folder, or loose */
+  many: 'folder' | 'loose'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
@@ -284,6 +286,8 @@ export interface Session {
   /** Files added since it began: they wait to go with it (Mission 11 §3.2).
       `asks`: a person there is asked first */
   added?: { items: number; asks: boolean }
+  /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
+  oneFolder?: boolean
   /** It was offered while another was on screen already: it comes in once it
       starts, or once somebody there has to answer */
   late?: boolean
@@ -364,6 +368,8 @@ export interface PutAway {
   chosen: Place
   /** Somebody has pressed one of them here */
   answered: boolean
+  /** …and "Do this whenever more than 50 arrive" was ticked for it here */
+  ticked: boolean
   /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
   folder: string
   /** The folder they're loose in, by its name: "Downloads" */

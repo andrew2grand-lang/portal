@@ -113,6 +113,8 @@ export interface CorePeer {
   incoming: CoreIncoming
   /** What it does with files from this computer, once it has said */
   accepts: CoreIncoming | null
+  /** More than fifty loose things from here arrive together in one folder there, as it has said (Mission 12 §15) */
+  oneFolder: boolean
   incompatible: number | null
   /** With `incompatible`: which side needs the update, decided by the core
       from the app versions (then the protocol numbers). Older cores leave it out. */
@@ -228,7 +230,7 @@ export interface CoreResult {
 }
 
 export type CoreReceiveMode = 'loose' | 'app_folder' | 'numbered'
-export type CoreMany = 'ask' | 'folder' | 'loose'
+export type CoreMany = 'folder' | 'loose'
 /** Where a delivery can be put, once it's there */
 export type CorePlace = CoreReceiveMode | 'together'
 
@@ -240,6 +242,8 @@ export interface CorePutAway {
   chosen: CorePlace
   /** Somebody has pressed one of them here */
   answered: boolean
+  /** …and "Do this whenever more than 50 arrive" was ticked for it here */
+  ticked: boolean
   /** "From Desk PC, 22 Dec": the folder they'd be together in, or are in */
   folder: string
   /** The folder they're loose in: "Downloads" */
@@ -286,6 +290,8 @@ export interface CoreTransfer {
   saveTo: string | null
   /** Receiver, done: what Received asks about where it is */
   putAway?: CorePutAway | null
+  /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
+  oneFolder?: boolean
   /** How it's going, as shown (Mission 11 §2.8); null once it's over */
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
@@ -406,8 +412,6 @@ export type CoreDoes =
   | 'send_clipboard'
   | 'copy'
   | 'show'
-  | 'leave_them'
-  | 'one_folder'
   | 'decline'
   | 'accept'
   | 'ignore'

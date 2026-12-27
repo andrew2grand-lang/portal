@@ -447,7 +447,6 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; not
 /* ---- Received files ---------------------------------------------------------- */
 
 const manyOptions: { value: SettingsState['many']; label: string }[] = [
-  { value: 'ask', label: 'Ask me' },
   { value: 'folder', label: 'One folder' },
   { value: 'loose', label: 'Loose' },
 ]

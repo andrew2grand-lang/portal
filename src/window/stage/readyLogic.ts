@@ -6,7 +6,7 @@
    hard-codes a look. */
 import { formatBytes, plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
-import type { QueuedItem } from '../../engine/types'
+import type { Peer, QueuedItem } from '../../engine/types'
 import { cloudName } from '../../engine/clouds'
 import { names } from '../../engine/words'
 import { rowsInView } from './rowLogic'
@@ -102,10 +102,27 @@ export function readySub(s: ReadyState): string {
   return `${size}, choose a computer to send to`
 }
 
-/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop: files that are only in the
-    cloud are downloaded first (§36). `self`: "this Mac" or "this PC" */
-export function readyNotes(items: Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>[], self: string): string[] {
+type Ready = Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>
+
+/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop:
+    files that are only in the cloud are downloaded first (§36), and many at once arrive together in one folder (§15). `self`: "this Mac" or
+    "this PC"; `to`: the computers they'd go to */
+export function readyNotes(items: Ready[], self: string, to: Pick<Peer, 'name' | 'oneFolder'>[] = []): string[] {
   const usable = items.filter((i) => !i.unusable)
+  return [...fromCloudNote(usable, self), ...oneFolderNote(usable.length, to)]
+}
+
+/** So many things at once stay loose where they arrive (the core's MANY) */
+const MANY = 50
+
+/** Only of computers that have said so: an older version doesn't, and one that wants them loose doesn't either */
+function oneFolderNote(things: number, to: Pick<Peer, 'name' | 'oneFolder'>[]): string[] {
+  const those = to.filter((p) => p.oneFolder)
+  if (things <= MANY || !those.length) return []
+  return [those.length === to.length ? 'They’ll arrive together in one folder.' : `On ${names(those.map((p) => p.name))} they’ll arrive together in one folder.`]
+}
+
+function fromCloudNote(usable: Ready[], self: string): string[] {
   const up = usable.flatMap((i) => i.cloud ?? [])
   const files = up.reduce((n, c) => n + c.files, 0)
   if (!files) return []

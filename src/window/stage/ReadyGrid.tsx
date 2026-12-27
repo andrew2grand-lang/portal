@@ -417,7 +417,7 @@ export function ReadyGrid() {
     if (items.length === 1) wide = { cols: 1, scrolls: false, frame: pictureFrame(room.height, room.head + room.notes + sizes.headGap + sizes.keysGap + sizes.keys + 2 * sizes.pad) }
     else wide = wideGrid(items.length + 1, room, sizes)
   }
-  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self))
+  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self, [...to, ...busy]))
   const first = to[0] ?? busy[0]
   const Computer = first && isLaptop(first) ? LaptopIcon : DesktopIcon
   const notes = (

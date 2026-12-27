@@ -55,6 +55,10 @@ describe('a send on its way', () => {
     expect(text).toContain('100 of 427 done')
     expect(keys.filter((k) => k !== 'About sending speed')).toEqual(expect.arrayContaining(['Show all', 'Files', 'Folder', 'Cancel', 'Pause']))
   })
+  it('says while they come that more than fifty go into one folder (Mission 12 §15)', () => {
+    expect(draw([session({ direction: 'in', oneFolder: true })]).text).toContain('427 items, together in one folder')
+    expect(draw([session({ direction: 'in' })]).text).not.toContain('one folder')
+  })
   it('keeps its list closed: none of its 427 rows is there', () => {
     expect(draw([session()]).html).not.toContain('aria-posinset')
   })

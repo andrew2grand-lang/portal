@@ -18,9 +18,11 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
   const { world, dispatch } = usePortal()
   const put = (place: Place) => dispatch({ type: 'putAway', id, place })
   if (ask.many) {
-    // Ticked, it means what's chosen here, now or later (the core sees to that)
-    const always = ask.chosen === 'together' ? 'folder' : 'loose'
-    const question = 'That’s a lot at once. Where do you want them?'
+    // Ticked, it means what's chosen here, now or later (the core sees to that). It's there once
+    // something else is chosen than Settings says; its place is kept, so that nothing moves then
+    const [always, other] = ask.chosen === 'together' ? (['folder', 'loose'] as const) : (['loose', 'folder'] as const)
+    const offered = ask.ticked || (ask.answered && world.settings.many !== always)
+    const question = ask.chosen === 'together' && !ask.answered ? 'That’s a lot at once, so they’re in one folder.' : 'That’s a lot at once. Where do you want them?'
     return (
       <div className={s.where} data-asks="many">
         {/* Once it's answered, what came of it if it isn't what was asked for ("2 files stayed in
@@ -30,7 +32,7 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
           {ask.note ?? question}
         </p>
         <Places
-          label={question}
+          label="Where do you want them?"
           value={ask.chosen === 'together' ? 'together' : 'loose'}
           options={[
             { value: 'loose', title: 'Leave them loose', sub: `Side by side in ${ask.loose}` },
@@ -39,9 +41,11 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
           onChange={put}
           busy={ask.moving}
         />
-        <Checkbox checked={world.settings.many === always} onChange={(on) => dispatch({ type: 'saveSettings', patch: { many: on ? always : 'ask' } })}>
-          Do this whenever more than 50 arrive
-        </Checkbox>
+        <div className={s.whereAlways} data-offered={offered || undefined}>
+          <Checkbox checked={ask.ticked} onChange={(on) => dispatch({ type: 'saveSettings', patch: { many: on ? always : other } })}>
+            Do this whenever more than 50 arrive
+          </Checkbox>
+        </div>
       </div>
     )
   }

@@ -367,22 +367,24 @@ export async function popup(t) {
     },
   })
   const sheets = (what) => [...Array(51).keys()].map((i) => files.file(`${what} ${String(i + 1).padStart(2, '0')}.txt`, 100 + i))
-  for (const [night, what, name, words, together] of [
-    [false, 'sheet', 'Leave them', 'they stay loose', false],
-    [true, 'page of it', 'One folder', 'they’re all in one folder', true],
+  // More than fifty are in one folder by themselves, or loose, and nothing is asked here (Mission 12 §15)
+  for (const [night, what, many] of [
+    [false, 'sheet', 'folder'],
+    [true, 'page of it', 'loose'],
   ]) {
     const paths = sheets(what)
+    await page.invoke('portal_save_settings', { patch: { many } })
     await says('51 files arrived', {
-      ...{ night, line: 'Keep them together in one folder?', keys: ['Leave them', 'One folder'], soon: BAR, cause: () => arrives(...paths) },
+      ...{ night, line: many === 'folder' ? `From ${studio.name} · in one folder in ${basename(arrivals)}` : from, keys: ['Copy', 'Show'], soon: BAR, cause: () => arrives(...paths) },
       then: async (pop) => {
-        await presses(pop, name, words, async () => {
-          const { putAway, result } = await t.transfer(studio)
-          return putAway.answered && !putAway.moving && (result.savedTo !== arrivals) === together && paths.every((p) => same(p, join(result.savedTo, basename(p))))
-        })
+        const { savedTo } = (await t.transfer(studio)).result
+        if ((savedTo !== arrivals) !== (many === 'folder') || !paths.every((p) => same(p, join(savedTo, basename(p))))) throw new Error(`they’re in ${savedTo}`)
+        await presses(pop, 'Copy', many === 'folder' ? 'the clipboard holds their folder' : 'the clipboard holds all of them', () => clipped(t, many === 'folder' ? [savedTo] : paths.map((p) => here(basename(p)))))
         await d.undisturbed()
       },
     })
   }
+  await page.invoke('portal_save_settings', { patch: { many: 'folder' } })
   await says('minutes of it.pdf arrived', {
     ...{ line: from, keys: ['Copy', 'Show'], cause: () => arrives(files.file('minutes of it.pdf', 3000)) },
     then: async (pop) => {

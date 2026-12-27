@@ -88,6 +88,8 @@ pub(super) struct Transfer {
     pub line: Option<HistoryId>,
     /// Many at once, straight into one folder of their own (Mission 11 §4.5).
     pub own_folder: Option<PathBuf>,
+    /// Receiver: more than fifty loose things, and they go into one folder (Mission 12 §15). Said while they come.
+    pub one_folder: bool,
     /// What a folder of their own is called, or would be.
     pub folder_name: String,
     /// What Received asks about where it is (§4.5, §8.2).
@@ -286,6 +288,7 @@ impl Transfer {
             unsaved: Vec::new(),
             line: None,
             own_folder: None,
+            one_folder: false,
             folder_name: String::new(),
             put_away: None,
             asks: None,
@@ -551,6 +554,7 @@ impl Transfer {
             result: self.result_in_all().filter(|_| !goes_on),
             missed: self.missed_view().filter(|_| !goes_on),
             put_away: self.put_away.as_ref().and_then(|p| p.view()),
+            one_folder: self.one_folder && self.active(),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),

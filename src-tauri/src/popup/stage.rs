@@ -345,7 +345,7 @@ mod tests {
             from,
             what,
             place,
-            asks: false,
+            together: false,
             part: None,
             moved: Duration::ZERO,
         }

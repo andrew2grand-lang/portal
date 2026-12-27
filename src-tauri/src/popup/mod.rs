@@ -41,7 +41,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use portal_core::events::{PairStep, Place, Snapshot, TransferPhase};
+use portal_core::events::{PairStep, Snapshot, TransferPhase};
 use portal_core::news::{Does, Help, Message, News};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -326,9 +326,6 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         }
         News::WantsToPair { peer, .. } => {
             s.pairing.as_ref().is_none_or(|p| p.peer_id != *peer || p.mine || p.step != PairStep::Asked)
-        }
-        News::Arrived { transfer, asks: true, .. } => {
-            the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
         }
         News::Arrived { transfer, .. }
         | News::Sent { transfer, .. }
@@ -687,10 +684,6 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Some(why) => Err(No { what: "Not everything was copied", why }),
         },
         (Does::Show, Some(id)) => show_in_folder(app, core, id).await.map(|()| None).map_err(no("Not there")),
-        (Does::LeaveThem | Does::OneFolder, Some(id)) => {
-            let to = if does == Does::OneFolder { Place::Together } else { Place::Loose };
-            core.put_away(id, to).await.map(|()| None).map_err(no("Not moved"))
-        }
         (Does::Decline, Some(id)) => {
             core.decline(id).await;
             Ok(None)
@@ -708,7 +701,7 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Ok(None)
         }
         // A key about a transfer on a message that isn't about one: there is none
-        (Does::Copy | Does::Show | Does::LeaveThem | Does::OneFolder | Does::Decline | Does::Accept, None) => Ok(None),
+        (Does::Copy | Does::Show | Does::Decline | Does::Accept, None) => Ok(None),
     }
 }
 
@@ -758,7 +751,7 @@ mod tests {
             from,
             what,
             place,
-            asks: false,
+            together: false,
             part: None,
             moved: Duration::ZERO,
         }
