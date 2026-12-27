@@ -985,6 +985,37 @@ async fn not_shared_names_the_app_and_is_said_every_time() {
     assert!(events.is_empty() && lines.iter().any(|l| l.contains("private")), "only a line in Details: {lines:?}");
 }
 
+/// Somebody presses Send clipboard on a private copy and is told that it's private, with the ways out.
+/// "Not shared" about the same copy a second later would take that answer's place (found by the walk
+/// through the real app). The next private copy is news again.
+#[tokio::test]
+async fn a_private_copy_that_send_clipboard_has_answered_about_isnt_said_again() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mac_clip = Arc::new(clip);
+        let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+        let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+        let mut pc = start("Desk PC", move |c| c.clipboard = pc_clip).await;
+        pair(&mut mac, &mut pc).await;
+        let idp = pc.id().await;
+        send_mine(&mut mac, &idp, true).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let _ = mac.drain_logs_keeping(|_| true);
+        mac_clip.set_front(Some("com.bitwarden.desktop"), Some("Bitwarden"));
+        // (before Ithmo has looked by itself, and after)
+        for wait in [0, 900] {
+            mac_clip.copy_private_text(&format!("secret {wait}"));
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+            assert!(news.is_empty(), "{mac_clip:?}, pressed after {wait} ms: {news:?}");
+        }
+        mac_clip.copy_private_text("the next one");
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1).len(), 1);
+    }
+}
+
 /// Five private copies from one app within ten seconds: five times the news, each about its own copy.
 /// (That it's one pop-up which changes is `popup/stage.rs`'s.) Send anyway sends the one it names, and an
 /// older one never.
