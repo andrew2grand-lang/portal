@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use common::{TestNode, pair, start};
 use portal_core::events::{Snapshot, TakenName, TransferPhase};
-use portal_core::model::Incoming;
+use portal_core::model::{FirstRun, Incoming};
 use portal_core::node::SettingsPatch;
 use portal_core::store::{Many, ReceiveMode, Store, default_receive_dir, downloads_dir};
 
@@ -116,22 +116,55 @@ fn new_installs_go_straight_into_downloads() {
     assert!(store.settings().keep_dates, "original dates kept (the owner's round)");
     assert_eq!(store.settings().receive_note, None);
     assert_eq!(store.settings().many, Many::Folder, "more than fifty: together, by itself (Mission 12 §15)");
-    assert!(!store.settings().place_asked, "the first delivery asks (Mission 11 §8.2)");
+    assert!(store.settings().ask_place, "the first delivery asks (Mission 11 §8.2)");
 }
 
-/// Received asks everybody once where files go (Mission 11 §8.2), also those who
-/// received files before it did: what they have is the one that's chosen already.
+/// "An update of an app should just be an update. It shouldn't reset the preferences." Whoever had Ithmo before is
+/// never asked where files go (Mission 12 §7; until then everybody was, once: Mission 11 §8.2), and finds every
+/// setting as it was. With the settings beta.4 and beta.5 really write, each of them changed from what's usual.
 #[test]
-fn whoever_received_files_before_is_asked_once_too() {
-    for mode in ["loose", "app_folder", "numbered"] {
+fn an_update_asks_nothing_and_finds_every_setting_as_it_was() {
+    for (version, before) in [
+        ("beta.4", include_str!("fixtures/settings-beta4.json")),
+        ("beta.5", include_str!("fixtures/settings-beta5.json")),
+    ] {
+        let before: serde_json::Value = serde_json::from_str(before).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let before = serde_json::json!({ "device_name": "Desk PC", "receive_mode": mode, "received_before": true, "first_run": "done" });
-        settings_json(dir.path(), before);
+        settings_json(dir.path(), before.clone());
         let mut store = Store::open(dir.path()).unwrap();
-        assert!(!store.settings().place_asked, "{mode}");
-        store.update_settings(|s| s.place_asked = true).unwrap();
-        assert!(Store::open(dir.path()).unwrap().settings().place_asked, "{mode}: once");
+        assert!(!store.settings().ask_place, "{version}: it asks where files go");
+        assert_eq!(store.settings().first_run, FirstRun::Done, "{version}: the welcome comes up");
+        assert_eq!(store.settings().receive_note, None, "{version}: there's something to say");
+        store.update_settings(|_| {}).unwrap();
+        let after: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+        for (key, was) in before.as_object().unwrap() {
+            match key.as_str() {
+                // (what they said that nobody asks any more)
+                "received_before" | "place_asked" => assert_eq!(after.get(key), None, "{version}: {key}"),
+                // (nobody's setting: which password managers it had spoken of once; it says it every time now, §23)
+                "managers_told" => {}
+                // Item 15, the one exception: "Ask me" is one folder now, and Received has the way back
+                "many" if was == "ask" => assert_eq!(after[key], "folder", "{version}"),
+                _ => assert_eq!(&after[key], was, "{version}: {key}"),
+            }
+        }
+        assert!(!Store::open(dir.path()).unwrap().settings().ask_place, "{version}: nor at the next start");
     }
+}
+
+/// …also when nothing had arrived before the update, and when the settings can't be read: Ithmo was here before.
+#[test]
+fn who_had_ithmo_before_is_never_asked() {
+    for before in [r#"{"device_name":"Desk PC","place_asked":false,"first_run":"welcome"}"#, "{ not json"] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), before).unwrap();
+        assert!(!Store::open(dir.path()).unwrap().settings().ask_place, "{before}");
+    }
+    // Somebody new is, also after a restart before the first delivery
+    let dir = tempfile::tempdir().unwrap();
+    Store::open(dir.path()).unwrap().update_settings(|s| s.device_name = "Desk PC".into()).unwrap();
+    assert!(Store::open(dir.path()).unwrap().settings().ask_place);
 }
 
 #[test]

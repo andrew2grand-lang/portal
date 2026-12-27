@@ -241,7 +241,7 @@ impl Node {
         // (somebody may have chosen another folder while it came)
         let within = |t: &Thing| t.at.parent().is_some_and(|p| p == base || own.iter().any(|o| p == o));
         // One such question at a time, also when two deliveries came at once
-        let first = !s.place_asked && !self.transfers.iter().any(Transfer::asks_first);
+        let first = s.ask_place && !self.transfers.iter().any(Transfer::asks_first);
         let asks = match () {
             _ if many && things.iter().all(within) => Some(Asks::Many),
             _ if first && own.is_empty() => Some(Asks::First),
