@@ -449,6 +449,24 @@ const CASES = [
     },
   },
   {
+    name: 'it comes over Settings where nothing had the keyboard, and after Done by the keyboard that’s on the title',
+    query: '&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices' }).waitFor()
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.evaluate(() => window.__mock.finish())
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.getByRole('button', { name: 'Done', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('tab', { name: 'Devices' }).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
+      await page.waitForTimeout(500)
+      const at = await page.evaluate(() => (document.activeElement === document.body ? 'nothing' : document.activeElement?.textContent))
+      if (at !== 'Settings') no(`the keyboard is on ${at}`)
+    },
+  },
+  {
     name: 'on the Send page, with another transfer there, a note says that it arrived, and Show brings it up',
     query: '&still=1',
     mock: 'many-mixed',
