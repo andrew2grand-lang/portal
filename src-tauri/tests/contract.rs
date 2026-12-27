@@ -66,6 +66,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Vec<DeviceId>>(cmd, args, "peerIds")?;
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
+        "portal_pick" => {}
         "portal_describe" => {
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
@@ -237,6 +238,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<String>(cmd, args, "shortcut")?;
         }
         "portal_login_item_available" => {}
+        "portal_login_item_on" => {}
         "portal_note_press" => {
             arg::<u64>(cmd, args, "id")?;
             arg::<Does>(cmd, args, "does")?;
@@ -262,6 +264,7 @@ const COMMANDS: &[&str] = &[
     "portal_set_connected",
     "portal_save_settings",
     "portal_send",
+    "portal_pick",
     "portal_describe",
     "portal_preview",
     "portal_thumbnail",
@@ -325,6 +328,7 @@ const COMMANDS: &[&str] = &[
     "portal_shortcut",
     "portal_set_shortcut",
     "portal_login_item_available",
+    "portal_login_item_on",
     "portal_note_press",
 ];
 

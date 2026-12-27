@@ -226,6 +226,7 @@ pub fn run() {
             bridge::portal_set_connected,
             bridge::portal_save_settings,
             bridge::portal_send,
+            bridge::portal_pick,
             bridge::portal_describe,
             bridge::portal_preview,
             bridge::portal_thumbnail,
@@ -286,6 +287,7 @@ pub fn run() {
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,
+            bridge::portal_login_item_on,
             bridge::portal_send_private,
             bridge::portal_clip_to_shelf,
             popup::popup_ready,
@@ -405,6 +407,7 @@ pub fn run() {
         .expect("error while building the app")
         .run(|app, event| match event {
             RunEvent::Exit => {
+                shell::session_ends(app);
                 window_place::save();
                 #[cfg(windows)]
                 webviews::let_go();

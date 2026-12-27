@@ -305,7 +305,7 @@ enum Cmd {
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
@@ -617,10 +617,15 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
+        self.shutdown_within(why, QUIT_WITHIN).await;
+    }
+
+    /// …in this time: a computer that's being shut down gives nobody longer.
+    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
         // (at the same time: what's typed is written down, whatever the rest of it waits for)
         let drafts = self.drafts.clone();
-        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
+        let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -1323,8 +1328,8 @@ impl Node {
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
-                    Some(Cmd::Shutdown(why, done)) => {
-                        let by = Instant::now() + QUIT_WITHIN;
+                    Some(Cmd::Shutdown(why, limit, done)) => {
+                        let by = Instant::now() + limit;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();

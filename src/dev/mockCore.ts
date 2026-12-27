@@ -1665,7 +1665,10 @@ export function installMockCore(scenario: string, os: Os) {
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
+        // Windows' own dialog, asked in the core: the same things, and `&pick=left-out` two more without a path
+        case 'portal_pick':
         case 'plugin:dialog|open': {
+          const picks = () => {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
@@ -1709,6 +1712,8 @@ export function installMockCore(scenario: string, os: Os) {
           return dir
             ? [`${home}${sep}Pictures${sep}Site photos`]
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
+          }
+          return cmd === 'portal_pick' ? { paths: picks(), leftOut: params.get('pick') === 'left-out' ? 2 : 0 } : picks()
         }
         // A small picture of an image on the send list: a drawn landscape
         case 'portal_preview': {
@@ -1733,6 +1738,9 @@ export function installMockCore(scenario: string, os: Os) {
         // (this Mac's own builds): greyed out, "Not available in this build"
         case 'portal_login_item_available':
           return new URLSearchParams(window.location.search).get('autostart') !== 'off'
+        // (not Windows, as far as this goes: the plugin's answer counts)
+        case 'portal_login_item_on':
+          return null
         case 'portal_update_status':
           return update
         case 'portal_shortcut':

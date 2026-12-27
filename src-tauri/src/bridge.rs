@@ -220,6 +220,39 @@ pub async fn portal_send(
     Ok(results.into_iter().map(|(peer_id, r)| SendResult { peer_id, error: r.err() }).collect())
 }
 
+/// What somebody picked in Windows' own dialog (`portal_sys::pick`).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedView {
+    pub paths: Vec<std::path::PathBuf>,
+    /// So many more were marked and have no place on a disk: that's said, never left out in silence.
+    pub left_out: usize,
+}
+
+/// Windows: Add files, which takes the folders that are marked, too (Mission 12, item 31). None: Cancel.
+/// (On a Mac the system's own dialog does that, through the dialog plugin.)
+#[tauri::command]
+pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let window = app.get_webview_window(crate::shell::MAIN).and_then(|w| w.hwnd().ok());
+        let window = window.map_or(0, |h| h.0 as isize);
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            portal_sys::pick::pick(window, "Add files and folders", "Add")
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out }))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Only Windows needs this.".into())
+    }
+}
+
 /// Name, kind, size and file count of each path, for the send list (None:
 /// unreadable, or a link). Counted off the main thread: folders can be big.
 #[tauri::command]
@@ -846,6 +879,13 @@ pub async fn portal_set_shortcut(app: AppHandle, shortcut: String) -> Result<cra
 #[tauri::command]
 pub fn portal_login_item_available() -> bool {
     crate::login_item::available()
+}
+
+/// Windows: whether it really starts Ithmo at login, as its own list and Task Manager say (Mission 12,
+/// item 45). None anywhere else: there the plugin knows. Only looked at in a build that can have the switch.
+#[tauri::command]
+pub fn portal_login_item_on() -> Result<Option<bool>, String> {
+    crate::login_item::starts()
 }
 
 #[cfg(test)]

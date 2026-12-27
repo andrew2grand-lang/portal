@@ -496,6 +496,10 @@
   }
  },
  {
+  "cmd": "portal_pick",
+  "args": {}
+ },
+ {
   "cmd": "portal_describe",
   "args": {
    "paths": [
@@ -1133,6 +1137,10 @@
  },
  {
   "cmd": "portal_login_item_available",
+  "args": {}
+ },
+ {
+  "cmd": "portal_login_item_on",
   "args": {}
  },
  {

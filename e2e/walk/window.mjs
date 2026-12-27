@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { folders, mac, win } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
+import { arrived, MB, moving } from './common.mjs'
 
 const LIGHTS = { Minimise: ['AXMinimizeButton'], Maximise: ['AXFullScreenButton', 'AXZoomButton'], Close: ['AXCloseButton'] }
 
@@ -232,6 +233,36 @@ export async function remembered(t) {
     })
   await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
   await t.home()
+}
+
+/** Quit, and the end of the session (Windows or the Mac shuts down, restarts, logs out), while something is
+    being sent: the other computer hears that Ithmo is closed there, instead of a connection that breaks; and
+    after the next start the rest goes by itself (Mission 12, item 5) */
+export async function closing(t) {
+  const { system, check, studio, files, page } = t
+  if (!system.tray) return
+  const film = files.file('film for the evening.mov', 40 * MB)
+  const closes = (end) => async () => {
+    const id = await moving(t, studio, film)
+    studio.now()
+    await t.endAndStart(async () => {
+      await end()
+      // (a connection that breaks is "reconnecting" there)
+      await studio.event('transfer', (x) => x.id === id && x.shown && x.shown !== 'moving', 5000).then(({ shown }) => {
+        if (!/^(asleep|closed)$/.test(shown)) throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
+      })
+    })
+    studio.line.rate = Infinity
+    await arrived(studio, id, [film])
+    await until('it says Sent', () => page.on('Sent'))
+    await t.home()
+  }
+  await check('Quit beside the clock during a send: the other computer reads that it’s closed there, and the rest goes by itself later', closes(() => system.tray('Quit Ithmo')))
+  await check('The session ends during a send: the same, and Ithmo holds nothing up', closes(async () => {
+    const took = await system.endsSession()
+    if (took > 1500) throw new Error(`Windows waited ${took} ms for it`)
+  }))
+  await until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
 }
 
 /** What's typed on the Shelf and isn't kept yet, however Ithmo ends (Mission 12, item 27): it's there again; only a

@@ -19,7 +19,7 @@ import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, wouldBeLost, writing } from '../engine/shelfNote'
@@ -254,7 +254,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       (ok) => {
         if (!alive) return
         patchUi({ openAtLoginAvailable: ok })
-        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
+        if (ok) core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
       },
       unread('Couldn’t read Open at login', 'openAtLogin'),
     )
@@ -585,7 +585,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           // greyed out otherwise; CLAUDE.md, "This Mac")
           if (latest.current.settings.openAtLoginAvailable) {
             void (a.value ? enable() : disable())
-              .then(() => isEnabled())
+              .then(() => core.loginItemOn())
+              .then((on) => on ?? isEnabled())
               .then((v) => patchUi({ openAtLogin: v }))
               .catch(report)
           }
@@ -610,6 +611,15 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.saveSettings({ appearance: a.value }).catch(report)
           return
         case 'pickFiles':
+          // Windows lets people mark folders among files, and its dialog then hands over the files alone,
+          // without a word: so it's asked in the core, for everything that's marked (Mission 12, item 31)
+          if (hostSide === 'win' && !a.folders) {
+            core.pick().then((picked) => {
+              if (picked?.paths.length) takePaths(picked.paths)
+              if (picked?.leftOut) note(notAdded(picked.leftOut))
+            }, report)
+            return
+          }
           void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)
             .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)
@@ -995,6 +1005,17 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     })
     return () => void off.then((f) => f())
   }, [dispatch])
+
+  // Open at login can be switched off in Task Manager, too: while Settings is open its switch shows what Windows
+  // does now, also when somebody comes back from there (Mission 12, item 45)
+  const showsLogin = ui.panel === 'settings' && ui.openAtLoginAvailable
+  useEffect(() => {
+    if (!showsLogin) return
+    const look = () => void core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => patchUi({ openAtLogin: v }), () => {})
+    look()
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [showsLogin, patchUi])
 
   // The window was closed or minimised: Windows' web view isn't told (engine/showing.ts)
   useEffect(() => {
