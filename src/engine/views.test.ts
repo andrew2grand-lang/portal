@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Peer, World } from './types'
-import { looksForComputers } from './views'
+import { transferId } from './ids'
+import type { Panel, Peer, Session, World } from './types'
+import { looksForComputers, receivedWaits, viewFor } from './views'
 
 const peer = (status: Peer['status'], paired: boolean) => ({ id: 'a', name: 'Desk PC', paired, status, yours: true }) as Peer
 const world = (w: Partial<World>) => ({ ready: true, sessions: [], queue: [], peers: [], ownerSkipped: [], ...w }) as unknown as World
@@ -20,5 +21,31 @@ describe('is someone looking for computers?', () => {
     }
     expect(looksForComputers(world({ panel: 'settings' }))).toBe(false)
     expect(looksForComputers(world({ panel: 'connect' })), 'the address is typed there').toBe(false)
+  })
+})
+
+/* Mission 12, item 10: a delivery that's done shows, whatever page is open. Before, an open page always won. That it
+   waits for somebody who types, and that Done leads back to the page as it was: scripts/received.mjs */
+describe('a delivery that’s done, with a page open', () => {
+  const PAGES: Panel[] = ['settings', 'about', 'advanced', 'clipboard', 'shelf', 'help', 'details', 'history', 'doctor', 'connect', 'add']
+  const one = (id: string, over: Partial<Session> = {}) => ({ id: transferId(id.padStart(16, '0')), peer: 'a', direction: 'in', phase: 'done', items: [], ...over }) as unknown as Session
+  const at = (panel: Panel | null, sessions: Session[], more: Partial<World> = {}) => world({ peers: [peer('connected', true)], panel, sessions, ...more })
+  it.each(PAGES)('%s: Received is to be shown', (panel) => {
+    expect(viewFor(at(panel, [one('1')]))).toBe(panel)
+    expect(receivedWaits(at(panel, [one('1')]))).toBe(true)
+  })
+  it('not while another transfer is under way, nor over a pairing; nor what was sent, or failed', () => {
+    expect(receivedWaits(at('settings', [one('1'), one('2', { phase: 'transfer' })]))).toBe(false)
+    expect(receivedWaits(at('settings', [one('1')], { pairing: {} as World['pairing'] }))).toBe(false)
+    expect(receivedWaits(at('settings', [one('1', { direction: 'out' })]))).toBe(false)
+    expect(receivedWaits(at('settings', [one('1', { phase: 'failed' })]))).toBe(false)
+    expect(receivedWaits(at(null, [one('1')])), 'no page is open: it shows by itself').toBe(false)
+  })
+  it('it shows, with the page behind it, also when files wait on the send list', () => {
+    const queue = [{ path: '/a', name: 'a', kind: 'file' }] as World['queue']
+    expect(viewFor(at(null, [one('1')], { back: 'settings', queue }))).toBe('session')
+    // (on the Send page itself the list stays, as before)
+    expect(viewFor(at(null, [one('1')], { queue }))).toBe('idle')
+    expect(viewFor(at(null, [], { back: 'settings', queue }))).toBe('idle')
   })
 })

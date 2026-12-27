@@ -93,6 +93,21 @@ describe('the Ready to send grid’s tiles and the file page, contrast (WCAG AA)
   }
 })
 
+/* Mission 12, items 9 and 41: the one red of every key that ends or deletes something after a question */
+describe('the red key, contrast (WCAG AA)', () => {
+  const steps = (b: string) => [...((b.includes('--key-remove-face:') ? b : light).match(/--key-remove-face:\s*linear-gradient\((.+)\);/)?.[1] ?? '').matchAll(/#[0-9a-f]{6}/g)].map(([v]) => v)
+  for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
+    it(`${theme}: its white words ≥ 4.5 on every step of it`, () => {
+      expect(steps(b).length).toBeGreaterThanOrEqual(2)
+      for (const step of steps(b)) expect(ratio(hex(light, 'key-remove-text'), step), step).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+  it('it never gets lighter under the pointer', () => {
+    expect(Number(light.match(/--key-remove-hover:\s*brightness\(([\d.]+)\)/)?.[1])).toBeLessThanOrEqual(1)
+    expect(dark).not.toContain('--key-remove-hover')
+  })
+})
+
 /* Mission 11 §7.1: Ithmo's pop-up over the desktop has colours of its own; and once, for it's always dark
    (Mission 12, item 38) */
 describe('the pop-up, contrast (WCAG AA)', () => {

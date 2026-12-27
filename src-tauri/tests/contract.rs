@@ -76,6 +76,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_thumbnail" => {
             arg::<std::path::PathBuf>(cmd, args, "path")?;
         }
+        "portal_picture" => {
+            arg::<std::path::PathBuf>(cmd, args, "path")?;
+        }
         "portal_accept" => {
             arg::<TransferId>(cmd, args, "transferId")?;
             arg::<bool>(cmd, args, "always")?;
@@ -117,7 +120,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_history_remove" => {
             arg::<Option<Vec<HistoryId>>>(cmd, args, "ids")?;
         }
-        "portal_history_undo" => {}
         "portal_clear_history" => {}
         "portal_dismiss" => {
             arg::<TransferId>(cmd, args, "transferId")?;
@@ -268,6 +270,7 @@ const COMMANDS: &[&str] = &[
     "portal_describe",
     "portal_preview",
     "portal_thumbnail",
+    "portal_picture",
     "portal_accept",
     "portal_decline",
     "portal_cancel",
@@ -283,7 +286,6 @@ const COMMANDS: &[&str] = &[
     "portal_clip_not_now",
     "portal_history_send_again",
     "portal_history_remove",
-    "portal_history_undo",
     "portal_clear_history",
     "portal_dismiss",
     "portal_update_status",

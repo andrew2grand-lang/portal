@@ -32,6 +32,7 @@ import { UpdateNotice } from './UpdateNotice'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext } from './WindowContext'
 import { WindowNote } from './WindowNote'
+import { useArrivals } from './useArrivals'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
@@ -51,6 +52,7 @@ const pages: Partial<Record<Panel, { title: string; back?: Panel }>> = {
 export function PortalWindow({ side, native = false }: { side: Side; native?: boolean }) {
   const { world, dispatch } = usePortal()
   useTellWriting()
+  useArrivals()
   const page = world.panel ? pages[world.panel] : undefined
   const view = viewFor(world)
   // The share card at the clipboard switch: its own key opens it, and the Clipboard tip's
