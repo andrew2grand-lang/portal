@@ -261,6 +261,7 @@ pub fn run() {
             bridge::portal_resume_clip_sync,
             bridge::portal_set_clip_to,
             bridge::portal_copy_clip,
+            bridge::portal_clip_read,
             bridge::portal_copy_technical_log,
             bridge::portal_open_received,
             bridge::portal_open_file,

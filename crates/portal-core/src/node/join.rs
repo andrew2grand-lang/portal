@@ -298,32 +298,19 @@ impl Node {
     pub(super) fn say_arrived(&self, tid: TransferId) {
         let done = |t: &&Transfer| t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on();
         let Some(t) = find(&self.transfers, tid).filter(done) else { return };
-        let parts = t.parts();
-        let mut items = Vec::new();
-        for t in &parts {
-            let there = |i: &&proto::OfferItem| !t.unsaved.contains(&i.name) && !t.missed.has(&i.name);
-            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(there));
-        }
-        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
+        let (what, part, moved) = t.all_of_it();
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
         let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
-        // Not all of it came: that's what the title says (Mission 12 §37)
-        let missed = t.missed_in_all();
-        let came = t.with_earlier().files;
-        let part = (!missed.is_empty()).then(|| Part {
-            came,
-            of: came.saturating_add(missed.files),
-            first: missed.first().to_owned(),
-        });
-        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part });
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part, moved });
     }
 
     /// A send that ended before its time takes along what waited to go with it:
     /// Cancel was for all of it, and Send again sends all of it.
     pub(super) fn gather_ended(&mut self) {
         self.say_stopped();
+        self.say_sent();
         let ended: Vec<TransferId> = self
             .transfers
             .iter()
@@ -365,6 +352,38 @@ impl Node {
             }));
         }
         said.into_iter().for_each(|news| self.news(news));
+    }
+
+    /// All of a send is there: said outside the window as well (Mission 12, item 11). One to several
+    /// computers is one message, once none of them is under way any more: to those that have it.
+    fn say_sent(&mut self) {
+        let is_out = |t: &&Transfer| t.dir == Direction::Out;
+        let there = |t: &&Transfer| t.phase == TransferPhase::Done && !t.goes_on();
+        let fresh: Vec<TransferId> =
+            self.transfers.iter().filter(is_out).filter(there).filter(|t| !t.said_sent).map(|t| t.tid).collect();
+        for tid in fresh {
+            let Some(t) = find(&self.transfers, tid).filter(|t| !t.said_sent) else { continue };
+            let round = t.round;
+            let of_it = |t: &&Transfer| t.tid == tid || (round.is_some() && t.round == round);
+            let all: Vec<&Transfer> = self.transfers.iter().filter(is_out).filter(of_it).collect();
+            if all.iter().any(|t| t.active() || t.goes_on()) {
+                continue;
+            }
+            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(&t)).collect();
+            let to = done.iter().map(|t| t.peer_name.clone()).collect();
+            // (the one with the most missing: what's said is true of each of them)
+            let missing = |t: &Transfer| t.missed_in_all().files;
+            let Some(t) = done.iter().copied().reduce(|a, b| if missing(b) > missing(a) { b } else { a }) else {
+                continue;
+            };
+            let (what, part, moved) = t.all_of_it();
+            let news = News::Sent { transfer: t.tid, to, what, part, moved };
+            let tids: Vec<TransferId> = all.iter().map(|t| t.tid).collect();
+            for t in self.transfers.iter_mut().filter(|t| tids.contains(&t.tid)) {
+                t.said_sent = true;
+            }
+            self.news(news);
+        }
     }
 
     /// Nothing waits for `peer` any more; what did.
@@ -421,6 +440,26 @@ fn plan_order(joining: &[NextUp]) -> impl Iterator<Item = &NextUp> {
 }
 
 impl Transfer {
+    /// What it was, all parts of it together, what of it isn't there (Mission 12 §37), and how
+    /// long its bar moved: for a message about it.
+    fn all_of_it(&self) -> (Arrived, Option<Part>, Duration) {
+        let parts = self.parts();
+        let mut items = Vec::new();
+        for t in &parts {
+            let there = |i: &&proto::OfferItem| !t.unsaved.contains(&i.name) && !t.missed.has(&i.name);
+            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(there));
+        }
+        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
+        let (missed, came) = (self.missed_in_all(), self.with_earlier().files);
+        let part = (!missed.is_empty()).then(|| Part {
+            came,
+            of: came.saturating_add(missed.files),
+            first: missed.first().to_owned(),
+        });
+        let moved = parts.iter().filter_map(|t| t.first_byte).map(|at| at.elapsed()).max().unwrap_or_default();
+        (what, part, moved)
+    }
+
     /// It's done, but the rest of the same send is about to begin.
     pub(super) fn goes_on(&self) -> bool {
         self.phase == TransferPhase::Done && self.followed.is_some_and(|since| since.elapsed() < FOLLOWS_WITHIN)

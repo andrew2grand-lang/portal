@@ -551,6 +551,7 @@ fn the_systems_words_for_what_went_wrong_are_shown() {
 /// where, and the tag of the line it becomes.
 const WORDERS: &[(&str, &str, &str)] = &[
     ("src/clip.rs", "fn private_words(", "clipboard"),
+    ("src/clip.rs", "fn maybe_words(", "clipboard"),
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
     ("src/node/xfer.rs", "fn checked_words(", "verify"),
@@ -562,6 +563,7 @@ const WORDERS: &[(&str, &str, &str)] = &[
 const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     // by WORDERS
     ("src/node/clip.rs", "clip::private_words(app)"),
+    ("src/node/clip.rs", "clip::maybe_words(app)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     ("src/node/xfer.rs", "words"),

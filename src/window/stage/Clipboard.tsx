@@ -1,22 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { BookmarkSimpleIcon, ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { SyncToggle } from '../../components/SyncToggle/SyncToggle'
 import { usePortal } from '../../engine/context'
-import { clipStatus } from '../../engine/clipboard'
+import { clipStatus, nowhereToSend } from '../../engine/clipboard'
+import { clipTargets } from '../../engine/views'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
-import type { DeviceId } from '../../engine/ids'
+import type { ClipId } from '../../engine/ids'
+import type { ClipItem, ClipWhole } from '../../engine/types'
 import { DeviceIcon } from '../PortalWindow'
-import { ago, targets } from './where'
+import { ago } from './where'
 import s from './Stage.module.css'
 import { Head, Pane } from './parts'
+import { RemoveKey } from './ShelfParts'
 
 
 /** Clipboard: right now (the owner's round, boards 2 and 3). It happens by
     itself between your own computers, with a short history. The headline
     and its ⋯ (pause), one status line ("Sharing with Desk PC · Change"),
-    Send clipboard while it can go somewhere, and Recent: what was copied
+    Send clipboard, always there, and Recent: what was copied
     here or arrived, the last 7, each for a day. Which computers share it is
     in Change's small card; someone else's is greyed there. */
 export function ClipboardView() {
@@ -24,7 +27,6 @@ export function ClipboardView() {
   const [changing, setChanging] = useState(false)
   const c = world.clipboard
   if (!c) return null
-  const { to } = targets(world)
   const paused = c.paused !== undefined
   const more: MoreItem[] = paused
     ? [{ label: 'Turn clipboard sync on', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
@@ -37,12 +39,7 @@ export function ClipboardView() {
         <More label="More clipboard options" items={more} />
         {changing && <ShareCard onClose={() => setChanging(false)} />}
       </div>
-      {/* Only while it can go somewhere: a connected computer it's sent to */}
-      {to.length > 0 && (
-        <Key size="lg" variant="ink" lit icon={<ClipboardIcon />} className={s.sendClipKey} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
-          Send clipboard
-        </Key>
-      )}
+      <SendClipboard />
       {c.shortcutError && (
         <p className={s.clipResult} data-tone="warn">
           The shortcut isn’t working.{' '}
@@ -53,6 +50,35 @@ export function ClipboardView() {
       )}
       <ClipRecent />
     </Pane>
+  )
+}
+
+/** Never gone (Mission 12, item 18): it's the only way for what was copied while Ithmo was closed, and it
+    doesn't wait for a transfer. With nobody there it's grey, and says why. */
+function SendClipboard() {
+  const { world, dispatch } = usePortal()
+  const { to, away } = clipTargets(world)
+  const why = useId()
+  const nobody = to.length === 0
+  return (
+    <div className={s.sendClip}>
+      <Key
+        size="lg"
+        variant="ink"
+        lit
+        icon={<ClipboardIcon />}
+        className={s.sendClipKey}
+        disabled={nobody}
+        aria-describedby={nobody ? why : undefined}
+        onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}
+      >
+        Send clipboard
+      </Key>
+      {/* (one line, always there: nothing moves when a computer comes or goes) */}
+      <p id={why} className={s.clipNote}>
+        {nobody ? nowhereToSend(away) : 'Copied files go with Send clipboard.'}
+      </p>
+    </div>
   )
 }
 
@@ -141,59 +167,129 @@ function plain(preview: string): string {
 
 /** Recent: what was copied here or arrived, the last 7, each for a day,
     kept on this computer only (never a private copy). Each row: its text on
-    one line, where it's from and when, Copy; on hover or focus, Keep on
-    Shelf (text only). */
+    one line, where it's from and when, the bookmark and Copy. A press on the row
+    opens it where it stands, one at a time, and closes it (Mission 12, item 28,
+    ref 05): all of the text, or the picture. */
 function ClipRecent() {
   const { world, dispatch } = usePortal()
   const items = world.clipboard?.items ?? []
+  const list = useRef<HTMLUListElement>(null)
+  const [open, setOpen] = useState<{ id: ClipId; whole: ClipWhole } | null>(null)
+  /** The one pressed last: what it holds may come after another one was pressed */
+  const wanted = useRef<ClipId | null>(null)
+  const press = (id: ClipId) => {
+    const closes = wanted.current === id
+    wanted.current = closes ? null : id
+    if (closes) return setOpen(null)
+    dispatch({ type: 'clipRead', id, answered: (whole) => wanted.current === id && setOpen({ id, whole }) })
+  }
+  // A long text takes half of the card at most, and scrolls in it. What was opened comes into view
+  useLayoutEffect(() => {
+    const [ul, card] = [list.current, list.current?.closest<HTMLElement>('[data-stage-card]')]
+    if (!open || !ul || !card) return
+    const half = () => ul.style.setProperty('--clip-whole-max', `${Math.round(card.clientHeight / 2)}px`)
+    half()
+    ul.querySelector('[data-open]')?.scrollIntoView({ block: 'nearest' })
+    const sees = new ResizeObserver(half)
+    sees.observe(card)
+    return () => sees.disconnect()
+  }, [open])
   if (!items.length) return null
-  const fromWord = (fromId: DeviceId | undefined, from: string) => (fromId === world.me.id ? world.me.self : from)
   return (
     <section className={s.clipRecent} aria-label="Recent">
       <h3 className={s.recentLabel}>Recent</h3>
-      <ul className={s.clips}>
+      <ul ref={list} className={s.clips}>
         {items.map((item) => (
-          <li key={item.id} className={s.clip}>
-            <span className={s.clipIcon} aria-hidden>
-              {item.thumb ? (
-                <img src={item.thumb} alt="" className={s.clipThumb} />
-              ) : item.kind === 'image' ? (
-                <ImageIcon weight="light" />
-              ) : item.kind === 'files' ? (
-                <FilesIcon weight="light" />
-              ) : (
-                <TextAlignLeftIcon weight="light" />
-              )}
-            </span>
-            <div className={s.clipText}>
-              {/* One line, cut with … (board 2); Copy gives it whole */}
-              <p className={s.clipPreview} data-ellipsis="">
-                {item.kind === 'image' ? 'An image' : plain(item.preview)}
-              </p>
-              <p className={s.clipMeta}>
-                From {fromWord(item.fromId, item.from)} · {ago(item.at)}
-              </p>
-            </div>
-            {item.copyable && (
-              <div className={s.clipKeys}>
-                {item.kind !== 'image' && (
-                  <Key
-                    size="sm"
-                    className={s.clipKeep}
-                    icon={<BookmarkSimpleIcon />}
-                    aria-label="Keep on Shelf"
-                    title="Keep on Shelf"
-                    onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}
-                  />
-                )}
-                <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
-                  Copy
-                </Key>
-              </div>
-            )}
-          </li>
+          <ClipRow key={item.id} item={item} whole={open?.id === item.id ? open.whole : undefined} onPress={() => press(item.id)} />
         ))}
       </ul>
     </section>
+  )
+}
+
+function ClipRow({ item, whole, onPress }: { item: ClipItem; whole?: ClipWhole; onPress: () => void }) {
+  const { world, dispatch } = usePortal()
+  const [all, line] = [useId(), useId()]
+  const picture = item.kind === 'image'
+  const title = picture ? 'An image' : plain(item.preview)
+  // What's private never opens here (and is never in Recent)
+  const opens = item.copyable && !item.private
+  const from = item.fromId === world.me.id ? world.me.self : item.from
+  return (
+    <li
+      className={s.clip}
+      data-item={item.id}
+      data-opens={opens ? '' : undefined}
+      data-open={whole ? '' : undefined}
+      // A press anywhere on the row, but not on its keys, and not to mark some of the words
+      onClick={(e) => {
+        if (!opens || (e.target as Element).closest('[data-clip-keys]') || !getSelection()?.isCollapsed) return
+        onPress()
+      }}
+    >
+      <span className={s.clipIcon} data-picture={item.thumb ? '' : undefined} aria-hidden>
+        {item.thumb ? (
+          <img src={item.thumb} alt="" className={s.clipThumb} />
+        ) : picture ? (
+          <ImageIcon weight="light" />
+        ) : item.kind === 'files' ? (
+          <FilesIcon weight="light" />
+        ) : (
+          <TextAlignLeftIcon weight="light" />
+        )}
+      </span>
+      <div className={s.clipText}>
+        {opens ? (
+          // (named as on the Shelf: what it is, and then its words)
+          <button type="button" tabIndex={0} className={s.clipOpen} aria-label="Open this item" aria-describedby={line} aria-expanded={!!whole} aria-controls={whole ? all : undefined}>
+            {/* One line, cut with … (board 2); Copy gives it whole */}
+            <span id={line} className={s.clipPreview} data-ellipsis="">
+              {title}
+            </span>
+          </button>
+        ) : (
+          <p className={s.clipPreview} data-ellipsis="">
+            {title}
+          </p>
+        )}
+        {typeof whole?.text === 'string' && <WholeText id={all} text={whole.text} />}
+        <p className={s.clipMeta}>
+          From {from} · {ago(item.at)}
+        </p>
+      </div>
+      {item.copyable && (
+        <div className={s.clipKeys} data-clip-keys="">
+          {/* Only text goes on the Shelf */}
+          {!picture && (
+            <span className={s.clipKeep} data-kept={item.shelfId ? '' : undefined}>
+              <RemoveKey
+                label="this from the Shelf"
+                keeps={{ kept: !!item.shelfId, onKeep: () => dispatch({ type: 'shelfPutReceived', id: item.id }) }}
+                onRemove={() => item.shelfId && dispatch({ type: 'shelfRemove', ids: [item.shelfId] })}
+              />
+            </span>
+          )}
+          <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+            Copy
+          </Key>
+        </div>
+      )}
+      {whole?.picture && (
+        // (its height is known once it's there: then all of it comes into view)
+        <img id={all} src={whole.picture} alt="The picture that was copied" className={s.clipPicture} onLoad={(e) => e.currentTarget.closest('li')?.scrollIntoView({ block: 'nearest' })} />
+      )}
+    </li>
+  )
+}
+
+/** All of a text, with its line breaks. (One that scrolls can be scrolled with the keyboard, too) */
+function WholeText({ id, text }: { id: string; text: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => setScrolls(!!box.current && box.current.scrollHeight > box.current.clientHeight + 1), [text])
+  return (
+    <div ref={box} id={id} className={s.clipWhole} tabIndex={scrolls ? 0 : undefined}>
+      {text}
+    </div>
   )
 }

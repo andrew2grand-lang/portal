@@ -161,6 +161,12 @@ pub fn visible(app: &AppHandle) -> bool {
     main_window(app).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }
 
+/// Can it be seen, as far as Ithmo knows: open, and not minimised? (Not whether another window
+/// lies over it: nobody asks the system about those.)
+pub fn on_screen(app: &AppHandle) -> bool {
+    visible(app) && !main_window(app).and_then(|w| w.is_minimized().ok()).unwrap_or(false)
+}
+
 pub fn focused(app: &AppHandle) -> bool {
     main_window(app).is_some_and(|w| is_front(&w))
 }

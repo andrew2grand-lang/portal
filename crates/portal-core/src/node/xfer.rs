@@ -183,6 +183,10 @@ pub(super) struct Transfer {
     pub gathered: bool,
     /// That it ended before its time has been said (`say_stopped`).
     pub told: bool,
+    /// Sent to several computers in one go, these are one round; and that it's there has been
+    /// said for all of it (`say_sent`).
+    pub round: Option<TransferId>,
+    pub said_sent: bool,
     /// What couldn't join follows it as a transfer of its own: it's one send
     /// all the same. So the first says nothing at its end (`followed`: since
     /// when), and the last counts them all.
@@ -318,6 +322,8 @@ impl Transfer {
             asked_more: None,
             gathered: false,
             told: false,
+            round: None,
+            said_sent: false,
             followed: None,
             earlier: None,
             offered: None,
@@ -666,6 +672,7 @@ impl Node {
         peers: Vec<DeviceId>,
         paths: Vec<PathBuf>,
     ) -> Vec<(DeviceId, Result<(), String>)> {
+        let round = (peers.len() > 1).then(TransferId::random);
         peers
             .into_iter()
             .map(|p| {
@@ -676,6 +683,10 @@ impl Node {
                 } else {
                     self.cmd_send(p.clone(), paths.clone())
                 };
+                let begun = |t: &&mut Transfer| t.peer == p && t.dir == Direction::Out && t.active();
+                if let Some(t) = self.transfers.iter_mut().rev().find(begun).filter(|_| r.is_ok() && !busy) {
+                    t.round = round;
+                }
                 (p, r)
             })
             .collect()
@@ -2317,7 +2328,16 @@ impl Node {
             // Ours: it isn't sent on to the other computers
             let _ = tx.blocking_send(Internal::DeliveryCopied(tid, copied, written.as_ref().ok().copied()));
             let note = (!gone.is_empty()).then(|| left_out_words(&gone));
+            let at = written.as_ref().ok().copied();
             let _ = reply.send(written.map(|_| note));
+            // The picture as it'd be read if somebody put it back alone (whoever pressed Copy
+            // has their answer: a large one takes a moment)
+            if let Some(at) = at.filter(|_| picture.is_some())
+                && let Some(png) = io.picture_there()
+                && io.change_count() == at
+            {
+                let _ = tx.blocking_send(Internal::PictureBeside(tid, at, crate::clip::picture_print(&png)));
+            }
         });
     }
 

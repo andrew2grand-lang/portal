@@ -251,6 +251,9 @@ clipboard Clipboard sync is running again after the pause
 clipboard Not sent back: it came from {computer}
 clipboard back to what was there before a private copy: not a new copy
 clipboard Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied in the browser’s own window<, from {app}|>)
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied on the browser’s own page, {mark}<, from {app}|>)
+clipboard the system doesn't tell of its changes: {words}
 clipboard A copy was too big to sync by itself; Send clipboard sends it as a file
 clipboard The <image|text> was too big for a clipboard, so it’s going as a file
 clipboard <The app you copied this from|{app}> marked <it|this copy> as private (for example a password), so it wasn’t sent ({mark}<, from {app}|>)
@@ -267,6 +270,7 @@ clipboard Cleared the Shelf
 clipboard Cleared {what} from {computer} off the Shelf
 clipread private ({mark}); app {app}; types {types}
 clipread {words}; app {app}; types {types}
+clipread {words}; app {app}; page {mark}; types {types}
 shelf The Shelf is shared with {computer}$
 shelf {computer} stopped sharing the Shelf; its items left this one
 shelf Kept <an item|a private item> on the Shelf
@@ -341,6 +345,7 @@ log couldn't make the pop-up's window: {words}
 log the pop-up's page didn't hear it: {words}
 log the note didn't reach the window: {words}
 log the window didn't hear where to go: {words}
+log the window didn't hear that it's over: {words}
 log shortcut {words}: {words}
 
 # ---- What only the log file has
@@ -387,7 +392,6 @@ clipboard Clipboard sync with {computer} is on: both agreed
 clipboard Clipboard sync with {computer} is on here; waiting for {computer} to agree
 clipboard Clipboard sync is off on {computer}
 clipboard {computer} asks to sync the clipboard; it stays off unless you agree
-clipboard couldn't note that this was said once: {words}
 clipboard Not sent again: the clipboard went back to the copy before the private one
 
 # ---- Words that only turn up in {words}
@@ -437,7 +441,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + User NotAccepting Busy NoSpace needed available NotPaired NoAnswer TimedOut ConnectionRefused HostUnreachable NetworkUnreachable
 + UpToDate Idle Checking NothingYet Available Downloading Ready Waiting Installing Failed
 + in front full size on screen without the keyboard hidden minimised started again somebody asks something arrived closed goes on
-+ NotShared ClipboardSent ClipboardNotSent Arrived WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
++ NotShared ClipboardSent ClipboardNotSent Arrived Sent WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
 + Forward There PopUp Note Nowhere pop-up pressed
 + its icon in the Dock its icon beside the clock Open in its menu Send with the small window didn’t open a notification was clicked
 + Quit with a note that isn’t kept it was made anew

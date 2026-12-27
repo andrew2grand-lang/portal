@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 /// for it. The room is for a dictation bar that many people have there all day
 /// (Wispr Flow's); Ithmo leaves it for everybody and never looks for another
 /// app's windows (the owner: "so we dont have to rely on wispr being detected").
-pub const ABOVE: f64 = 48.0;
+/// 60 since Mission 12, item 25: at 48 it stood a bit close to that bar.
+pub const ABOVE: f64 = 60.0;
 /// It rides up with a Dock or a taskbar that slides out, and back down, in this time.
 const RIDE: Duration = Duration::from_millis(340);
 /// A ride shorter than this is made at once.
@@ -98,21 +99,22 @@ mod tests {
     fn it_stands_a_step_above_what_is_at_the_bottom_and_rides_with_it() {
         let t0 = Instant::now();
         let mut r = Ride::at(0.0);
-        assert_eq!((r.now(t0), r.moving(t0)), (48.0, false), "nothing there: above the screen's edge");
+        // (Mission 12, item 25: a little further from Wispr Flow's bar. It was 48)
+        assert_eq!((r.now(t0), r.moving(t0)), (60.0, false), "nothing there: above the screen's edge");
         r.follow(72.0, t0);
         let way: Vec<f64> = (0..=11).map(|n| r.now(t0 + n * 33 * MS)).collect();
-        assert!(way.windows(2).all(|w| w[1] >= w[0]) && way[0] == 48.0, "up, and never back: {way:?}");
+        assert!(way.windows(2).all(|w| w[1] >= w[0]) && way[0] == 60.0, "up, and never back: {way:?}");
         assert!(way.windows(2).all(|w| w[1] - w[0] < 22.0), "in small steps: {way:?}");
-        assert_eq!((way[11], r.moving(t0 + 341 * MS)), (120.0, false));
+        assert_eq!((way[11], r.moving(t0 + 341 * MS)), (132.0, false));
         // It turns round in the middle without a jump
         r.follow(0.0, t0 + 400 * MS);
         let half = r.now(t0 + 500 * MS);
         r.follow(72.0, t0 + 500 * MS);
-        assert!((r.now(t0 + 500 * MS) - half).abs() < 0.001 && half < 110.0);
+        assert!((r.now(t0 + 500 * MS) - half).abs() < 0.001 && half < 122.0);
         // A taskbar that says a fraction more than before is the same taskbar
         let mut r = Ride::at(48.0);
         r.follow(48.4, t0);
-        assert!(!r.moving(t0) && r.now(t0) == 96.0);
+        assert!(!r.moving(t0) && r.now(t0) == 108.0);
     }
 
     #[test]

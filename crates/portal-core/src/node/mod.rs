@@ -301,6 +301,7 @@ enum Cmd {
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
     CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
+    ClipRead(ClipId, clip::Answer<crate::clip::Whole>),
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
@@ -335,6 +336,7 @@ enum Cmd {
     TextFile(String, String, oneshot::Sender<Result<String, String>>),
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
+    FaultQuietClipboard(Duration),
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
     FaultBusy(Duration),
@@ -581,6 +583,11 @@ impl Core {
         self.call(|tx| Cmd::SendAgain(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// All of an item in Recent, to look at.
+    pub async fn clip_read(&self, id: ClipId) -> Result<crate::clip::Whole, String> {
+        self.call(|tx| Cmd::ClipRead(id, tx)).await.map_err(|e| e.to_string())?
+    }
+
     /// Copy again: puts a received item back on the clipboard.
     pub async fn copy_clip(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::CopyClip(id, tx)).await.map_err(|e| e.to_string())?
@@ -757,6 +764,11 @@ impl Core {
     #[doc(hidden)]
     pub async fn fault_drop_links(&self) {
         let _ = self.tx.send(Cmd::FaultDropLinks).await;
+    }
+
+    /// As if nothing had been copied for this long (tests).
+    pub async fn fault_quiet_clipboard(&self, since: Duration) {
+        let _ = self.tx.send(Cmd::FaultQuietClipboard(since)).await;
     }
 
     /// For tests: stands still for this long, as on a busy computer. What
@@ -938,6 +950,8 @@ enum Internal {
         private: bool,
         written: Result<u64, String>,
     },
+    /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
+    PictureBeside(TransferId, u64, crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -1301,6 +1315,8 @@ impl Node {
         link_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut clip_tick = tokio::time::interval(clip::WATCH_EVERY);
         clip_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        self.listen_to_clipboard();
+        let copied = self.clip.told.heard.clone();
         if !self.cfg.loopback_only {
             self.listen_to_system();
         }
@@ -1340,6 +1356,12 @@ impl Node {
                     self.look_at_links();
                     self.reach_out();
                     self.look_at_shown();
+                }
+                // Windows says when something was copied.
+                _ = copied.now.notified(), if self.clip_watching() => {
+                    if let Some(wait) = self.clip_told() {
+                        clip_tick.reset_after(wait);
+                    }
                 }
                 // Only while automatic clipboard sync is on and someone's there.
                 _ = clip_tick.tick(), if self.clip_watching() => {
@@ -1845,6 +1867,7 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
+            Cmd::ClipRead(id, reply) => self.cmd_clip_read(id, reply),
             Cmd::CopyText(text, private, reply) => {
                 self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply)
             }
@@ -1922,10 +1945,12 @@ impl Node {
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+                let held = self.held_text();
                 tokio::task::spawn_blocking(move || {
                     let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = io.is_marked()
-                        && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = held(&text)
+                        || io.is_marked()
+                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
@@ -1951,6 +1976,7 @@ impl Node {
             Cmd::TextFile(name, text, reply) => {
                 let _ = reply.send(self.text_file(&name, &text));
             }
+            Cmd::FaultQuietClipboard(since) => self.clip_was_quiet(since),
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
                     link.close();
@@ -2067,8 +2093,12 @@ impl Node {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
+            Internal::PictureBeside(tid, count, picture) => {
+                let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
+                self.on_picture_beside(count, picture, from);
+            }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Unknown);
+                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }

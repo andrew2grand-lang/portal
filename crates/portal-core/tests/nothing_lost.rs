@@ -749,14 +749,15 @@ async fn twenty_five_of_twenty_seven_are_called_that_everywhere() {
         let h = &node.core.history().await[0];
         assert_eq!((h.files, h.missed, h.bytes), (25, 2, 25_000), "{}", node.name);
     }
-    let (mac, _) = said(&mut two.mac);
-    let (pc, news) = said(&mut two.pc);
+    let (mac, sent) = said(&mut two.mac);
+    let (pc, arrived) = said(&mut two.pc);
     assert!(mac.iter().any(|l| l.starts_with("sent Sent 25 of 27 files (25.0 KB) to Desk PC")), "{mac:#?}");
     assert!(pc.iter().any(|l| l.starts_with("saved Saved 25 of 27 files in ")), "{pc:#?}");
     for log in [&mac, &pc] {
         assert!(log.iter().any(|l| l.contains("Every other file checked")), "{log:#?}");
     }
-    assert_eq!(news, owned(&[("25 of 27 files arrived", "2 didn’t come: IMG_04.jpg and 1 more")]));
+    assert_eq!(sent, owned(&[("25 of 27 sent", "2 didn’t go: IMG_04.jpg and 1 more")]));
+    assert_eq!(arrived, owned(&[("25 of 27 arrived", "2 didn’t come: IMG_04.jpg and 1 more")]));
 }
 
 /// One of the loose ones was gone before it was listed, and another can't be read: they aren't in History

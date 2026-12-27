@@ -412,6 +412,8 @@ pub struct ClipView {
     pub private: bool,
     /// An image: a small preview (`data:` URL), for Recently received.
     pub thumb: Option<String>,
+    /// The same text is on the Shelf: which item it is there (Mission 12, item 28).
+    pub shelf: Option<crate::ids::ShelfId>,
 }
 
 /// A paired device and the clipboard (Mission 04 §3–4).

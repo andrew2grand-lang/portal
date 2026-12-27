@@ -452,6 +452,14 @@ export interface ClipItem {
   private: boolean
   /** An image's small preview (data URL) */
   thumb?: string
+  /** The same text is on the Shelf: which item it is there */
+  shelfId?: ShelfId
+}
+
+/** All of an item in Recent, once it's opened: its text, or its picture (data URL) */
+export interface ClipWhole {
+  text?: string | null
+  picture?: string | null
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
@@ -781,6 +789,7 @@ export type Action =
       that didn't take them the first time) */
   | { type: 'sendPaths'; paths: string[]; to?: DeviceId[] }
   | { type: 'copyClip'; id: ClipId }
+  | { type: 'clipRead'; id: ClipId; answered: (whole: ClipWhole) => void }
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }
