@@ -125,6 +125,20 @@ export async function clipboard(t) {
   })
   await t.home()
   await t.go('Clipboard', SCREEN)
+  await check('One picture copied in the file manager is on the other computer as a picture, by itself; two of them aren’t', async () => {
+    const [one, two] = [t.files.picture('copied one.png'), t.files.picture('copied two.jpg')]
+    for (const file of [one, two]) {
+      await copy()
+      await until('the text before it is there', async () => (await theirs())?.text)
+      await system.copy({ files: [file] })
+      await until('the other computer has a picture on its clipboard', async () => (await theirs())?.image > 0, 15_000)
+    }
+    await goes()
+    await system.copy({ files: [one, two] })
+    await sleep(2500)
+    if ((await theirs())?.image) throw new Error('two pictures went across by themselves')
+  })
+
   // What Ithmo has to say is in its window only while that's in front (else it's the pop-up's: popup.mjs)
   await t.front()
   await check('Too big for a clipboard: a note says so; its ×, or Send as file', async () => {

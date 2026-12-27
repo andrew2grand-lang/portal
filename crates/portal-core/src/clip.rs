@@ -86,6 +86,38 @@ pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
     Some(Picture { formats: own.into_iter().chain([("CF_DIB".into(), dib)]).collect() })
 }
 
+/// One picture file that was copied in Finder or Explorer, as the picture itself
+/// (Mission 12, item 19): a PNG as it is, any other as one, the right way up. None:
+/// it's no picture this system can read, or too big for a clipboard. Then it's a
+/// file like any other, for Send clipboard.
+pub fn picture_file(path: &std::path::Path) -> Option<Contents> {
+    if !worth_a_picture(path) {
+        return None;
+    }
+    let own = std::fs::read(path).ok().filter(|b| portal_sys::clipboard::convert::png_size(b).is_some());
+    let fits = |png: &Vec<u8>| png.len() <= IMAGE_LIMIT;
+    let png = match own {
+        Some(png) => Some(png).filter(fits),
+        // (a photo is several times as large as a PNG: then a little smaller)
+        None => [PICTURE_PX, PICTURE_PX * 5 / 8].into_iter().find_map(|px| as_png(path, px).filter(fits)),
+    };
+    Some(Contents { png: Some(png?), ..Default::default() })
+}
+
+#[cfg(target_os = "macos")]
+fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
+    portal_sys::image::preview_png(path, max_px)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
+    let img = crate::thumbs::decode(path, crate::thumbs::MAX_DECODE_BYTES)?;
+    let img = if img.width().max(img.height()) > max_px { img.thumbnail(max_px, max_px) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 fn worth_a_picture(path: &std::path::Path) -> bool {
     path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
@@ -94,7 +126,6 @@ fn worth_a_picture(path: &std::path::Path) -> bool {
 
 /// The longest side of such a bitmap: a 12-megapixel photo stays as it is, and
 /// a bigger one doesn't take hundreds of megabytes. The file is there in full.
-#[cfg(any(not(target_os = "macos"), test))]
 const PICTURE_PX: u32 = 4096;
 
 /// (On a Mac only the tests run it, so that the same code is tried on both.)
@@ -1028,6 +1059,30 @@ mod picture_tests {
         let small = dib_of(&photo, 20).unwrap();
         assert_eq!(size_of(&small), (10, 20));
         assert_eq!(small.len(), 40 + 10 * 20 * 4);
+    }
+
+    /// Mission 12, item 19: what goes across for one picture file.
+    #[test]
+    fn a_picture_file_is_the_picture_up_to_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let size =
+            |c: Option<Contents>| c.and_then(|c| c.png).and_then(|b| portal_sys::clipboard::convert::png_size(&b));
+        let photo = dir.path().join("IMG 1.jpg");
+        crate::thumbs::tests::upright_phone_photo(&photo);
+        assert_eq!(size(picture_file(&photo)), Some((40, 80)), "taken 80 by 40, held upright");
+        let png = portal_sys::clipboard::convert::png_from_rgba(2, 1, &[1, 2, 3, 0, 4, 5, 6, 255]).unwrap();
+        let shot = dir.path().join("Screenshot.png");
+        std::fs::write(&shot, &png).unwrap();
+        assert_eq!(picture_file(&shot).unwrap().png, Some(png.clone()), "as it is");
+        // One over the limit stays a file, and so does what only is called a picture
+        let mut large = png;
+        large.resize(IMAGE_LIMIT + 1, 0);
+        std::fs::write(&shot, &large).unwrap();
+        assert_eq!(picture_file(&shot), None);
+        let not_one = dir.path().join("Called one.jpg");
+        std::fs::write(&not_one, b"words").unwrap();
+        assert_eq!(picture_file(&not_one), None);
+        assert_eq!(picture_file(&dir.path().join("plan.pdf")), None);
     }
 
     #[test]

@@ -1067,6 +1067,51 @@ async fn a_private_copy_goes_when_the_person_says_so() {
     assert_eq!(mac.core.send_private(count).await.unwrap_err(), "Something else has been copied since.");
 }
 
+/// Mission 12, item 19: "I've copied an image on the Mac, but it hasn't come through to the PC." It was
+/// copied in Finder: as a file. One picture goes as the picture now, once, up to the limit; everything
+/// else stays, and Send clipboard offers it.
+#[tokio::test]
+async fn one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipboard() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let (shot, photo, plan, large) = (at("Screenshot.png"), at("beach.jpg"), at("plan.pdf"), at("Scan.png"));
+    std::fs::write(&shot, png_of(40)).unwrap();
+    image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([x as u8 * 3, y as u8 * 4, 90])).save(&photo).unwrap();
+    std::fs::write(&plan, "%PDF").unwrap();
+    std::fs::write(&large, [png_of(4), vec![0; clip::IMAGE_LIMIT]].concat()).unwrap();
+
+    mac_clip.copy_files(vec![shot.clone()]);
+    arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(40)))).await;
+    mac_clip.copy_files(vec![photo.clone()]);
+    let size = |r: &Read| match r {
+        Read::Contents { contents, .. } => contents.png.as_deref().and_then(portal_sys::clipboard::convert::png_size),
+        _ => None,
+    };
+    arrives(&pc_clip, |r| size(r) == Some((64, 48))).await;
+    let s = mac.wait_for("in Recent, too", |s| s.clips.len() == 2).await;
+    assert!(s.clips.iter().all(|c| c.kind == "image"), "{:?}", s.clips);
+
+    pc_clip.copy(text("what the PC has now"));
+    for files in [vec![shot.clone(), photo.clone()], vec![plan], vec![large], vec![dir.path().to_path_buf()]] {
+        mac_clip.copy_files(files.clone());
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        assert!(holds(&text("what the PC has now"))(&pc_clip.current()), "{files:?}: {:?}", pc_clip.current());
+        assert_eq!(mac.core.send_clipboard(None).await.unwrap().files, files, "Send clipboard offers them");
+    }
+    // Not to a computer it isn't shared with
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, false).await;
+    mac_clip.copy_files(vec![shot]);
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert!(holds(&text("what the PC has now"))(&pc_clip.current()));
+    // …but with Send clipboard it goes there, as a picture as well
+    let sent = mac.core.send_clipboard(None).await.unwrap();
+    assert!(sent.files.is_empty() && sent.said.starts_with("Sent to Desk PC (image"), "{sent:?}");
+    arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(40)))).await;
+}
+
 /// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.
 #[tokio::test]
 async fn what_is_on_the_clipboard_can_wait_on_the_shelf() {

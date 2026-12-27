@@ -263,9 +263,34 @@ async fn a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating() {
         let s = t.pc.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
         t.pc.core.copy_received(s.transfer().unwrap().id).await.unwrap();
         assert!(matches!(t.on_pc.current(), Read::Files(_)) && t.on_pc.picture().is_some());
+        // One picture file goes across by itself (item 19), but not one that Ithmo put there
+        tokio::time::sleep(ms(1500)).await;
+        assert_eq!(t.on_mac.current(), Read::Empty, "it went back to where it came from");
         // Soon after, and once more; and by one that takes longer than any we've seen
         for back_after in [ms(500), ms(400), ms(3600)] {
             t.dictating_once_changes_nothing(&screenshot(), back_after).await;
+        }
+    }
+}
+
+/// Mission 12, items 19 and 3 together: a picture file that was copied goes across once, and not again when a
+/// dictation puts the file back.
+#[tokio::test]
+async fn a_picture_file_goes_across_once_however_often_somebody_dictates() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let t = two_with(clip).await;
+        let shot = t.pc.dir.path().join("Screenshot 2.png");
+        std::fs::write(&shot, screenshot().png.unwrap()).unwrap();
+        t.on_pc.copy_files(vec![shot.clone()]);
+        t.mac_gets(&screenshot()).await;
+        t.on_mac.copy(text("what the Mac has now"));
+        tokio::time::sleep(ms(700)).await;
+        for back_after in [ms(400), ms(1000)] {
+            t.on_pc.copy_private_from(MARK, None);
+            tokio::time::sleep(back_after).await;
+            t.on_pc.copy_files(vec![shot.clone()]);
+            tokio::time::sleep(ms(1800)).await;
+            assert!(holds(&t.on_mac, &text("what the Mac has now")), "after {back_after:?}");
         }
     }
 }
