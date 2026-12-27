@@ -277,7 +277,9 @@ fn keep_our_message_above(title: &windows::core::HSTRING) -> bool {
     let mut after = None;
     // SAFETY: plain Win32 calls; only a window of this very program is changed.
     unsafe {
-        while let Ok(hwnd) = FindWindowExW(None, after, &kind, title) {
+        // (never without end: one that goes while this looks can send it back to the beginning)
+        for _ in 0..200 {
+            let Ok(hwnd) = FindWindowExW(None, after, &kind, title) else { break };
             let mut whose = 0;
             GetWindowThreadProcessId(hwnd, Some(&mut whose));
             if whose == std::process::id() && IsWindowVisible(hwnd).as_bool() {
