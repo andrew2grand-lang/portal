@@ -125,6 +125,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   pause: ['transfer', 'The transfer isn’t paused', 'It goes on for now.'],
   resume: ['transfer', 'The transfer didn’t resume', 'It’s still paused. Nothing is lost.'],
   continue: ['transfer', 'The transfer can’t go on yet', 'Nothing is lost.'],
+  tryNow: ['transfer', 'That wasn’t tried', 'It’s tried again by itself.'],
   sendTheRest: ['transfer', 'The rest wasn’t sent', 'Nothing is lost.'],
   dismiss: ['transfer', 'That’s still on the screen', 'It couldn’t be put away.'],
   putAway: (a, said) => failed('transfer', 'Nothing was moved', said ?? 'The files are where they were.', said ? [] : [again(a)]),

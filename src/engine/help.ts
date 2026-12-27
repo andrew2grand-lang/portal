@@ -40,8 +40,8 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'How do I pair my other computer?',
-          a: `Open ${APP_NAME} on both, on the same Wi-Fi, and press Pair beside the other one.`,
-          why: 'Press Show code there and type that code here.',
+          a: `Open ${APP_NAME} on both and press Pair beside the other one.`,
+          why: 'Press Show code there and type it here. Both need the same network (Wi-Fi, a hotspot or a cable).',
         },
         { q: 'How do I add another computer later?', a: 'Press Pair another computer.', keys: [{ label: 'Pair another computer', panel: 'add' }] },
         {
@@ -135,7 +135,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'No computers found?',
-          a: `Open ${APP_NAME} on the other computer, on the same Wi-Fi, then press Look again.`,
+          a: `Open ${APP_NAME} on the other one, on the same network, then press Look again.`,
           ...(mac
             ? {
                 why: `From macOS 15 on, turn on ${APP_NAME} under Local Network in System Settings.`,
@@ -143,23 +143,27 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
               }
             : { why: 'Still nothing? The Connection check says why.', keys: [{ label: 'Connection check', panel: 'doctor' as const }] }),
         },
-        { q: 'A computer says “Asleep or off”. What now?', a: `Wake it, and make sure ${APP_NAME} is open there.`, why: 'It then connects by itself. There is nothing to press.' },
+        {
+          q: `It says “Asleep”, “${APP_NAME} is closed there”, “On another network” or “Not found”.`,
+          a: `Wake it, open ${APP_NAME} on it, and put both on the same network.`,
+          why: 'Then it connects by itself.',
+        },
         {
           q: 'My network keeps computers apart.',
-          a: 'Use your home network, or type its address.',
+          a: 'Use your home network or a hotspot, or type its address.',
           why: 'Guest, school and office Wi-Fi often do.',
           keys: [{ label: 'Type its address', panel: 'connect' }],
         },
         {
           q: 'Why is it slow?',
-          a: 'Move closer to the router, or plug one computer in with a network cable.',
-          why: `${APP_NAME} sends as fast as your network allows. Walls, distance and other devices slow Wi-Fi down.`,
+          a: 'Move closer to the router, or use a network cable.',
+          why: `${APP_NAME} is as fast as your network. Walls, distance and other devices slow Wi-Fi down.`,
           keys: [REPORT],
         },
         {
           q: 'The Wi-Fi dropped during a send.',
-          a: 'Nothing to do. It carries on by itself once both computers are back on the network.',
-          why: 'Also after a restart, for up to 24 hours. Nothing is sent twice.',
+          a: 'Nothing to do. It carries on by itself, also after a restart, for up to 24 hours.',
+          why: 'Some routers take up to a minute to let two computers see each other.',
         },
       ],
     },

@@ -83,7 +83,7 @@ const cases = [
   ['home-six', 'online&devices=6'],
   // Mission 09 §2: the welcome's Change sheet
   ['first-run-change', 'first-run', press('Change')],
-  // Mission 09 §4: everyone asleep or off, empty and with a file waiting
+  // Mission 09 §4: nobody there, empty and with a file waiting
   ['waiting-one', 'offline'],
   ['waiting-two', 'offline&devices=2&away=1'],
   ['waiting-ready', 'offline&devices=2&away=1', steps(press('Add files'), async (p) => p.waitForTimeout(1500))],

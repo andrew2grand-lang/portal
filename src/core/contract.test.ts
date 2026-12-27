@@ -97,6 +97,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   sendTheRest: [[TID]],
   pause: [[TID]],
   resume: [[TID]],
+  tryNow: [[ID]],
   openFile: [['/Users/sam/Downloads/plan.pdf']],
   sendAgain: [[TID]],
   history: [[]],

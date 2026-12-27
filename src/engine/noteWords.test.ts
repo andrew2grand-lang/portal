@@ -22,6 +22,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   sendTheRest: { type: 'sendTheRest', id: transferId('01') },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
+  tryNow: { type: 'tryNow', id: B },
   sendAgain: { type: 'sendAgain', id: transferId('01') },
   historySendAgain: { type: 'historySendAgain', id: historyId('01') },
   putAway: { type: 'putAway', id: transferId('01'), place: 'together' },

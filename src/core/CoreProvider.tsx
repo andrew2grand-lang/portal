@@ -959,6 +959,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'resume':
           void core.resume(a.id).catch(report)
           return
+        case 'tryNow':
+          void core.tryNow(a.id).catch(report)
+          return
         case 'continue':
           void core.continueTransfer(a.id).catch(report)
           return

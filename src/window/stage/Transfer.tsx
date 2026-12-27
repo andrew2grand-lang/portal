@@ -82,7 +82,7 @@ export function TransferView({ session }: { session: Session }) {
       <div ref={body} className={t.body} inert={paged}>
         <WayHead state={state} what={payloadTitle(session.payload)} short={short} />
         {out && cloud && !cloud.added && <Steps cloud={cloud} />}
-        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} />
+        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
         {/* (what the other computer is still getting ready has no list yet) */}
         {(out || !first) && <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />}
         {!out && <NextList peer={session.peer} />}
@@ -130,6 +130,16 @@ function WayHead({ state, what, short }: { state: TransferState; what: string; s
         </Swap>
       </div>
     </div>
+  )
+}
+
+/** While nobody answers, beside the orb (Mission 12 §5): Cancel and Pause stay where they are */
+function AgainKey({ session, disabled }: { session: Session; disabled: boolean }) {
+  const { dispatch } = usePortal()
+  return (
+    <Key size="sm" icon={<ArrowClockwiseIcon />} disabled={disabled || session.trying} onClick={() => dispatch({ type: 'tryNow', id: session.peer })}>
+      Try again now
+    </Key>
   )
 }
 

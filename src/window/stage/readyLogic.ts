@@ -82,7 +82,7 @@ export interface ReadyState {
   busy: string[]
   /** Chosen, not connected */
   away: string[]
-  /** Every paired computer looks asleep or off */
+  /** No paired computer is there */
   asleep: boolean
   /** Items that can be sent (the rest are shortcuts, unreadable files…); unknown: all */
   usable?: number
