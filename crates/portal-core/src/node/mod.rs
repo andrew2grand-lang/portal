@@ -41,7 +41,9 @@ pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
 use crate::draft::{self, Draft, Drafts};
-use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
+use crate::events::{
+    AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, ReachState, Snapshot, Tone, WhyAway,
+};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
 use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
@@ -177,6 +179,9 @@ pub struct Config {
     /// Tests: this computer has slept for so many milliseconds in all (its
     /// clock is that much further on than the tests').
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// Tests: like macOS, the system tells of every real wake; one that only the
+    /// clock knows of is a short one with the lid shut (Mission 12 §21).
+    pub fault_hears_wakes: bool,
     /// Tests: this network's router.
     pub fault_router: Option<SocketAddr>,
     /// Fault injection for tests: whatever is saved takes this much longer to
@@ -242,6 +247,7 @@ impl Config {
             fault_cannot_move: false,
             fault_place: None,
             fault_slept: None,
+            fault_hears_wakes: false,
             fault_router: None,
             fault_slow_saves: None,
         }
@@ -267,6 +273,8 @@ enum Cmd {
     Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
+    /// "Try again now" (Mission 12 §5).
+    TryNow(DeviceId),
     NetworkChanged,
     /// The window was opened or closed.
     Showing(bool),
@@ -411,6 +419,11 @@ impl Core {
     /// "Look again": everything starts over, as after a change of network.
     pub async fn retry_discovery(&self) {
         let _ = self.tx.send(Cmd::RetryDiscovery).await;
+    }
+
+    /// "Try again now": this one, whenever its next try would have been.
+    pub async fn try_now(&self, id: &DeviceId) {
+        let _ = self.tx.send(Cmd::TryNow(id.clone())).await;
     }
 
     /// The window is showing, or not any more. While it isn't, and nothing
@@ -1604,7 +1617,12 @@ impl Node {
         if !self.wants_link(id) || self.online(id) {
             return None;
         }
-        self.reach.view(id, self.effort.next_try(id))
+        let mut view = self.reach.view(id, self.effort.next_try(id))?;
+        view.why = self.why_away(id);
+        if view.why == WhyAway::OtherNetwork {
+            view.state = ReachState::Unreachable; // (it has been looked for there)
+        }
+        Some(view)
     }
 
     fn link_kind(&self, remote: &SocketAddr, local_ip: Option<IpAddr>, if_hint: Option<u32>) -> LinkKind {
@@ -1807,6 +1825,24 @@ impl Node {
     // ---- inputs ------------------------------------------------------------
 
     fn on_cmd(&mut self, cmd: Cmd) {
+        // Somebody pressed something for these: they don't wait to be shown as there, and
+        // this computer isn't awake only for a moment (Mission 12 §21)
+        let meant: &[DeviceId] = match &cmd {
+            Cmd::Send(id, ..) | Cmd::TryNow(id) | Cmd::Pair(id, _) | Cmd::SetConnected(id, _) => {
+                std::slice::from_ref(id)
+            }
+            Cmd::SendMany(ids, ..) => ids,
+            Cmd::SendClipboard(Some(ids), _) | Cmd::SendText(Some(ids), ..) => ids,
+            Cmd::Settings(patch) => patch.send_to.as_deref().unwrap_or_default(),
+            _ => &[],
+        };
+        let pressed = !meant.is_empty() || matches!(cmd, Cmd::Showing(true) | Cmd::Looking(true) | Cmd::RetryDiscovery);
+        for id in meant.to_vec() {
+            self.show_now(&id);
+        }
+        if pressed && self.half_awake() {
+            self.woke(self.clocks(), true);
+        }
         match cmd {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
@@ -1884,6 +1920,7 @@ impl Node {
                 self.effort.look(on, Instant::now());
                 self.reach_out();
             }
+            Cmd::TryNow(id) => self.try_now(&id),
             Cmd::RetryDiscovery => {
                 let now = Instant::now();
                 if !self.effort.again(now, self.strangers()) {
@@ -2145,7 +2182,7 @@ impl Node {
                 Ok(_) => self.facts.local_dial_ok = Some(Instant::now()),
                 Err(DialFailure::NoAnswer(
                     std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable,
-                    _,
+                    ..,
                 )) => self.facts.host_unreachable = Some(Instant::now()),
                 Err(_) => {}
             }
@@ -2182,9 +2219,7 @@ impl Node {
                 }
                 self.tries.made(&id);
                 self.facts.known_silent = false;
-                if self.adopt(link, Via::Known, Some(addr)).is_ok() {
-                    self.reach.connected(&id);
-                }
+                let _ = self.adopt(link, Via::Known, Some(addr));
             }
             (Purpose::Reconnect(id, number), Err(failure)) => {
                 tracing::debug!("try at {addr} for {id:?} failed: {failure:?}");
@@ -2283,7 +2318,9 @@ impl Node {
                 // A paired device that's gone: connecting to it starts over
                 // (the UI says "Connecting…", not "isn't reachable", at first).
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
-                    self.reach.start(&peer_id, Instant::now());
+                    if !self.went_unseen(&peer_id) {
+                        self.reach.start(&peer_id, Instant::now());
+                    }
                     self.effort.lost(&peer_id, Instant::now());
                     // Asleep, or closed there: no "Connecting…" for something
                     // that has just said it's going
@@ -2431,6 +2468,8 @@ impl Node {
             self.say("link", format!("{name} isn’t reachable; trying again by itself"), why, Some(Tone::Warn));
         }
         self.look_at_links();
+        self.show_who_stays();
+        self.send_away_while_half_awake();
         self.reach_out();
         self.upgrade_links();
         self.pairing_tick();
@@ -2439,6 +2478,7 @@ impl Node {
         self.nothing_followed();
         self.note_places();
         self.look_at_shown();
+        self.look_at_why_away();
         self.let_sleep();
         self.mark_busy_links();
         self.let_go_of_dropped();
@@ -2678,7 +2718,6 @@ impl Node {
                 self.facts.remote_disconnected = None;
                 self.refresh_doctor();
             }
-            self.reach.connected(&id);
             self.attempt_log.forget(&id);
             self.effort.connected(&id, Instant::now());
             self.runs_over(&link, addr);
@@ -2780,6 +2819,8 @@ fn why_failed(f: &DialFailure) -> String {
                 (ConnectionRefused, _) => "refused".into(),
                 (TimedOut, _) => "no answer".into(),
                 (HostUnreachable | NetworkUnreachable, _) => "no route".into(),
+                // Nobody said which hardware address it has, and for 20 s macOS doesn't ask again
+                (_, Some(64)) if cfg!(target_os = "macos") => "no hardware address".into(),
                 (ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof, _) => "reset".into(),
                 // ("uncategorized error" hides what the system says itself)
                 (_, Some(n)) => system_words(*n),

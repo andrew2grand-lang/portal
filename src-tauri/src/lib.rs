@@ -243,6 +243,7 @@ pub fn run() {
             bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
+            bridge::portal_try_now,
             bridge::portal_send_again,
             bridge::portal_fix_firewall,
             bridge::portal_dismiss,

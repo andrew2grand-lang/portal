@@ -166,8 +166,9 @@ pub(super) struct Transfer {
     /// What stands here (a pause, a question) was said on this connection, for
     /// this count of changes, so many times.
     pub stands_said: (Option<(crate::net::link::LinkId, u64)>, u8),
-    /// How it's going, as shown (Mission 11 §2.8).
+    /// How it's going, as shown (Mission 11 §2.8), and that "Try again now" was just pressed.
     pub showing: crate::transfer::shown::Showing,
+    pub trying: bool,
     /// What the last run knew when its connection went, so the next one reads
     /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
     pub carried: Option<Box<recv::Carried>>,
@@ -314,6 +315,7 @@ impl Transfer {
             elsewhere: false,
             stands_said: (None, 0),
             showing: Default::default(),
+            trying: false,
             carried: None,
             trail: Default::default(),
             joined: None,
@@ -519,6 +521,7 @@ impl Transfer {
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
+            trying: self.trying && self.active(),
             shown: (self.active() || goes_on).then(|| match self.manual {
                 _ if goes_on => Shown::Moving,
                 Some(who) => who.into(),
@@ -621,6 +624,7 @@ impl Node {
     /// transfer replaces their done screen) and keeping the list short.
     fn add_transfer(&mut self, mut t: Transfer) {
         let peer = t.peer.clone();
+        self.show_now(&peer); // (whoever has something under way is there)
         if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
             t.earlier = Some(Box::new(self.transfers.remove(i)));
         }

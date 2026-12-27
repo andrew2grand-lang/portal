@@ -100,7 +100,12 @@ impl Node {
             .iter()
             .filter(|p| p.trusted && !p.disconnected && self.link_for(&p.id).is_none())
             .map(|p| Away { id: p.id.clone(), waits: self.under_way_with(&p.id) })
+            // (awake for a moment, with the lid shut: nobody else is looked for)
+            .filter(|a| a.waits || !self.half_awake())
             .collect();
+        if self.half_awake() && away.is_empty() {
+            return;
+        }
         let online = !self.offline();
         let strangers = self.strangers();
         for out in self.effort.due(now, online, &away, strangers) {
@@ -170,7 +175,7 @@ impl Node {
     /// connection to it, or only one that has gone quiet.
     pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
         let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
-        if self.asleep() {
+        if self.asleep() || (self.half_awake() && !self.under_way_with(id)) {
             return;
         }
         let now = Instant::now();

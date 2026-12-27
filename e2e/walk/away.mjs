@@ -77,18 +77,23 @@ export async function away(t) {
     await afterwards()
     if (!out) continue
 
-    await check('A minute later it’s still looking, and asks whether the other computer is awake', async () => {
+    // Mission 12 §5: ten seconds, where it was a minute; and a key, because he asked for it
+    await check('Ten seconds later it’s at rest: it can’t be reached, and it carries on by itself. Try again now tries at once', async () => {
       const id = await breaks()
-      await until('it says so', says(new RegExp(`Still looking for ${studio.name}\\. Is it awake and on the same (Wi-Fi|network)\\?`)), 80_000)
+      const rests = says(`${studio.name} can’t be reached. It carries on by itself when it’s back.`)
+      await until('it says so', rests, 20_000)
+      await page.press({ name: 'Try again now', place: way }, 'it says that it tries', says(`Trying to reach ${studio.name}…`), { ms: 2000 })
+      await until('nobody was there: at rest again', rests, 20_000)
       line.rate = Infinity
       line.heal()
+      await page.press({ name: 'Try again now', place: way }, 'it goes on', async () => (await page.on('Sent')) || (await shown()) === 'moving' || (await phase()) === 'running', { ms: 10_000 })
       await all(id)
     })
     await afterwards()
     await check('The other computer goes to sleep in the middle: it says so, and it carries on once it’s awake', async () => {
       const id = await begin()
       await studio.order('sleep')
-      await until('it says so', says(`${studio.name} is asleep, or Ithmo is closed there. It carries on when it’s back.`), 20_000)
+      await until('it says so', says(`${studio.name} is asleep. It carries on by itself when it’s back.`), 20_000)
       await studio.order('wake')
       await until('it goes on by itself', async () => (await page.on(way)) && (await shown()) === 'moving', 60_000)
       line.rate = Infinity
@@ -107,7 +112,7 @@ export async function away(t) {
     await page.press({ name: 'Accept' }, 'they start to arrive', async () => (await page.on(from)) && (await t.transfer(studio)).bytes > 0, { ms: 15_000 })
     await until('it says that it waits', async () => (await page.on(from)) && page.says(`Waiting for ${studio.name}…`), 20_000)
     await studio.quit()
-    await until('it says that it’s closed there', async () => (await page.on(from)) && page.says(`${studio.name} is asleep, or Ithmo is closed there. It carries on when it’s back.`), 20_000)
+    await until('it says that it’s closed there', async () => (await page.on(from)) && page.says('Ithmo is closed there. It carries on by itself when it’s back.'), 20_000)
     await studio.anew()
     await comes()
   })
@@ -128,7 +133,8 @@ export async function away(t) {
   const nobody = () => check('Nobody’s there: it says so, files can wait on the list, and it’s all back by itself', async () => {
     const none = 'No computer to send to'
     line.cut()
-    await until('it says so', async () => (await page.on(none)) && page.says(`${studio.name} looks asleep or off.`), 60_000)
+    // Mission 12 §12: only what's known. It didn't say goodbye, so nobody can say that it's asleep
+    await until('it says so', async () => (await page.on(none)) && page.says(`${studio.name} wasn’t found. It may be off, asleep or on another Wi-Fi.`), 60_000)
     // (Recent is there as ever)
     await page.press({ name: 'See all', place: none }, 'History opens', () => page.on('History'))
     await page.press({ name: 'Close', place: 'History' }, 'it closes', () => page.on(none))
@@ -146,8 +152,15 @@ export async function away(t) {
   await afterwards()
   await check('The other computer goes to sleep: it says so, until it wakes', async () => {
     await studio.order('sleep')
-    await until('it says so', async () => (await page.on('No computer to send to')) && page.says(`${studio.name} looks asleep or off.`), 60_000)
+    await until('it says so', async () => (await page.on('No computer to send to')) && page.says(`${studio.name} is asleep. Wake it, and it connects by itself.`), 60_000)
     await studio.order('wake')
+    await until('it’s the Send screen again', () => page.on(`Send to ${studio.name}`), 60_000)
+  })
+  await afterwards()
+  await check('Ithmo is quit on the other computer: it says that it’s closed there, until it’s open again', async () => {
+    await studio.quit()
+    await until('it says so', async () => (await page.on('No computer to send to')) && page.says(`Ithmo is closed on ${studio.name}. Open it there, and it connects by itself.`), 60_000)
+    await studio.anew()
     await until('it’s the Send screen again', () => page.on(`Send to ${studio.name}`), 60_000)
   })
   await afterwards()

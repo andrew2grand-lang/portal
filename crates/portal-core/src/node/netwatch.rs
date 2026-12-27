@@ -130,6 +130,19 @@ impl Node {
         self.dirty = true;
     }
 
+    /// Awake for a moment (`system`): whatever a transfer waits for is tried now,
+    /// and nothing else goes out.
+    pub(super) fn look_only_for_who_is_waited_for(&mut self) {
+        let now = Instant::now();
+        self.tech("net", "awake for a moment; only what waits goes out");
+        self.effort.woke(now);
+        self.tries.network_changed();
+        for link in self.links.values() {
+            link.ping();
+        }
+        self.reach_out();
+    }
+
     /// Nobody moved, but there's a new way to ask around, or it's clear now
     /// which addresses belong here.
     fn on_clearer(&mut self, now: Instant) {
@@ -168,8 +181,9 @@ impl Node {
                 }
             }
         }
-        if slept(self.last_tick, now).is_some() || self.stayed_up(now.1) {
-            self.woke(now); // (the system may not have said so)
+        let up = self.stayed_up(now.1) || self.half_awake_for_long(now.1);
+        if up || slept(self.last_tick, now).is_some() {
+            self.woke(now, up); // (the system may not have said so)
         } else {
             self.last_tick = now;
         }

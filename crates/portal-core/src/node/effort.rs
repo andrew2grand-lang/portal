@@ -310,6 +310,20 @@ impl Effort {
         true
     }
 
+    /// "Try again now" for this one (Mission 12 §5): it's tried at once, and as after a
+    /// change from here on. False: that had just been pressed.
+    pub fn press(&mut self, id: &DeviceId, now: Instant) -> bool {
+        if self.again.is_some_and(|t| now.duration_since(t) < AGAIN) {
+            return false;
+        }
+        self.again = Some(now);
+        self.changed(now);
+        self.settled = now;
+        let one = self.one(id, now);
+        (one.from, one.held, one.tries) = (now, None, Series::default());
+        true
+    }
+
     /// The window was opened or closed.
     pub fn show(&mut self, on: bool, now: Instant) {
         if on && !self.showing {
@@ -646,6 +660,31 @@ mod tests {
         life.pass(60);
         assert_eq!(life.times(|o| *o == Out::Try(other.clone())), [0, 1, 3, 7, 15, 30]);
         assert_eq!(life.times(|o| *o == Out::Try(d.clone())).len(), 60);
+    }
+
+    /// "Try again now": at once, and the count starts over. Trying by itself goes on just as often.
+    #[test]
+    fn a_press_tries_at_once_and_starts_the_count_over() {
+        let (d, other) = (DeviceId::random(), DeviceId::random());
+        let mut life = Life::new(&[(&d, true), (&other, false)]);
+        life.effort.show(false, life.now);
+        life.pass(700); // every 15 s by now
+        assert_eq!(life.tries().last(), Some(&690), "{:?}", life.tries());
+        let to = |life: &Life, id: &DeviceId| life.times(|o| *o == Out::Try(id.clone())).len();
+        let before = to(&life, &d);
+        assert!(life.effort.press(&d, life.now));
+        life.pass(5);
+        assert_eq!(to(&life, &d) - before, 5, "now, and every second again");
+        assert!(life.sent.contains(&(700, Out::Announce)) && life.sent.contains(&(700, Out::Ask)));
+        // One that told us not to connect: a person says otherwise
+        life.effort.hold(&d, life.now, s(60));
+        let before = to(&life, &d);
+        assert!(life.effort.press(&d, life.now));
+        life.pass(1);
+        assert_eq!(to(&life, &d) - before, 1);
+        // Pressed over and over it's one press
+        let now = life.now;
+        assert!(life.effort.press(&d, now) && !life.effort.press(&d, now + Duration::from_millis(900)));
     }
 
     // ---- signs of it -----------------------------------------------------

@@ -34,6 +34,7 @@ versions this computer {version} protocol {n}, {computer} {version} protocol {n}
 net The network changed
 net Woke from sleep
 net going to sleep
+net awake for a moment; only what waits goes out
 net the system doesn't tell of {words}: {words}
 outage {computer}: {words}
 
@@ -56,6 +57,7 @@ link dial {computer}: no link ({words}); {n} more tries since the last line
 link faster path {address} ({words}), connecting
 link {computer} isn’t reachable; trying again by itself
 link Connecting to {computer} again
+link Trying {computer} now
 link Disconnected from {computer}; still paired
 link {computer} disconnected from this computer; still paired
 error {computer} reported a problem
@@ -166,6 +168,10 @@ pause {computer} paused the transfer
 pause {computer} paused the transfer at {n} %
 pause Lost the connection to {computer} at {n} %; reconnecting by itself
 pause {computer} is asleep, or Ithmo was closed there; it carries on when it’s back
+pause {computer} is asleep; it carries on when it’s back
+pause Ithmo was closed on {computer}; it carries on when it’s back
+pause {computer} can’t be reached; it carries on when it’s back
+pause {computer} is on another network; it carries on once both are on the same one
 pause {words} is offline; it carries on when the network is back
 pause The transfer with {computer} is still paused at {n} %
 pause The transfer with {computer} goes on from {n} % as soon as {computer} is there
@@ -376,7 +382,6 @@ log client TLS config: {words}
 log accept failed: {words}
 
 # ---- As beta.4 said it: a report made right after its update still has such lines
-link Trying {computer} now
 link dial {computer}: also trying {words}; another dial is still waiting
 net Nothing has moved with {computer} for 2 seconds, at {n} %; waiting
 net Moving again with {computer}
