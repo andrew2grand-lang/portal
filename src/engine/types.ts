@@ -238,6 +238,21 @@ export interface HistoryEntry {
   reveal?: string
 }
 
+/** Where files are that aren’t on the computer that sends them */
+export type CloudPlace = 'icloud' | 'one_drive' | 'google_drive' | 'dropbox' | 'other'
+
+/** Files that are only in the cloud come first, all of them: how far that is, in files and bytes of what’s
+    only there. `added`: only files that were added. `over`: they’re here, and now they’re sent */
+export interface FromCloud {
+  place: CloudPlace
+  files: number
+  of: number
+  bytes: number
+  total: number
+  added: boolean
+  over: boolean
+}
+
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
     twice at the same place; what's left to send is gone; or the file that was
     on its way changed while Ithmo was closed */
@@ -246,6 +261,8 @@ export type Asks =
   | { why: 'gone'; name: string; more: number }
   | { why: 'changed'; name: string }
   | { why: 'away'; name: string }
+  /** These didn’t come from the cloud, and nothing has gone yet (Mission 12 §36) */
+  | { why: 'cloud'; place: CloudPlace; files: number; rest: number; items: ListedItem[] }
 
 /** One transfer with one device */
 export interface Session {
@@ -288,6 +305,8 @@ export interface Session {
   waitingThere?: boolean
   /** It waits for this file, which is only in the cloud and is being fetched */
   cloud?: string
+  /** Before anything goes: all that’s only in the cloud, here or on the computer that sends */
+  fromCloud?: FromCloud
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
@@ -397,6 +416,8 @@ export interface QueuedItem {
   count?: number
   /** Unreadable, or a link: it won't be sent */
   unusable?: boolean
+  /** What of it is only in the cloud (`room`: so much this computer could still take, if it says) */
+  cloud?: { place: CloudPlace; files: number; bytes: number; room: number | null }
   /** An image: a small picture of it, as a data: URL (the owner's Send review) */
   preview?: string
 }
@@ -520,12 +541,10 @@ export interface ClipboardInfo {
   items: ClipItem[]
 }
 
-/** Good news, in the window's foot for a few seconds: one line. `more` is said where there's room for it
-    ("Sent to Desk PC" · "Paste it there with ⌘V."); what doesn't fit at all goes in a note */
+/** Good news, in a note for a few seconds (noteWords.ts, `saidNote`): "Sent to Desk PC" · "Paste it there with ⌘V." */
 export interface Said {
   text: string
   more?: string
-  at: number
 }
 
 export type NoteIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
@@ -601,6 +620,8 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
+  /** Received came over this page: Done leads back to it (Mission 12, item 10) */
+  back?: Panel
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */
@@ -632,8 +653,6 @@ export interface World {
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
       next time Ithmo opens */
   ownerSkipped: string[]
@@ -646,10 +665,8 @@ export interface World {
   mode: Mode
   /** Every transfer on screen, oldest first */
   sessions: Session[]
-  /** What failed or needs a decision: the first one shows, the others wait */
+  /** What failed or needs a decision, and good news: the first one shows, the others wait */
   notes: Note[]
-  /** The good news of the moment */
-  said?: Said
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
@@ -664,6 +681,8 @@ export type Action =
   | { type: 'cancel'; id: TransferId }
   /** Resume, or Send again, on a transfer that asks (`Asks`) */
   | { type: 'continue'; id: TransferId }
+  /** What didn’t come from the cloud stays behind */
+  | { type: 'sendTheRest'; id: TransferId }
   | { type: 'pause'; id: TransferId }
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */
@@ -687,7 +706,6 @@ export type Action =
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   | { type: 'historyRemove'; ids: HistoryId[] | null }
-  | { type: 'historyUndo' }
   /** A picture of a finished transfer's image (the success screen), once */
   | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }
@@ -718,12 +736,12 @@ export type Action =
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  /** A delivery is done, and a page is open: Received comes over it */
+  | { type: 'showReceived' }
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }
   | { type: 'noteClose'; id: number }
-  /** The good news doesn't fit in the foot: it goes in a note */
-  | { type: 'saidInNote' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
@@ -760,8 +778,8 @@ export type Action =
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
   /** The welcome's Get started or Skip: on to the normal pairing screen, or
-      straight to the app when a computer is already paired */
-  | { type: 'endWelcome' }
+      straight to the app when a computer is already paired. `skip`: without the tips (Mission 12, item 34) */
+  | { type: 'endWelcome'; skip?: boolean }
   /** Settings → Advanced → Show the welcome again (support and the owner's
       test rounds; it clears the tips too and starts from a clean window) */
   | { type: 'showWelcomeAgain' }

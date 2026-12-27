@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { IthmoTile } from './IthmoTile'
-import { boxSize, ringSizes, TILE_PX, tileSize } from './sizes'
+import { boxSize, ON_A_CARD, ringSizes, TILE_PX, tileSize } from './sizes'
 
 const rings = (html: string) => html.match(/data-ring="\d"/g) ?? []
 
@@ -41,6 +41,16 @@ describe('the Ithmo tile', () => {
     expect(html).toMatch(/data-tile=""[^>]*>\s*<svg/)
     expect(html).toContain('aria-hidden="true"')
     expect(renderToStaticMarkup(<IthmoTile label="Ithmo" />)).toContain('aria-label="Ithmo"')
+  })
+  // Mission 12, item 1 (ref 08): beside the words on a low card there are three rings too, closer together
+  it('has three rings on a low card and on a very low one: 56 / 80 / 104 round 36, 46 / 60 / 74 round 30', () => {
+    expect(ON_A_CARD).toEqual({ low: { tile: 36, rings: [56, 80, 104] }, lowest: { tile: 30, rings: [46, 60, 74] } })
+    for (const form of ['low', 'lowest'] as const) {
+      const html = renderToStaticMarkup(<IthmoTile card={form} pulse />)
+      expect(rings(html)).toHaveLength(3)
+      expect([...html.matchAll(/width:(\d+)px/g)].map((m) => Number(m[1]))).toEqual(ON_A_CARD[form].rings)
+      expect(html).toContain(`--tile:${ON_A_CARD[form].tile}px;--box:${ON_A_CARD[form].rings[2]}px`)
+    }
   })
   it('pulses only when asked', () => {
     expect(renderToStaticMarkup(<IthmoTile pulse />)).toContain('data-pulse')

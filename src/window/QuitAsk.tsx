@@ -45,7 +45,7 @@ export function QuitAsk() {
       onClose={() => is === 'asked' && setIs(null)}
       keys={
         <>
-          <Key disabled={is === 'quitting'} onClick={quit}>
+          <Key variant="remove" disabled={is === 'quitting'} onClick={quit}>
             {is === 'quitting' ? 'Quitting…' : 'Quit anyway'}
           </Key>
           <Key variant="ink" lit disabled={is === 'quitting'} onClick={open}>

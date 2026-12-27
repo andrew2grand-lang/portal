@@ -231,6 +231,64 @@
   }
 }
 
+/* ---- Files from the cloud come first (Mission 12 §36, ref 07) ----
+   The bar is in the plain colour of text: the bright one belongs to sending */
+.meter[data-first] .fill {
+  background: var(--progress-first);
+}
+/* The other computer has nothing to count: the orb stands where the number will be */
+.meter[data-first='there'] .mark {
+  left: 0.75rem;
+}
+.meter[data-first='there'][data-folded] .mark {
+  transform: translate(-0.75rem, -0.234rem) scale(var(--meter-orb-line));
+}
+.meter[data-first='there'][data-folded] .beside {
+  left: 2.375rem;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.step[aria-current] {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+.step + .step::before {
+  width: 48px;
+  height: 1px;
+  margin: 0 6px 0 14px;
+  background: var(--divider);
+  content: '';
+}
+.stepDot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+.step[aria-current] .stepDot,
+.step:has(+ [aria-current]) .stepDot {
+  background: currentcolor;
+}
+
+/* Cancel, quietly, over the two keys that answer */
+.leave {
+  display: block;
+  margin: 0 auto 10px;
+}
+
 /* ---- What's sent -------------------------------------------------------------- */
 .box {
   display: flex;
@@ -486,6 +544,16 @@
 
 /* (680: SHORT_CARD in useShort.ts) */
 @media (max-height: 679.98px) {
+  .body[data-asks] {
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .body[data-asks] li {
+    padding-block: 4px;
+  }
+  .leave {
+    margin-bottom: 6px;
+  }
   .body > .box {
     --items-head: 53px;
     --items-added: 45px;

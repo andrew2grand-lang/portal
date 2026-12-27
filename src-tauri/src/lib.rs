@@ -227,13 +227,16 @@ pub fn run() {
             bridge::portal_set_connected,
             bridge::portal_save_settings,
             bridge::portal_send,
+            bridge::portal_pick,
             bridge::portal_describe,
             bridge::portal_preview,
             bridge::portal_thumbnail,
+            bridge::portal_picture,
             bridge::portal_accept,
             bridge::portal_decline,
             bridge::portal_cancel,
             bridge::portal_continue,
+            bridge::portal_send_the_rest,
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,
@@ -241,7 +244,6 @@ pub fn run() {
             bridge::portal_put_away,
             bridge::portal_clip_not_now,
             bridge::portal_history_remove,
-            bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
             bridge::portal_try_now,
@@ -288,6 +290,7 @@ pub fn run() {
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,
+            bridge::portal_login_item_on,
             bridge::portal_send_private,
             bridge::portal_clip_to_shelf,
             popup::popup_ready,
@@ -407,6 +410,7 @@ pub fn run() {
         .expect("error while building the app")
         .run(|app, event| match event {
             RunEvent::Exit => {
+                shell::session_ends(app);
                 window_place::save();
                 #[cfg(windows)]
                 webviews::let_go();

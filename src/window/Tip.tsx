@@ -13,6 +13,7 @@ import type { Tip as Words } from '../engine/tips'
 import { viewFor } from '../engine/views'
 import { floats } from '../styles/motion'
 import { useClock, useFocusBack } from './floating'
+import { usePageOpen } from './stage/openPage'
 import { useSide } from './WindowContext'
 import s from './Tip.module.css'
 
@@ -26,7 +27,9 @@ export function useTip(): { tip: Words | null; close: () => void } {
   const side = useSide()
   const view = viewFor(world)
   const screen = tipScreen(world, view)
-  const may = tipsMay(world)
+  // (never over a page somebody writes on)
+  const page = usePageOpen()
+  const may = tipsMay(world) && !page
   /** The one that's up, and when what it says was last done before it came */
   const [up, setUp] = useState<{ tip: Words; did: number } | null>(null)
   const now = useRef({ world, view })

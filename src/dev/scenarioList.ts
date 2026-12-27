@@ -47,7 +47,12 @@ export const scenarioList = [
       (asleep, Ithmo closed there: Mission 12 §5), or this computer is on another network
       (§12); this computer has no network */
   'waiting',
+  /** Files that are only in the cloud come first, all of them (Mission 12 §36): here, and on the other
+      computer; one doesn’t come; and one the system has put back there on the way */
   'from-cloud',
+  'from-cloud-in',
+  'cloud-asks',
+  'back-in-cloud',
   'reconnecting',
   'reconnecting-in',
   'looking',

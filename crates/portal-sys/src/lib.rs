@@ -15,10 +15,12 @@ pub mod image;
 pub mod linkspeed;
 pub mod netevents;
 pub mod one;
+pub mod pick;
 pub mod power;
 pub mod process;
 pub mod secret;
 pub mod sleep;
+pub mod startup;
 pub mod taskbar;
 
 #[cfg(windows)]

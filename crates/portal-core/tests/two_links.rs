@@ -22,6 +22,7 @@ use portal_core::proto::{
 };
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
+use portal_core::transfer::cloud::InCloud;
 use portal_core::transfer::shown::Shown;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -679,6 +680,10 @@ impl Doubled {
     /// `one_decides`: between two connections the computer that's there once decides.
     /// `rate`: of that network, in bytes a second.
     async fn start(one_decides: bool, rate: u64) -> Doubled {
+        Self::with(one_decides, rate, |_| {}).await
+    }
+
+    async fn with(one_decides: bool, rate: u64, on_one: impl FnOnce(&mut Config)) -> Doubled {
         let (one_dir, other_dir) = loop {
             let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
             let [a, b] = [0, 1].map(|n: usize| Identity::load_or_create(dirs[n].path()).unwrap().device_id);
@@ -696,7 +701,11 @@ impl Doubled {
                 (c.port, c.fault_told_port, c.fault_no_answer) = (port, Some(told), Some(gate));
             }
         };
-        let mut one = start_in("MacBook Pro", one_dir, at(0)).await;
+        let on_the_one = |c: &mut Config| {
+            at(0)(c);
+            on_one(c);
+        };
+        let mut one = start_in("MacBook Pro", one_dir, on_the_one).await;
         let mut first = start_in("Desk PC", other_dir, at(1)).await;
         pair_ours(&mut one, &mut first, ways[0].addr).await;
         let second = Self::another(&one, &first).await;
@@ -829,6 +838,32 @@ async fn a_second_program_costs_a_receive_nothing_when_the_receiver_decides() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_program_costs_a_receive_nothing_when_the_doubled_sender_decides() {
     while_a_second_program_connects_ten_times(false, false, 1 << 28).await;
+}
+
+/// The files are only in the cloud, and while they're fetched no byte moves for seconds (§36): a second program
+/// that connects again and again gets no more out of that than out of one that moves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_program_costs_nothing_while_files_come_from_the_cloud() {
+    for one_decides in [true, false] {
+        let photos = ["IMG_1.heic", "IMG_2.heic"];
+        let cloud = InCloud::with(photos.map(|name| (name, ms(9000), None)));
+        let mut d = Doubled::with(one_decides, 0, |c| c.fault_cloud = Some(Arc::new(cloud))).await;
+        let files = photos.map(|name| d.one.dir.path().join(name));
+        files.iter().for_each(|f| write_marked(f, 3 << 20));
+        d.one.core.send(&d.first.id().await, files.to_vec()).await.unwrap();
+        let fetched = |s: &Snapshot| s.transfer().is_some_and(|t| t.from_cloud.is_some_and(|c| !c.over));
+        d.one.wait_for("they come first", fetched).await;
+        d.first.wait_for("and it's said there", fetched).await;
+        let since = d.in_use_since().await;
+        d.connects(5).await;
+        assert_eq!(d.in_use_since().await, since, "over the connection it began on");
+        let done = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done);
+        d.one.wait_for_within(ms(30_000), "the end", done).await;
+        d.first.wait_for("the end there", done).await;
+        for f in &files {
+            assert!(same_bytes(f, &d.first.received().join(f.file_name().unwrap())), "{}", f.display());
+        }
+    }
 }
 
 /// The connection that carries it goes silent, the next one is the second program's, and that one

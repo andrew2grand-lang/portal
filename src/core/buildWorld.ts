@@ -4,7 +4,7 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Said, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -16,6 +16,8 @@ export interface CoreUi {
   reportKept?: Kept | null
   /** Settings opened at one of its tabs, and when it was asked for */
   helpTopic?: string
+  /** The page that Received came over */
+  back?: Panel
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
@@ -29,8 +31,6 @@ export interface CoreUi {
   dragOver: boolean
   /** What failed or needs a decision (engine/notes.ts): the first one shows */
   notes: Note[]
-  /** The good news of the moment, in the foot */
-  said?: Said
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -45,9 +45,6 @@ export interface CoreUi {
   target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after a removal from the Shelf, until then (epoch ms) */
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left this session */
   ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
@@ -327,7 +324,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
-    historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
     copied: ui.copied,
@@ -340,6 +336,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     })),
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
+    back: ui.back,
     report: ui.report,
     helpTopic: ui.helpTopic,
     topicAt: ui.topicAt,
@@ -391,7 +388,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     mode: ui.dev.projectTab ? ui.mode : 'files',
     sessions: (snap?.transfers ?? []).map(sessionOf),
     notes: ui.notes,
-    said: ui.said,
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',
@@ -489,6 +485,7 @@ export function sessionOf(t: CoreTransfer): Session {
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     cloud: t.cloud ?? undefined,
+    fromCloud: t.fromCloud ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,

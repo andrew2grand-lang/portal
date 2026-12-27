@@ -1,10 +1,12 @@
 /* First-time tips (Mission 10 §2, Mission 11 §8.1), which replace the tour. One at
    the bottom of the window the first time each of Send, Clipboard and Shelf
    opens, with a computer paired and nothing else going on. Each shows once,
-   remembered on this computer; Help → "Show tips again" starts them over.
+   remembered on this computer; the welcome's Skip counts them all as seen, and Help → "Show tips
+   again" starts them over.
    Pure logic here; how it looks is `window/Tip`, where it stands `window/useFreeSpot`. */
 import { APP_NAME } from '../platform'
 import type { Side, World } from './types'
+import { underWay } from './views'
 import type { ViewKind } from './views'
 
 export type TipScreen = 'send' | 'clipboard' | 'shelf'
@@ -46,10 +48,10 @@ export function tipWords(screen: TipScreen, side: Side, w: World): Omit<Tip, 'id
   }
 }
 
-/** Is it quiet enough for a tip: nothing sent or received at the moment, no pairing, no welcome, and no note
-    that says something failed or needs a decision */
+/** Is it quiet enough for a tip: nothing sent or received at the moment, no pairing, no welcome, and no note.
+    What's over holds none back: how a delivery ended may stay on Send until Done (Mission 12, item 40) */
 export function tipsMay(w: World): boolean {
-  return w.ready && w.firstRun !== 'welcome' && !w.pairing && w.sessions.length === 0 && w.notes.length === 0
+  return w.ready && w.firstRun !== 'welcome' && !w.pairing && !w.sessions.some(underWay) && w.notes.length === 0
 }
 
 /** The tip to show now, or null: first time on that screen, a computer paired, and nothing else going on */
@@ -99,10 +101,14 @@ export function loadSeen(): TipScreen[] {
   }
 }
 
-export function markSeen(id: TipScreen) {
+export const markSeen = (id: TipScreen) => remember([id])
+/** "Skip, I'll explore myself" on the welcome: no tips, until somebody asks for them in Help (Mission 12, item 34) */
+export const skipTips = () => remember(SCREENS)
+
+function remember(ids: TipScreen[]) {
   const seen = loadSeen()
-  if (seen.includes(id)) return
-  const next = [...seen, id]
+  const next = [...seen, ...ids.filter((id) => !seen.includes(id))]
+  if (next.length === seen.length) return
   memory = next
   try {
     store?.setItem(KEY, JSON.stringify(next))

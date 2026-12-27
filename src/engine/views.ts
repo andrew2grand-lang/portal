@@ -124,6 +124,13 @@ export function screenName(w: World): string {
   return `${view}: ${shownSessions(w).slice(0, 4).map((s) => `${s.direction} ${s.phase}`).join(', ')}`
 }
 
+/** Deliveries that are done, and on screen or would be without a page over them */
+export const receivedIds = (w: World) => shownSessions(w).filter((s) => s.direction === 'in' && s.phase === 'done').map((s) => s.id)
+
+/** …and a page is over them (Mission 12, item 10): Received is to be shown. Not while another transfer is under way
+    (it comes with the last of them), nor in the middle of a pairing */
+export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
+
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'
   if (w.panel) return w.panel
@@ -131,8 +138,9 @@ export function viewFor(w: World): ViewKind {
   const sessions = shownSessions(w)
   // Files collected for a send: their list shows, also while something arrives
   // (an offer waiting for an answer comes first). Never in place of a send
-  // that's under way: that one stays on screen until it ends (Mission 11 §3.1)
-  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w)) return 'idle'
+  // that's under way: that one stays on screen until it ends (Mission 11 §3.1), nor of
+  // Received that came over a page
+  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w) && !(w.back && sessions.length)) return 'idle'
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)

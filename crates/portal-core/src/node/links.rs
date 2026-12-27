@@ -741,7 +741,9 @@ impl Node {
                     offline,
                     bytes: t.moved_bytes(),
                     settled: matches!(t.phase, TransferPhase::Preparing | TransferPhase::Offered)
-                        || t.moved_bytes() >= t.total(),
+                        || t.moved_bytes() >= t.total()
+                        // (files come from the cloud first, here or there: Mission 12 §36)
+                        || t.from_cloud.comes(),
                 };
                 (t.tid, facts)
             })

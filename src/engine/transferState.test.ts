@@ -85,6 +85,34 @@ describe('what a transfer shows', () => {
     expect(to({ shown: 'moving', cloud: 'IMG_2042.jpg' }).line).toBeUndefined()
   })
 
+  // Mission 12 §36: all of them first, then the send
+  const cloud = (over: object = {}) => ({ place: 'icloud', files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false, ...over }) as NonNullable<T['fromCloud']>
+  it('downloads first, and only Cancel is there meanwhile', () => {
+    const s = to({ fromCloud: cloud() })
+    expect([s.title, s.line, s.dot, s.key, s.numbers, s.orb, s.light, s.tile.word]).toEqual([
+      'Downloading from iCloud', 'First onto this Mac, then to Desk PC by itself.', undefined, undefined, '', 'moving', false, 'Downloading',
+    ])
+    expect([s.row.title, s.row.numbers]).toEqual(['Downloading for Desk PC', 'from iCloud first'])
+    expect(to({ fromCloud: cloud({ place: 'other' }) }).title).toBe('Downloading from the cloud')
+  })
+  it('the other computer says why nothing comes yet', () => {
+    const s = to({ direction: 'in', fromCloud: cloud() })
+    expect([s.title, s.line, s.dot, s.key, s.numbers, s.light]).toEqual(['Receiving from Desk PC', 'It’s getting the files from iCloud first. They come by themselves.', undefined, undefined, '', false])
+    expect(s.row.numbers).toBe('from iCloud first')
+  })
+  it('a lost connection is still said, and the title stays', () => {
+    const s = to({ phase: 'paused', shown: 'reconnecting', fromCloud: cloud() })
+    expect([s.title, s.line, s.tile.word]).toEqual(['Downloading from iCloud', 'Connection lost. Reconnecting…', 'Reconnecting'])
+  })
+  it('once they’re here it’s a send like any other', () => {
+    expect(to({ fromCloud: cloud({ over: true, files: 27 }) })).toEqual(to({}))
+  })
+  it('added ones say so on the send that’s under way', () => {
+    const s = to({ fromCloud: cloud({ added: true, of: 5 }) })
+    expect([s.title, s.line, s.numbers, s.key]).toEqual(['Sending to Desk PC', 'The added files come from iCloud first.', '3 of 5 files', 'pause'])
+    expect(to({ direction: 'in', fromCloud: cloud({ added: true, of: 5 }) }).line).toBe('The added files come from iCloud first.')
+  })
+
   // Mission 11 §3.1
   it('is the same screen while it’s offered; that it waits for an answer comes after a second', () => {
     const asked = to({ phase: 'offer', shown: undefined })

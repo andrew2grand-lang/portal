@@ -133,7 +133,7 @@ function LookingSheet() {
         {/* A short window keeps its room for what's found (§11) */}
         {!(short && found) && (
           <div className={s.lookingRings} data-found={found ? '' : undefined} data-short={short ? '' : undefined}>
-            <IthmoTile size={short ? 'sm' : 'md'} rings={short ? 1 : 3} pulse />
+            <IthmoTile size="md" card={short ? 'low' : undefined} pulse />
           </div>
         )}
         {found && <NearbyList />}

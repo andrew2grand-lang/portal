@@ -18,20 +18,26 @@ import {
   fileMade,
   fileSent,
   fileStands,
+  forgetChanges,
   forgetRead,
   forgetWriting,
   isChanged,
+  isUnsaved,
   isWriting,
   itemIsNow,
+  itemsAre,
   keepDrafts,
   leaveChange,
   noteKept,
   openChange,
   pageOf,
+  pickUp,
+  putDown,
   shapeOf,
   subscribeWriting,
   tellWriting,
   tooLong,
+  undoChange,
   wouldBeLost,
   writeChange,
   writeNote,
@@ -318,9 +324,12 @@ describe('what isn’t private is on this computer while it’s typed (Mission 1
     bringBack(draft)
     stops.push(keepDrafts(keep, draft))
     expect(writing().note).toEqual({ text: 'one\n\ntwo', private: false })
+    // (an item's page doesn't open by itself: its row says that it isn't saved yet)
+    expect([writing().change, isUnsaved(A)]).toEqual([null, true])
+    expect(said).toEqual([])
+    pickUp(A)
     expect(writing().change).toEqual({ id: A, text: 'Flat 4', private: false, was })
     expect(isChanged(writing().change)).toBe(true)
-    expect(said).toEqual([])
   })
   it('what somebody typed before it was back stays, under it', () => {
     const { said, keep } = slow()
@@ -433,6 +442,112 @@ describe('a kept item that’s being changed', () => {
   it('nothing open: nothing to change', () => {
     writeChange({ text: 'into the void' })
     expect(writing().change).toBeNull()
+  })
+})
+
+// Mission 12, item 26, in place of "Leave without saving?" (Mission 11 §6)
+describe('a page that’s made small keeps what isn’t saved', () => {
+  const was = { text: 'Flat 3, 18 Example Road', private: false, stamp: 1 }
+  const other = { text: 'Wi-Fi: Home-5G', private: false, stamp: 1 }
+  const place = { from: 3, to: 3, top: 0, seen: true }
+  it('several at once, each with its own text and place, until its page opens again', () => {
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    putDown(place)
+    openChange(B, other)
+    writeChange({ text: 'Wi-Fi: Home-6G' })
+    putDown()
+    expect([writing().change, isUnsaved(A), isUnsaved(B)]).toEqual([null, true, true])
+    expect(draftOf(writing()).changes.map((c) => [c.id, c.text])).toEqual([[A, 'Flat 4'], [B, 'Wi-Fi: Home-6G']])
+    expect(pickUp(A)).toEqual(place)
+    expect(writing().change).toEqual({ id: A, text: 'Flat 4', private: false, was })
+    expect([isUnsaved(A), isUnsaved(B)]).toEqual([true, true])
+    expect(pickUp(shelfId('c'.repeat(32)))).toBeNull()
+    expect(writing().change?.id).toBe(A)
+  })
+  it('one that was only read is let go of: it may have changed by the next time', () => {
+    openChange(A, was)
+    putDown(place)
+    expect([writing().change, isUnsaved(A)]).toEqual([null, false])
+  })
+  it('Undo changes: what’s kept is on the page again, and nothing is left to save', () => {
+    openChange(A, was)
+    writeChange({ text: 'Flat 4', private: true })
+    undoChange()
+    expect(writing().change).toEqual({ id: A, text: was.text, private: false, was })
+    putDown()
+    expect(isUnsaved(A)).toBe(false)
+  })
+  it('saved a moment after its page was made small: it’s over, except for what was typed on', () => {
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    const sent = { text: 'Flat 4', private: false }
+    putDown()
+    changeSaved(sent, A)
+    expect(isUnsaved(A)).toBe(false)
+    openChange(A, was)
+    writeChange({ text: 'Flat 4, second floor' })
+    putDown()
+    changeSaved(sent, A)
+    expect(isUnsaved(A)).toBe(true)
+    pickUp(A)
+    expect(writing().change).toMatchObject({ text: 'Flat 4, second floor', was: { ...sent, stamp: 1 } })
+  })
+  it('removed here: the change goes with it. Clear Shelf: all of them', () => {
+    for (const ids of [[A], null]) {
+      itemsAre([A])
+      openChange(A, was)
+      writeChange({ text: 'Flat 4' })
+      putDown()
+      forgetChanges(ids)
+      itemsAre([])
+      expect([isUnsaved(A), writing().note.text]).toEqual([false, ''])
+    }
+  })
+  it('removed on another computer: what was typed goes into the box, under what’s there', () => {
+    itemsAre([A, B])
+    writeNote({ text: 'Milk' })
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    putDown()
+    itemsAre([B])
+    expect([isUnsaved(A), writing().note]).toEqual([false, { text: 'Milk\n\nFlat 4', private: false }])
+    // …and with its page open, once that’s made small (until then the page says so, and has the key that keeps it)
+    openChange(B, { ...other, private: true })
+    writeChange({ text: 'hunter2' })
+    itemsAre([])
+    expect(writing().change?.text).toBe('hunter2')
+    putDown()
+    expect(writing().note).toEqual({ text: 'Milk\n\nFlat 4\n\nhunter2', private: true })
+    expect(draftOf(writing())).toEqual({ note: '', changes: [] })
+  })
+  it('…one whose lock alone was turned has nothing to keep', () => {
+    itemsAre([A])
+    openChange(A, was)
+    writeChange({ private: true })
+    putDown()
+    itemsAre([])
+    expect([isUnsaved(A), writing().note.text]).toEqual([false, ''])
+  })
+  it('back after a start, and its item is gone: in the box, whichever is there first', () => {
+    const draft = { note: 'Milk', changes: [{ id: A, text: 'Flat 4', was }] }
+    bringBack(draft)
+    // (nobody knows yet what’s on the Shelf)
+    expect(isUnsaved(A)).toBe(true)
+    itemsAre([B])
+    expect(writing().note.text).toBe('Milk\n\nFlat 4')
+    forgetWriting()
+    itemsAre([B])
+    bringBack(draft)
+    expect(writing().note.text).toBe('Milk\n\nFlat 4')
+  })
+  it('a private one would be lost, small or not', () => {
+    openChange(A, { ...was, private: true })
+    writeChange({ text: 'hunter3' })
+    putDown()
+    expect(wouldBeLost()).toBe(true)
+    forgetChanges([A])
+    expect(wouldBeLost()).toBe(false)
   })
 })
 

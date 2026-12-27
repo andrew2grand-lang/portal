@@ -427,7 +427,9 @@ function Answer($ask) {
     'clipboard' {
       $files = @([System.Windows.Forms.Clipboard]::GetFileDropList() | ForEach-Object { [string]$_ })
       $text = if ([System.Windows.Forms.Clipboard]::ContainsText()) { [System.Windows.Forms.Clipboard]::GetText() } else { $null }
-      return @{ files = $files; text = $text; secret = [System.Windows.Forms.Clipboard]::ContainsData($SECRET) }
+      $picture = if ([System.Windows.Forms.Clipboard]::ContainsImage()) { [System.Windows.Forms.Clipboard]::GetImage() } else { $null }
+      $size = if ($picture) { @($picture.Width, $picture.Height) } else { $null }
+      return @{ files = $files; text = $text; picture = $size; secret = [System.Windows.Forms.Clipboard]::ContainsData($SECRET) }
     }
     'copy' {
       if ($ask.files) {

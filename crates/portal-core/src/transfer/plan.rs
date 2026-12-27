@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::fsafe;
 use crate::model::Role;
-use crate::proto::{DirEntry, ItemKind, Mtime, Offer, OfferItem, SkipNote, SkipReason, TransferId};
+use crate::proto::{
+    CloudPlace, DirEntry, ItemKind, Mtime, NotSent, Offer, OfferItem, SkipNote, SkipReason, TransferId,
+};
 
 /// At most this many skip notes travel in an offer (the count is still exact locally).
 const MAX_SKIP_NOTES: usize = 1000;
@@ -21,11 +23,31 @@ pub struct PlannedFile {
     /// A bundle sent whole as one stream (Mission 08 §1.5); `size` is the stream's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<Box<super::bundle::Layout>>,
+    /// It didn't come from the cloud, and nobody waits for it any more: why (Mission 12 §36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<Behind>,
+}
+
+/// Why a file stays behind, and which cloud it should have come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Behind {
+    pub why: Option<NotSent>,
+    pub cloud: Option<CloudPlace>,
 }
 
 impl PlannedFile {
     pub fn name(&self) -> &str {
         self.rel.last().map_or("", String::as_str)
+    }
+
+    /// What has to be read for it, and how large that is: itself, or the files in the bundle.
+    pub fn sources(&self) -> impl Iterator<Item = (&Path, u64)> {
+        let inside = self.bundle.iter().flat_map(|b| &b.entries).filter_map(|e| match &e.kind {
+            super::bundle::Kind::File { src, size } => Some((src.as_path(), *size)),
+            _ => None,
+        });
+        let itself = self.bundle.is_none().then_some((self.src.as_path(), self.size));
+        itself.into_iter().chain(inside)
     }
 }
 
@@ -40,6 +62,7 @@ fn bundle_file(src: &Path, rel: Vec<String>, meta: &Metadata, skipped: &mut Vec<
                 size: layout.size,
                 mtime: mtime_of(meta),
                 bundle: Some(Box::new(layout)),
+                behind: None,
             })
         }
         Err(_) => {
@@ -235,6 +258,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
                 size: meta.len(),
                 mtime: mtime_of(&meta),
                 bundle: None,
+                behind: None,
             };
             found.push(Found { name, bytes: file.size, what: What::File(file) });
         } else if ft.is_dir() && super::bundle::is_bundle(input) {
@@ -278,7 +302,14 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
 /// size and file count, counted the way `plan` will. None if it can't be
 /// read, or it's a link or something else that isn't sent.
 pub fn describe(path: &Path, skip_junk: bool) -> Option<OfferItem> {
-    plan(TransferId::from_number(0), &[path.to_path_buf()], skip_junk).ok()?.offer.items.into_iter().next()
+    describe_with_cloud(path, skip_junk).map(|(item, _)| item)
+}
+
+/// The same, with what of it is only in the cloud (Mission 12 §36).
+pub fn describe_with_cloud(path: &Path, skip_junk: bool) -> Option<(OfferItem, Option<super::cloud::UpThere>)> {
+    let plan = plan(TransferId::from_number(0), &[path.to_path_buf()], skip_junk).ok()?;
+    let up = super::cloud::up_there(plan.files.iter().flat_map(PlannedFile::sources));
+    Some((plan.offer.items.into_iter().next()?, up))
 }
 
 /// One thing that goes, with all that's in it.
@@ -393,7 +424,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
             found.push(Found::folder(name, entry, inside));
         } else if ft.is_file() {
             let (src, bundle) = (entry.path(), None);
-            let file = PlannedFile { src, rel: path, size: meta.len(), mtime: mtime_of(&meta), bundle };
+            let file = PlannedFile { src, rel: path, size: meta.len(), mtime: mtime_of(&meta), bundle, behind: None };
             found.push(Found { name, bytes: file.size, what: What::File(file) });
         } else {
             skipped.push(SkipNote::new(path, SkipReason::Special));

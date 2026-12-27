@@ -6,6 +6,8 @@
    hard-codes a look. */
 import { formatBytes, plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
+import type { QueuedItem } from '../../engine/types'
+import { cloudName } from '../../engine/clouds'
 import { names } from '../../engine/words'
 import { rowsInView } from './rowLogic'
 
@@ -35,11 +37,18 @@ export function tilesInView(count: number, cols: number, top: number, height: nu
 }
 
 /** Where a tile's cell stands, and how wide it is. Whole pixels, and an even
-    width, so that the tile in its middle is sharp whatever the window's width */
-export function placeOf(index: number, cols: number, width: number, pitch: number): { x: number; y: number; w: number } {
+    width, so that the tile in its middle is sharp whatever the window's width.
+    `centred`: so many cells in all, and a last row that isn't full stands in the middle */
+export function placeOf(index: number, cols: number, width: number, pitch: number, centred = 0): { x: number; y: number; w: number } {
   const column = width / cols
   const w = 2 * Math.floor(column / 2)
-  return { x: Math.floor((index % cols) * column + (column - w) / 2), y: Math.floor(index / cols) * pitch, w }
+  return { x: Math.floor(across(index, cols, centred) * column + (column - w) / 2), y: Math.floor(index / cols) * pitch, w }
+}
+
+/** How far across its row a cell stands, in cells */
+function across(index: number, cols: number, centred: number): number {
+  const left = centred - Math.floor(index / cols) * cols
+  return (index % cols) + (centred && left < cols ? (cols - left) / 2 : 0)
 }
 
 /** Where the list has to stand so that this tile's row is wholly in view: as it
@@ -93,6 +102,90 @@ export function readySub(s: ReadyState): string {
   return `${size}, choose a computer to send to`
 }
 
+/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop: files that are only in the
+    cloud are downloaded first (§36). `self`: "this Mac" or "this PC" */
+export function readyNotes(items: Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>[], self: string): string[] {
+  const usable = items.filter((i) => !i.unusable)
+  const up = usable.flatMap((i) => i.cloud ?? [])
+  const files = up.reduce((n, c) => n + c.files, 0)
+  if (!files) return []
+  const all = usable.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
+  const bytes = up.reduce((n, c) => n + c.bytes, 0)
+  // (two clouds at once have no name together)
+  const from = cloudName[up.every((c) => c.place === up[0].place) ? up[0].place : 'other']
+  const one = files === 1
+  const there = files < all ? `${files} of ${all} ${one ? 'is' : 'are'} in ${from}` : one ? `It’s in ${from}` : `All ${files} are in ${from}`
+  // (it's the same drive for all of them, as good as always)
+  const room = up.find((c) => c.room !== null)?.room ?? null
+  if (room !== null && room < bytes) return [`${there}, and there’s no room for ${one ? 'it' : 'them'} on ${self}: that takes ${formatBytes(bytes)}.`]
+  return [`${there}. ${one ? 'It’ll' : 'They’ll'} be downloaded first.`]
+}
+
+/** …as they go on in the title's line: "1.12 GB to 3 computers. They'll arrive together in one folder." */
+export const lineOf = (sub: string, notes: string[]): string => (notes.length ? [`${sub}.`, ...notes].join(' ') : sub)
+
+/* ---- A wide window (Mission 12, item 6) ------------------------------------------ */
+
+/** The title: "Ready to send" over one thing's name, else "6 items ready to send". `all`: with those that can't go */
+export function wideTitle(count: number, all: number): string {
+  if (!count) return itemsTitle(0)
+  return all === 1 ? 'Ready to send' : `${itemsTitle(count)} ready to send`
+}
+
+/** The line under it. That they're ready is in the title: "112 MB to 3 computers" */
+export function wideSub(s: ReadyState): string {
+  if (s.counting || s.usable === 0 || !s.paired || s.asleep || !s.to.length) return readySub(s)
+  return `${formatBytes(s.bytes)} to ${where(s.to)}`
+}
+
+/** From this wide on, in a card at least this high (px) */
+export const WIDE = { width: 900, height: 480 }
+/** In a row: while everything fits, and once it scrolls */
+const IN_A_ROW = { fits: 5, scrolls: 6 }
+
+export interface WideRoom {
+  /** The card's inside */
+  width: number
+  height: number
+  /** The title and its lines, and what's said over the keys */
+  head: number
+  notes: number
+}
+/** tokens.css (`--ready-wide-…`) */
+export interface WideSizes {
+  /** A tile with the space beside it, and with its name; from one row to the next */
+  cell: number
+  cellHeight: number
+  pitch: number
+  /** The least space over and under everything, and beside it */
+  pad: number
+  side: number
+  headGap: number
+  keysGap: number
+  keys: number
+}
+
+/** How so many cells (the dashed one with them) stand: all in view, or the grid scrolls between the title and the keys */
+export function wideGrid(cells: number, room: WideRoom, s: WideSizes): { cols: number; scrolls: boolean } {
+  const fit = (most: number) => Math.max(1, Math.min(most, Math.floor((room.width - 2 * s.side) / s.cell)))
+  const cols = Math.min(cells, fit(IN_A_ROW.fits))
+  const rows = Math.ceil(cells / cols)
+  const high = room.head + s.headGap + rows * s.pitch - (s.pitch - s.cellHeight) + room.notes + s.keysGap + s.keys
+  return high + 2 * s.pad <= room.height ? { cols, scrolls: false } : { cols: fit(IN_A_ROW.scrolls), scrolls: true }
+}
+
+/** One thing's picture: 62 % of the card's height wide, 10 : 7. `rest`: what stands under it, with the space
+    over and under everything: with more words than usual the picture gives way */
+export function pictureFrame(height: number, rest: number): { w: number; h: number } {
+  const w = Math.min(560, Math.max(336, 2 * Math.floor((height * 0.62) / 2)))
+  const h = Math.round(w * 0.7)
+  const room = height - rest
+  return h <= room ? { w, h } : { w: 2 * Math.floor((Math.max(120, room) / 0.7) / 2), h: Math.max(120, room) }
+}
+
+/** It fills the frame without being made larger than it is */
+export const largeEnough = (picture: { w: number; h: number }, frame: { w: number; h: number }): boolean => picture.w >= frame.w && picture.h >= frame.h
+
 /** The main key: "Send to [icon] Desk PC", "Send to 2 computers", "Send next to …",
     plain "Send" (greyed) with nobody to send to, "Pair" with nothing paired */
 export function sendWords(s: Pick<ReadyState, 'paired' | 'to' | 'busy'>): {
@@ -116,11 +209,21 @@ export function rowCut(total: number, cols: number): { shown: number; more: numb
 
 /** A key's new place in the grid; null when the key isn't a movement. Down from
     a column with no tile under it goes to the last tile. `rows`: how many are
-    wholly in view, for Page Up and Page Down */
-export function moveFocus(key: string, index: number, count: number, cols: number, rows = 1): number | null {
+    wholly in view, for Page Up and Page Down. `centred`: so many cells in all, and
+    the last row stands in the middle (`placeOf`): up and down go to what's nearest there */
+export function moveFocus(key: string, index: number, count: number, cols: number, rows = 1, centred = 0): number | null {
   if (count <= 0) return null
   const last = count - 1
   const page = Math.max(1, rows) * cols
+  if (centred && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    const row = Math.floor(index / cols) + (key === 'ArrowUp' ? -1 : 1)
+    if (row < 0 || row * cols > last) return index
+    const at = across(index, cols, centred)
+    const first = row * cols
+    let near = first
+    for (let i = first; i <= Math.min(last, first + cols - 1); i++) if (Math.abs(across(i, cols, centred) - at) < Math.abs(across(near, cols, centred) - at)) near = i
+    return near
+  }
   switch (key) {
     case 'PageUp':
       return index >= page ? index - page : index % cols

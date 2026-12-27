@@ -28,7 +28,7 @@ describe('the preview’s messages are the core’s', () => {
     }
   })
   it('the fixed part of every title is one of the core’s own', () => {
-    const own = samples.map(([, m]) => m.title.words.replace(/\d+/g, '{}').replace(/^\{\} (photos|files) (arrived|sent)$/, '{count} {} {word}'))
+    const own = samples.map(([, m]) => m.title.words.replace(/\d+/g, '{}').replace(/^\{\} (photos|files) (arrived|sent)$/, '{count} {} {word}').replace(/^\{\} of \{\} (arrived|sent)$/, '{} of {} {word}'))
     const there = (words: string) => code.includes(`"${words}"`) || code.replace(/\{\w*\}/g, '{}').includes(words.replace(/\{\w*\}/g, '{}'))
     expect(own.filter((w) => !there(w))).toEqual([])
   })

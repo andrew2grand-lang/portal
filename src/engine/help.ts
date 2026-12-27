@@ -11,7 +11,7 @@ export type HelpTopicId = (typeof HELP_TOPIC_IDS)[number]
 
 /** A key under an answer: to a screen of Ithmo's, to a page of the system's settings, or
     one that does it right there */
-export type HelpKey = { label: string } & ({ panel: Panel; tab?: SettingsTab } | { url: string } | { does: 'tips' | 'report' })
+export type HelpKey = { label: string } & ({ panel: Panel; tab?: SettingsTab } | { url: string } | { does: 'report' })
 
 export interface HelpQuestion {
   q: string
@@ -28,6 +28,8 @@ export interface HelpTopic {
 
 const DEVICES: HelpKey = { label: 'Open Settings → Devices', panel: 'settings', tab: 'devices' }
 const CLIPBOARD: HelpKey = { label: 'Open Clipboard', panel: 'clipboard' }
+/** The key on Help's first page, below the topics (Mission 12, item 40) */
+export const TIPS_AGAIN = 'Show tips again'
 const REPORT: HelpKey = { label: 'Report a problem', does: 'report' }
 
 export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
@@ -54,7 +56,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
           why: `When one is ready, press Restart ${APP_NAME} to update.`,
           keys: [{ label: 'Open Settings', panel: 'settings', tab: 'general' }],
         },
-        { q: 'How do I see the tips again?', a: 'Press Show tips again. Each shows once more.', keys: [{ label: 'Show tips again', does: 'tips' }] },
+        { q: 'How do I see the tips again?', a: `Press ${TIPS_AGAIN} at the end of this page.` },
       ],
     },
     {
@@ -209,3 +211,7 @@ export function searchHelp(topics: HelpTopic[], query: string): HelpTopic[] {
     .map((t) => ({ ...t, questions: t.questions.filter((x) => words.every((w) => `${t.title} ${x.q} ${x.a} ${x.why ?? ''}`.toLowerCase().includes(w))) }))
     .filter((t) => t.questions.length > 0)
 }
+
+/** Is the question about the tips in this list? Then their key stands under it: on the first page, and when it's
+    what somebody searched for */
+export const offersTips = (topics: HelpTopic[]): boolean => topics.some((t) => t.questions.some((x) => x.a.includes(TIPS_AGAIN)))

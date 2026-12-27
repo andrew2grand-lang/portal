@@ -9,7 +9,9 @@
 import { shortName } from '../components/FileName/splitName'
 import { APP_NAME } from '../platform'
 import { askWords } from './asks'
-import type { Link, Session } from './types'
+import { cloudName } from './clouds'
+import { plural } from './format'
+import type { FromCloud, Link, Session } from './types'
 
 /** The core's word for how a transfer goes */
 export type Shown = 'moving' | 'waiting' | 'reconnecting' | 'looking' | 'asleep' | 'closed' | 'other_network' | 'offline' | 'paused_here' | 'paused_there' | 'paused_both' | 'asks'
@@ -43,11 +45,29 @@ export interface TransferState {
   light: boolean
 }
 
-type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'trying' | 'asks' | 'waitingThere' | 'cloud' | 'unanswered' | 'linkAtEnd'>
+type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'trying' | 'asks' | 'waitingThere' | 'cloud' | 'fromCloud' | 'unanswered' | 'linkAtEnd'>
 
 const KEPT = 'What’s done is kept for 24 hours, then deleted.'
 /** The network, as the person knows it */
 const over = (link: Link | undefined, wifi: string, wired: string) => (link === undefined || link === 'wifi' ? wifi : wired)
+
+/** What has to come from the cloud before anything goes, while it comes (Mission 12 §36) */
+export const cloudFirst = (t: Pick<Session, 'fromCloud'>): FromCloud | undefined => (t.fromCloud && !t.fromCloud.over && !t.fromCloud.added ? t.fromCloud : undefined)
+
+/** …in words: nothing of the send moves yet. (With files that were added: the rest of it does.) */
+function cloudWords(c: FromCloud, out: boolean, name: string, self: string): Partial<TransferState> {
+  const from = cloudName[c.place]
+  if (c.added) return { line: `The added files come from ${from} first.`, numbers: out ? `${c.files} of ${plural(c.of, 'file')}` : '', light: false }
+  const still = { numbers: '', key: undefined, light: false }
+  if (!out) return { ...still, line: `It’s getting the files from ${from} first. They come by themselves.`, row: { title: `Receiving from ${name}`, numbers: `from ${from} first` } }
+  return {
+    ...still,
+    title: `Downloading from ${from}`,
+    line: `First onto ${self}, then to ${name} by itself.`,
+    tile: { word: 'Downloading', presence: 'active' },
+    row: { title: `Downloading for ${name}`, numbers: `from ${from} first` },
+  }
+}
 
 /** `name`: the other computer; `self`: "this Mac" or "this PC". Only for a
     transfer that's offered from here, moving or held up. */
@@ -55,7 +75,7 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
   const out = t.direction === 'out'
   const way = out ? `Sending to ${name}` : `Receiving from ${name}`
   const doing = out ? 'Sending' : 'Receiving'
-  const moving: TransferState = {
+  const plain: TransferState = {
     title: way,
     orb: 'moving',
     dim: false,
@@ -66,6 +86,7 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
     group: 'moving',
     light: true,
   }
+  const moving = t.fromCloud && !t.fromCloud.over ? { ...plain, ...cloudWords(t.fromCloud, out, name, self) } : plain
   // Asked, and nobody has answered for a second: a person has to
   if (t.phase === 'offer') {
     if (!t.unanswered) return { ...moving, numbers: '', key: undefined, light: false }
@@ -83,7 +104,7 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
     }
   }
   /** Nobody hears us, or we hear nobody */
-  const away = { ...moving, dim: true, light: false, again: true }
+  const away = { ...moving, line: undefined, dim: true, light: false, again: true }
   /** …and it isn't there: at rest, and it goes on by itself once it's back */
   const gone = (line: string, word: string, row: string, then = 'It carries on by itself when it’s back.'): TransferState => ({
     ...away,

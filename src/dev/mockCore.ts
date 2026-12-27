@@ -392,6 +392,9 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const moving = { ...base, bytes: 280_000_000 }
   /** Its connection is gone, or somebody paused it */
   const held = { ...moving, phase: 'paused' as const }
+  /** …and one whose files come from the cloud first */
+  const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
+  const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false }
   const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
   switch (s) {
     case 'offer-in':
@@ -415,6 +418,16 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'waiting':
       return [{ ...moving, shown: 'waiting' }]
     case 'from-cloud':
+      return [{ ...photos, fromCloud }]
+    case 'from-cloud-in':
+      return [{ ...photos, direction: 'in', fromCloud }]
+    case 'cloud-asks': {
+      const files = Number(new URLSearchParams(window.location.search).get('missed') ?? 1)
+      const why = os === 'mac' ? 'iCloud didn’t answer. Is this Mac online?' : 'OneDrive isn’t running on this PC.'
+      const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: `Client photos/IMG_${2042 + i}${i === 1 ? ' the whole family by the lake at sunset' : ''}.heic`, why: i === 2 ? 'There’s no room for it on this Mac.' : why }))
+      return [{ ...photos, phase: 'paused', shown: 'asks', asks: { why: 'cloud', place: fromCloud.place, files, rest: 27 - Math.min(files, 26), items } }]
+    }
+    case 'back-in-cloud':
       return [{ ...moving, shown: 'waiting', cloud: 'IMG_2042 the whole family by the lake at sunset.heic' }]
     case 'reconnecting':
       return [{ ...held, shown: 'reconnecting' }]
@@ -571,6 +584,9 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'many-sending':
     case 'waiting':
     case 'from-cloud':
+    case 'from-cloud-in':
+    case 'cloud-asks':
+    case 'back-in-cloud':
     case 'finishing':
       return [offer, accepted]
     case 'added':
@@ -957,7 +973,6 @@ export function installMockCore(scenario: string, os: Os) {
     if (last) snap = { ...snap, peers: snap.peers.map((p) => (p.id === last.id ? notYours(p, false) : p)) }
   }
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
-  let historyGone: typeof history = []
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
@@ -1194,10 +1209,21 @@ export function installMockCore(scenario: string, os: Os) {
   // a state can't turn into another while it's being measured.
   const still = params.get('still') === '1'
   const finishing = new Set<string>()
+  let cloudAt = Date.now()
   window.setInterval(() => {
     if (still) return
     for (const t of snap.transfers) {
       if (t.phase !== 'running' || t.shown !== 'moving') continue
+      // All that's only in the cloud comes first (Mission 12 §36); the core tells of it twice a second
+      const c = t.fromCloud
+      if (c && !c.over) {
+        if (Date.now() - cloudAt < 500) continue
+        cloudAt = Date.now()
+        const files = Math.min(c.of, c.files + 2)
+        const next = { ...c, files, bytes: Math.round((c.total * files) / c.of), over: c.files >= c.of }
+        setTransfers((ts) => ts.map((x) => (x.id === t.id ? { ...x, fromCloud: next.over && t.direction === 'in' ? null : next } : x)))
+        continue
+      }
       const own = t.totalBytes - (t.added?.bytes ?? 0)
       if (t.bytes >= own && t.added) {
         // Everything it had is out: what was added joins it (node/join.rs)
@@ -1488,9 +1514,14 @@ export function installMockCore(scenario: string, os: Os) {
             window.setTimeout(
               () =>
                 done(
-                  paths.map((p) => {
+                  paths.map((p, i) => {
                     const name = p.split(/[\\/]/).pop() ?? p
-                    return name.startsWith('Shortcut') ? null : holds(name)
+                    if (name.startsWith('Shortcut')) return null
+                    // `&cloud=12`: so many files of the first one are only in the cloud; `&room=20`: there's room for so many MB
+                    const [what, up] = [holds(name), Number(params.get('cloud') ?? 0)]
+                    if (!up || i) return what
+                    const files = Math.min(up, what.files)
+                    return { ...what, cloud: { place: os === 'mac' ? 'icloud' : 'one_drive', files, bytes: Math.round((what.bytes * files) / what.files), room: Number(params.get('room') ?? 90_000) * 1_000_000 } }
                   }),
                 ),
               1500,
@@ -1548,18 +1579,10 @@ export function installMockCore(scenario: string, os: Os) {
           history = []
           push({ ...snap, history: [], historyCount: 0 })
           return null
-        // History's ✕ (ids) or Clear all (null), and Undo for Clear all
+        // History's ✕ (ids) or Clear all (null)
         case 'portal_history_remove': {
           const ids = a.ids as string[] | null
-          historyGone = history.filter((h) => !ids || ids.includes(h.id))
           history = history.filter((h) => ids && !ids.includes(h.id))
-          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
-          return null
-        }
-        case 'portal_history_undo': {
-          if (!historyGone.length) throw 'Nothing to undo.'
-          history = [...history, ...historyGone].sort((x, y) => y.atMs - x.atMs)
-          historyGone = []
           push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
           return null
         }
@@ -1686,7 +1709,15 @@ export function installMockCore(scenario: string, os: Os) {
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
+        case 'portal_send_the_rest': {
+          if (snap.transfers.find((t) => t.id === tid)?.asks?.why !== 'cloud') throw 'It isn’t waiting for that any more.'
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
+          return null
+        }
+        // Windows' own dialog, asked in the core: the same things, and `&pick=left-out` two more without a path
+        case 'portal_pick':
         case 'plugin:dialog|open': {
+          const picks = () => {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
@@ -1696,6 +1727,7 @@ export function installMockCore(scenario: string, os: Os) {
           //   many     500 photos (no stutter, memory stays small); a number: so many
           //   names    long and odd names: a folder, no type, a shortcut, photos with no thumbnail
           //   folders  four folders
+          //   doc      one document; tiny: one picture of 64 px (Mission 12, item 6)
           const pickSet = params.get('pick')
           if (!dir && pickSet === 'few') return [`${home}${sep}Pictures${sep}Harbour at dusk.jpg`, `${home}${sep}Pictures${sep}IMG_2042.jpg`]
           if (!dir && pickSet === 'one')
@@ -1715,6 +1747,8 @@ export function installMockCore(scenario: string, os: Os) {
               `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`,
               `${home}${sep}Documents${sep}Site photos`,
             ]
+          if (!dir && pickSet === 'doc') return [`${home}${sep}Documents${sep}Budget 2027 final FINAL v3.xlsx`]
+          if (!dir && pickSet === 'tiny') return [`${home}${sep}Pictures${sep}favicon.png`]
           if (!dir && pickSet === 'folders')
             return [`${home}${sep}Documents${sep}Site photos`, `${home}${sep}Documents${sep}Invoices`, `${home}${sep}Documents${sep}Plans`, `${home}${sep}Desktop${sep}Archive`]
           // `&pick=mixed`: photos and Office files (the owner's Send review)
@@ -1730,6 +1764,8 @@ export function installMockCore(scenario: string, os: Os) {
           return dir
             ? [`${home}${sep}Pictures${sep}Site photos`]
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
+          }
+          return cmd === 'portal_pick' ? { paths: picks(), leftOut: params.get('pick') === 'left-out' ? 2 : 0 } : picks()
         }
         // A small picture of an image on the send list: a drawn landscape
         case 'portal_preview': {
@@ -1748,12 +1784,25 @@ export function installMockCore(scenario: string, os: Os) {
           if (/broken/i.test(name)) return null
           return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), (params.get('thumbs') === 'late' ? 700 : 60) + (hashOf(name) % 240)))
         }
+        // Mission 12, item 6: the one picture that stands large in a wide window. The same drawing, as large as a photo;
+        // `favicon.png` is as small as its name says, and a frame is no place for it
+        case 'portal_picture': {
+          const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
+          if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
+          if (/broken/i.test(name) || (/\.(heic|heif)$/i.test(name) && os === 'win')) return null
+          const px = /favicon/i.test(name) ? 64 : 1600
+          const sized = decodeURIComponent(mockThumbnail(name)).replace(/width='(\d+)' height='(\d+)'/, (_, w: string, h: string) => `width='${px}' height='${Math.round((px * Number(h)) / Number(w))}'`)
+          return new Promise((done) => window.setTimeout(() => done(sized.replace(/^(data:[^,]*,)(.*)$/s, (_, type: string, svg: string) => type + encodeURIComponent(svg))), 120))
+        }
         case 'plugin:autostart|is_enabled':
           return false
         // A build made on GitHub's computers has the switch; `&autostart=off` shows any other
         // (this Mac's own builds): greyed out, "Not available in this build"
         case 'portal_login_item_available':
           return new URLSearchParams(window.location.search).get('autostart') !== 'off'
+        // (not Windows, as far as this goes: the plugin's answer counts)
+        case 'portal_login_item_on':
+          return null
         case 'portal_update_status':
           return update
         case 'portal_shortcut':
