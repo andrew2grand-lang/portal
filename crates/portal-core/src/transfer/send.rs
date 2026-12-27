@@ -236,7 +236,7 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
     link.discard_queued();
     let reason = match why {
         // (paused: the link went, or a person pressed Pause)
-        Failure::Lost | Failure::CancelledThere { .. } => return sent,
+        Failure::Lost | Failure::Unknown | Failure::CancelledThere { .. } => return sent,
         Failure::CancelledHere => CancelReason::User,
         f => CancelReason::Error { code: f.code().into(), msg: f.detail() },
     };

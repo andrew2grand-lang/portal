@@ -40,6 +40,7 @@ pub use pair::PairAction;
 pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
+use crate::draft::{self, Draft, Drafts};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
@@ -376,6 +377,7 @@ pub struct Sent {
 #[derive(Clone)]
 pub struct Core {
     tx: mpsc::Sender<Cmd>,
+    drafts: Arc<Drafts>,
 }
 
 impl Core {
@@ -383,9 +385,11 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let data_dir = cfg.data_dir.clone();
         let node = Node::new(cfg, events_tx).await?;
         tokio::spawn(node.run(cmd_rx));
-        Ok((Core { tx: cmd_tx }, events_rx))
+        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
+        Ok((Core { tx: cmd_tx, drafts }, events_rx))
     }
 
     async fn call<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> crate::Result<T> {
@@ -613,7 +617,10 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
-        let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
+        // (at the same time: what's typed is written down, whatever the rest of it waits for)
+        let drafts = self.drafts.clone();
+        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -702,6 +709,23 @@ impl Core {
     /// Reveal: a private item's text, for a few seconds on screen.
     pub async fn shelf_reveal(&self, id: &ShelfId) -> Option<String> {
         self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
+    }
+
+    /// What was typed for the Shelf and isn't kept on it yet (`crate::draft`).
+    pub fn draft(&self) -> Draft {
+        self.drafts.now()
+    }
+
+    /// That's what's typed there by now, never anything private. False: the
+    /// one before couldn't be written.
+    pub fn keep_draft(&self, draft: Draft) -> bool {
+        self.drafts.keep(draft)
+    }
+
+    /// For tests: waits until it's written, and says whether it is.
+    #[doc(hidden)]
+    pub fn draft_written(&self) -> bool {
+        self.drafts.written(Duration::from_secs(10))
     }
 
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)
@@ -1029,6 +1053,9 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
+    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
+    /// what there is of them is kept for a day (`resume::not_known_there`).
+    kept_back: Vec<(TransferId, u64)>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
@@ -1239,6 +1266,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
+            kept_back: Vec::new(),
             journal,
             saves,
             history,
@@ -2243,10 +2271,13 @@ impl Node {
                     self.dirty = true;
                     // The spare takes over at once (Mission 11 §2.5)
                     if let Some(other) = &other
-                        && other.info().can_move
                         && self.link_trusted(other)
                     {
-                        self.use_link(&peer_id, other, "the other one broke", false);
+                        if other.info().can_move {
+                            self.use_link(&peer_id, other, "the other one broke", false);
+                        } else {
+                            self.taken_up(&peer_id, other); // (it waited beside one that carried something)
+                        }
                     }
                 }
                 // A paired device that's gone: connecting to it starts over
@@ -2627,6 +2658,12 @@ impl Node {
                 let loser = if keep_new { &old } else { &link };
                 loser.try_send(Msg::Superseded);
                 loser.close();
+            } else {
+                // The other side decides, and closes one of the two; but it may be another program
+                // with the same key (Mission 12 §35): what runs on the old one stays there till then
+                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
+                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
+                keep_new = silent || !carried;
             }
         }
         let peer = self.peers.get_mut(&id).expect("peer inserted above");
@@ -2649,8 +2686,10 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
-            self.say_in_use(&id);
-            self.taken_up(&id, &link);
+            if keep_new || is_leader {
+                self.say_in_use(&id);
+                self.taken_up(&id, &link);
+            }
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
         let over = match kind {

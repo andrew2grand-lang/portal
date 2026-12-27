@@ -176,6 +176,7 @@ pause “{file}” and {words} aren’t on {words} any more; the transfer with {
 pause “{file}” changed while Ithmo was closed; it waits for Send again
 pause “{file}” isn’t there, where files are saved; what comes from {computer} waits for it
 resume asking {computer} what already arrived
+resume {computer} doesn’t know this transfer; asking again for a while
 resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
 resume {computer} has {size} of {size}: continuing from {n} % (file {n} of {n})
 resume Connected to {computer} again; carrying on from {n} %
@@ -350,6 +351,8 @@ log shortcut {words}: {words}
 # ---- What only the log file has
 log couldn't save transfer {words}: {words}
 log couldn't save {words}: {words}
+log couldn't read what was typed on the Shelf before the start: {words}
+log couldn't write down what's typed on the Shelf: {words}
 log saving settings: {words}
 log ignoring unreadable {path}: {words}
 log removing unreadable transfer state {path}
@@ -416,6 +419,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
++ whoever is on it knows the transfer
 # (why a file didn't go, Mission 12 §37)
 + iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
 + another has them they were moved or deleted couldn’t be read none of went could saved

@@ -488,6 +488,14 @@ export interface ShelfSeen {
   stamp: number
 }
 
+/** What's typed for the Shelf and isn't kept yet, as this computer has it written down while it's typed: the new note, and
+    items' new texts with the versions they were changed from. Never anything private
+    (crates/portal-core/src/draft.rs) */
+export interface ShelfDraft {
+  note: string
+  changes: { id: ShelfId; text: string; was: ShelfSeen }[]
+}
+
 /** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on
     another computer meanwhile; or nothing, as the item is gone */
 export type ShelfEdited = 'saved' | 'beside' | 'gone'

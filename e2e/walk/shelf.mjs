@@ -76,12 +76,14 @@ export async function shelf(t) {
   const anywhere = (words) => page.exec('return document.documentElement.outerHTML.includes(arguments[0]) || [...document.querySelectorAll("textarea, input")].some((f) => f.value.includes(arguments[0]))', [words])
 
   // ---- The small box ----
-  /** What Ithmo was told last: something is typed here that isn't kept (a restart for an update would ask first) */
+  /** What Ithmo was told last: something private is typed here that isn't kept (a restart for an update would ask
+      first), and what's written down of what isn't private */
   const unkept = async () => (await page.asked('portal_writing')).at(-1)?.on
+  const draft = async () => (await page.asked('portal_keep_draft')).at(-1)?.draft.note
   await check('The Shelf: Add keeps what’s typed, here and on your other computer', async () => {
     await with_()
-    await page.fill(box, 'Door code for Saturday', 'what’s typed is there, and Ithmo knows that it isn’t kept yet', async () => (await holds('Door code for Saturday')()) && (await unkept()) === true)
-    await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && (await inBox()).text === '' && (await unkept()) === false)
+    await page.fill(box, 'Door code for Saturday', 'what’s typed is there, and Ithmo has it written down', async () => (await holds('Door code for Saturday')()) && (await draft()) === 'Door code for Saturday')
+    await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && (await inBox()).text === '' && (await draft()) === '')
   })
   await check('Kept on the Shelf: the foot of the window says so', async () => {
     await with_()
@@ -146,6 +148,7 @@ export async function shelf(t) {
     await page.press(on('Private'), 'pressed again, it can be read', async () => !(await dots()).on && !(await dots()).drawn)
     await page.press(on('Private'), 'what’s typed is dots', async () => (await dots()).on)
     await types(box, 'hunter2-hunter2')
+    await until('Ithmo knows that a private one would be lost, and never what it says', async () => (await unkept()) === true && !(await draft()))
     await page.key('Enter', [mac ? 'Meta' : 'Control'])
     await until('it’s kept as private, here and there', () => only((a, b) => a.private && b.private && !a.preview && !b.preview))
     if (await page.says('hunter2-hunter2')) throw new Error('it can be read on the screen')

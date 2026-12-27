@@ -118,12 +118,13 @@ const elsewhere = (p, text) =>
     const { shelf } = await invoke('portal_snapshot')
     await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text, private: null, seen: null })
   }, text)
-/** Something is typed on the Shelf and not kept, then the key that restarts Ithmo is pressed (`then`: where it is) */
+/** Something private is typed on the Shelf and not kept (Mission 12, item 27: only that would be lost), then the key that restarts Ithmo is pressed (`then`: where it is) */
 const restartAsks = async (p, name, then) => {
   await onShelf(p, 'Bring the thick coats')
+  await pick(p, 'Private')
   await then?.(p)
   await pick(p, name)
-  await p.getByText('A restart loses the note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
+  await p.getByText('A restart loses the private note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 /** One of Help's topics with every answer in it open, down to its last one (§11.1) */

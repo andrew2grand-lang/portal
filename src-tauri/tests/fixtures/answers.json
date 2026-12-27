@@ -99,6 +99,11 @@
     { "cmd": "portal_shelf_edit", "args": { "id": "$shelf", "name": null, "text": null, "private": false, "seen": { "stamp": 1, "text": "Flat 5", "private": true } }, "answer": "saved", "changes": true },
     { "cmd": "portal_shelf_remove", "args": { "ids": ["$shelf"] }, "answer": null, "changes": true },
     { "cmd": "portal_shelf_reveal", "args": { "id": "$shelf" }, "answer": null },
-    { "cmd": "portal_shelf_undo", "args": {}, "answer": null, "changes": true }
+    { "cmd": "portal_shelf_undo", "args": {}, "answer": null, "changes": true },
+    { "cmd": "portal_draft", "args": {}, "answer": { "note": "", "changes": [] } },
+    { "cmd": "portal_keep_draft", "args": { "draft": { "note": "one\n\ntwo", "changes": [] } }, "answer": true },
+    { "cmd": "portal_draft", "args": {}, "answer": { "note": "one\n\ntwo", "changes": [] } },
+    { "cmd": "portal_keep_draft", "args": { "draft": { "note": "", "changes": [] } }, "answer": true },
+    { "cmd": "portal_draft", "args": {}, "answer": { "note": "", "changes": [] } }
   ]
 }
