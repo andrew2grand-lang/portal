@@ -1260,7 +1260,7 @@ impl Node {
     /// From now on: what's on the clipboard at this moment isn't sent. It's
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {
-        self.clip.stirred = Stirred { at: Instant::now(), now: true };
+        self.clip.stirred = Stirred { now: true, ..Default::default() };
         self.clip.found = Some((self.cfg.clipboard.change_count(), false));
         self.clip.last_seen = u64::MAX;
     }
