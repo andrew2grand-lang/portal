@@ -19,6 +19,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   decline: { type: 'decline', id: transferId('01') },
   cancel: { type: 'cancel', id: transferId('01') },
   continue: { type: 'continue', id: transferId('01') },
+  sendTheRest: { type: 'sendTheRest', id: transferId('01') },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
   sendAgain: { type: 'sendAgain', id: transferId('01') },

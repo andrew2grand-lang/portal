@@ -9,6 +9,7 @@ use portal_core::events::{Event, ItemView, LogLine, PeerView, Snapshot};
 use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::node::SettingsPatch;
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
 
@@ -253,23 +254,43 @@ pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
     }
 }
 
+/// Something on the send list, and what of it is only in the cloud (Mission 12 §36).
+#[derive(Serialize)]
+pub struct Described {
+    #[serde(flatten)]
+    item: ItemView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloud: Option<UpThereView>,
+}
+
+#[derive(Serialize)]
+pub struct UpThereView {
+    place: portal_core::proto::CloudPlace,
+    files: u64,
+    bytes: u64,
+    room: Option<u64>,
+}
+
 /// Name, kind, size and file count of each path, for the send list (None:
 /// unreadable, or a link). Counted off the main thread: folders can be big.
 #[tauri::command]
 pub async fn portal_describe(
     bridge: State<'_, Bridge>,
     paths: Vec<std::path::PathBuf>,
-) -> Result<Vec<Option<ItemView>>, String> {
+) -> Result<Vec<Option<Described>>, String> {
     let skip_junk = bridge.core.snapshot().await.map(|s| s.me.skip_junk).unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
         paths
             .iter()
             .map(|p| {
-                portal_core::transfer::plan::describe(p, skip_junk).map(|i| ItemView {
-                    name: i.name,
-                    folder: i.kind == portal_core::proto::ItemKind::Folder,
-                    bytes: i.bytes,
-                    files: i.files,
+                portal_core::transfer::plan::describe_with_cloud(p, skip_junk).map(|(i, up)| Described {
+                    item: ItemView {
+                        name: i.name,
+                        folder: i.kind == portal_core::proto::ItemKind::Folder,
+                        bytes: i.bytes,
+                        files: i.files,
+                    },
+                    cloud: up.map(|c| UpThereView { place: c.place, files: c.files, bytes: c.bytes, room: c.room }),
                 })
             })
             .collect()
@@ -343,6 +364,12 @@ pub async fn portal_cancel(bridge: State<'_, Bridge>, transfer_id: TransferId) -
 #[tauri::command]
 pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.continue_transfer(transfer_id).await
+}
+
+/// Send the rest, pressed where some files didn't come from the cloud (Mission 12 §36).
+#[tauri::command]
+pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.send_the_rest(transfer_id).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).

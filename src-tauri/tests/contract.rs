@@ -13,6 +13,7 @@ use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::news::Does;
 use portal_core::node::SettingsPatch;
+use serde::Serialize;
 use serde_json::Value;
 
 fn arg<T: serde::de::DeserializeOwned>(cmd: &str, args: &Value, key: &str) -> Result<(), String> {
@@ -90,6 +91,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_continue" => {
+            arg::<TransferId>(cmd, args, "transferId")?;
+        }
+        "portal_send_the_rest" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_pause" => {
@@ -275,6 +279,7 @@ const COMMANDS: &[&str] = &[
     "portal_decline",
     "portal_cancel",
     "portal_continue",
+    "portal_send_the_rest",
     "portal_pause",
     "portal_resume",
     "portal_fix_firewall",
