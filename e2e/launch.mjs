@@ -16,7 +16,7 @@
 // real profile (CLAUDE.md, "This Mac": never on someone's own).
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { same } from './lib/files.mjs'
@@ -471,37 +471,45 @@ async function oneIthmo() {
     //     its own memory and wrote the whole file: the last one won. (The second one was made by the first
     //     one's hidden window being closed. With one Ithmo both changes are made in that)
     if (part('two')) {
-      await nothingRuns()
-      startFrom(app, [], reachable)
-      const first = await one({ ms: 60_000 })
-      if (first.ok) await desk.ask('ask to close', { of: first.id, kind: 'com.ithmo.desktop-sic' })
-      await sleep(1000)
-      startFrom(app, [], reachable)
-      await sleep(12_000)
-      const all = await pages()
-      const say = randomBytes(4).toString('hex')
-      const changes = [
-        ['portal_save_settings', { patch: { deviceName: 'Studio iMac' } }],
-        ['portal_save_settings', { patch: { showPopups: false } }],
-        ['portal_shelf_add', { name: '', text: `First ${say}`, private: false }],
-        ['portal_shelf_add', { name: '', text: `Second ${say}`, private: false }],
-      ]
-      for (const [i, [cmd, args]] of changes.entries()) {
-        await all[i % all.length].invoke(cmd, args)
-        await sleep(300)
+      const changedInEach = async (exe) => {
+        await nothingRuns()
+        startFrom(exe, [], reachable)
+        const first = await one({ ms: 60_000 })
+        if (first.ok) await desk.ask('ask to close', { of: first.id, kind: 'com.ithmo.desktop-sic' })
+        await sleep(1000)
+        startFrom(exe, [], reachable)
+        await sleep(12_000)
+        const all = await pages()
+        const say = randomBytes(4).toString('hex')
+        const changes = [
+          ['portal_save_settings', { patch: { deviceName: 'Studio iMac' } }],
+          ['portal_save_settings', { patch: { showPopups: false } }],
+          ['portal_shelf_add', { name: '', text: `First ${say}`, private: false }],
+          ['portal_shelf_add', { name: '', text: `Second ${say}`, private: false }],
+        ]
+        for (const [i, [cmd, args]] of changes.entries()) {
+          await all[i % all.length].invoke(cmd, args)
+          await sleep(300)
+        }
+        for (const p of all) p.close()
+        const ran = inWords(await ithmos())
+        await nothingRuns()
+        startFrom(exe, [], reachable)
+        await one({ ms: 60_000 })
+        const [page] = await pages()
+        const now = await page.invoke('portal_snapshot')
+        page.close()
+        await nothingRuns()
+        writeFileSync(settings, JSON.stringify(kept))
+        const has = { name: now.me.name, popups: now.me.showPopups, shelf: now.shelf.filter((i) => i.preview?.includes(say)).length }
+        return { all: has.name === 'Studio iMac' && has.popups === false && has.shelf === 2, said: `${JSON.stringify(has)}; ${all.length} windows to change something in; ${ran}` }
       }
-      for (const p of all) p.close()
-      const ran = inWords(await ithmos())
-      await nothingRuns()
-      startFrom(app, [], reachable)
-      await one({ ms: 60_000 })
-      const [page] = await pages()
-      const now = await page.invoke('portal_snapshot')
-      page.close()
-      const has = { name: now.me.name, popups: now.me.showPopups, shelf: now.shelf.filter((i) => i.preview?.includes(say)).length }
-      check('Two starts on one folder, and something changed in each: all of it is there', has.name === 'Studio iMac' && has.popups === false && has.shelf === 2, `${JSON.stringify(has)}; ${ran}`)
-      await nothingRuns()
-      writeFileSync(settings, JSON.stringify(kept))
+      if (process.env.OLDER) {
+        const older = await changedInEach(resolve(process.env.OLDER))
+        check('(two of beta.5 on one folder lose something of it: so this can be seen here)', !older.all, older.said)
+      }
+      const now = await changedInEach(app)
+      check('Two starts on one folder, and something changed in each: all of it is there', now.all, now.said)
     }
 
     // 17. Restart Ithmo to update: the next one gets the words that this one was started with, also
@@ -552,6 +560,86 @@ async function oneIthmo() {
       await until2(() => !alive(id), 10_000)
       const log = logFrom(offset)
       check('The session ends, and WebView2 is ended first: Ithmo ends in good order all the same', !alive(id) && /goodbye said in/.test(log) && /launch: Ithmo has ended/.test(log) && !/made anew/.test(log), tail(log, 8))
+    }
+
+    // …and while a window is just being built. The framework can't hear of the end then, and up to now ended
+    // Ithmo on the spot: nobody heard goodbye, and nothing was saved
+    if (part('ending')) {
+      const ends = async (name, waits, begin) => {
+        const wrong = []
+        for (const wait of waits) {
+          await nothingRuns()
+          const { id, build } = await begin()
+          const offset = logSize()
+          await build()
+          await sleep(wait)
+          const { took } = await desk.ask('end session')
+          await until2(() => !alive(id), 10_000)
+          const log = logFrom(offset)
+          const goodbyes = (log.match(/goodbye said in/g) ?? []).length
+          if (alive(id) || goodbyes !== 1) wrong.push(`${wait} ms after: ${alive(id) ? 'it still runs; ' : ''}${goodbyes} goodbyes, ${took} ms; the log: ${tail(log, 5)}`)
+        }
+        check(`${name}: goodbye is said, once, ${waits.length} times`, !wrong.length, wrong.length ? `${wrong.length} went wrong: ${wrong.join(' || ')}` : '')
+      }
+      await ends('WebView2 is ended first, then the session, while the window is made anew', [0, 60, 120, 180, 240, 320, 420, 600], async () => {
+        const id = await fresh()
+        await sleep(2500)
+        const { pid } = webviews().find((w) => w.browser)
+        return { id, build: () => process.kill(pid) }
+      })
+      await ends('The session ends while the pop-up is being built', [0, 80, 160, 240, 320, 420, 560], async () => {
+        start('--hidden')
+        const { id } = await one({ shown: 0, ms: 60_000 })
+        await sleep(1500)
+        await desk.ask('copy', { text: 'Said at the very end' })
+        await sleep(1500)
+        // (its shortcut for Send clipboard: nobody's there, and the first pop-up says so)
+        return { id, build: () => desk.ask('keys', { codes: [17, 18, 16, 74] }) }
+      })
+    }
+
+    // …and when the window can't be made at all (its data folder is in the way), and somebody opens it once it can
+    if (part('made')) {
+      await nothingRuns()
+      const id = await fresh()
+      await desk.ask('close', { handle: (await big(id)).Handle })
+      const offset = logSize()
+      const times = (what) => (logFrom(offset).match(what) ?? []).length
+      const ended = async () => {
+        const browser = await until2(() => webviews().find((w) => w.browser), 10_000)
+        if (browser) process.kill(browser.pid)
+      }
+      // (after the third time it waits for ten seconds, and the folder is nobody's)
+      for (let i = 1; i <= 3; i++) {
+        await ended()
+        await until2(() => times(/the window is made anew/g) >= i, 15_000)
+        await sleep(1500)
+      }
+      await ended()
+      const folder = join(webviewFolder(), 'EBWebView')
+      const moved = await until2(() => {
+        try {
+          renameSync(folder, `${folder} aside`)
+          writeFileSync(folder, 'in the way')
+          return true
+        } catch {
+          return false
+        }
+      }, 8000)
+      const gaveUp = moved && (await until2(() => times(/the window couldn’t be made anew/g) > 0, 240_000))
+      const without = (await ithmos()).all
+      if (moved) {
+        rmSync(folder, { force: true })
+        renameSync(`${folder} aside`, folder)
+      }
+      check('The window can’t be made at all: Ithmo goes on without one, and says so in its log', gaveUp && without.length === 1 && without[0].windows === 0 && without[0].icons === 1, `${moved ? '' : 'the folder wasn’t free; '}${without.map((i) => `${i.windows} windows, ${i.icons} icons`)}; the log: ${tail(logFrom(offset), 6)}`)
+      start()
+      const back = await until2(async () => {
+        const [i] = (await ithmos()).all
+        return i?.at && (await desk.ask('colours', i.at)).colours > 40
+      }, 20_000)
+      const it = await one()
+      check('  and once it can, whoever opens it gets it', back && it.ok && it.id === id, it.said)
     }
 
     // 19. What's drawn, in the harder cases
@@ -857,7 +945,7 @@ try {
     }
 
     // ---- Mission 12, item 32: whatever is pressed, one Ithmo runs, and its window opens ----
-    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn', 'elsewhere', 'administrator', 'stuck', 'two', 'restart', 'session', 'again', 'older'].some(part)) await oneIthmo()
+    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn', 'elsewhere', 'administrator', 'stuck', 'two', 'restart', 'session', 'ending', 'made', 'again', 'older'].some(part)) await oneIthmo()
   }
 } finally {
   killAll()

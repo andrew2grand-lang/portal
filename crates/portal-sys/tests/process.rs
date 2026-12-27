@@ -43,14 +43,41 @@ fn a_process_that_isnt_there_isnt_running() {
     assert_eq!(exe_path(pid), None);
 }
 
-/// Windows' own "System" is always there, and closed to everybody else. An Ithmo that was started as an
-/// administrator is as closed to a plain start, which up to now took it for gone.
+/// An Ithmo that was started as an administrator, as a plain start finds it: there, and nobody may ask about
+/// it. It took that for gone. (GitHub's account is an administrator itself, so the rights to a program of our
+/// own are taken away by hand.)
 #[cfg(windows)]
 #[test]
 fn one_that_is_closed_to_us_is_still_running() {
-    const SYSTEM: u32 = 4;
-    assert!(is_running(SYSTEM));
-    assert!(!portal_sys::process::wait_for_end(SYSTEM, std::time::Duration::from_millis(60)));
+    use std::os::windows::io::AsRawHandle;
+    use std::time::Duration;
+
+    use portal_sys::process::wait_for_end;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::{
+        ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl, InitializeSecurityDescriptor,
+        PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SetKernelObjectSecurity, SetSecurityDescriptorDacl,
+    };
+    let mut c = sleeper();
+    let pid = c.id();
+    let (mut nobody, mut about) = ([0u32; 2], SECURITY_DESCRIPTOR::default());
+    // SAFETY: Windows' own way to write down that nobody may do anything, into memory of ours that's large
+    // enough; and the handle is our child's.
+    unsafe {
+        let list = nobody.as_mut_ptr().cast::<ACL>();
+        InitializeAcl(list, 8, ACL_REVISION).unwrap();
+        let described = PSECURITY_DESCRIPTOR((&raw mut about).cast());
+        InitializeSecurityDescriptor(described, 1).unwrap();
+        SetSecurityDescriptorDacl(described, true, Some(list), false).unwrap();
+        SetKernelObjectSecurity(HANDLE(c.as_raw_handle()), DACL_SECURITY_INFORMATION, described).unwrap();
+    }
+    assert_eq!(exe_path(pid), None, "(the test itself: it can't be opened any more)");
+    let (runs, ended) = (is_running(pid), wait_for_end(pid, Duration::from_millis(60)));
+    c.kill().unwrap();
+    c.wait().unwrap();
+    assert!(runs, "it's there");
+    assert!(!ended, "and hasn't ended");
+    assert!(wait_for_end(pid, Duration::from_secs(1)) && !is_running(pid), "now it has");
 }
 
 #[test]
