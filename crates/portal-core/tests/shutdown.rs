@@ -61,7 +61,7 @@ async fn when_the_computer_is_shut_down_a_second_is_enough_to_say_goodbye_and_sa
     let began = Instant::now();
     pc.core.shutdown_within(Stopped::Quit, A_SECOND).await;
     assert!(began.elapsed() < Duration::from_secs(1), "it took {:?}", began.elapsed());
-    let said = |s: &portal_core::events::Snapshot| s.transfer().and_then(|t| t.shown) == Some(Shown::Asleep);
+    let said = |s: &portal_core::events::Snapshot| s.transfer().and_then(|t| t.shown) == Some(Shown::Closed);
     mac.wait_for_within(Duration::from_secs(3), "it says that it's closed there", said).await;
 
     let _pc = start_in("Desk PC", pc.dir, |_| {}).await;
