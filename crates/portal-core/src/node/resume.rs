@@ -30,6 +30,7 @@ use crate::store::{Many, ReceiveMode};
 use crate::transfer::finish::{self, Undone};
 use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
+use crate::transfer::put_away::MANY;
 use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
 use crate::transfer::{Failure, UNKNOWN, away, recv, send};
@@ -105,6 +106,7 @@ impl Node {
         let keep_many = straight && s.many == Many::Folder;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let into = t.own_folders_in_all().into_iter().next();
+        t.one_folder = keep_many && (into.is_some() || from.state.offer.items.len() > MANY);
         t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
@@ -145,6 +147,7 @@ impl Node {
                 let asks = asks.clone();
                 tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
             }),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -199,6 +202,7 @@ impl Node {
             }),
             cloud,
             coming: t.coming.clone(),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -515,6 +519,7 @@ impl Node {
             (t.peer.clone(), t.dir, t.manual_rev, t.peer_name.clone(), t.pause_there, t.pauses());
         self.journal.set_pauses(tid, rev, pauses);
         self.dirty = true;
+        self.show_now(&peer); // (somebody pressed something for it: Mission 12 §21)
         let link = self.link_for(&peer);
         if let Some(link) = &link {
             link.try_send(Msg::Pause { tid, on: false, rev });
@@ -561,6 +566,9 @@ impl Node {
         self.dirty = true;
         if on == was {
             return;
+        }
+        if !on {
+            self.show_now(&peer); // (a person is there: Mission 12 §21)
         }
         if on {
             if phase == TransferPhase::Running {
@@ -1206,6 +1214,38 @@ impl Node {
             self.drop_partial(tid);
         }
         self.journal.remove(tid);
+    }
+
+    /// The same things are sent to it again: one of them that was given up before is over now, also
+    /// after a restart. (Or whoever knows that one asks for it after all, and it all arrives twice.)
+    pub(super) fn sent_again(&mut self, peer: &DeviceId, paths: &[std::path::PathBuf]) {
+        let same = |tid: &TransferId| match self.journal.load(*tid) {
+            Some(Saved::Out(s)) => s.peer == *peer && s.paths.iter().any(|p| paths.contains(p)),
+            _ => false,
+        };
+        let over: Vec<TransferId> = self.kept_back.iter().map(|(tid, _)| *tid).filter(same).collect();
+        for tid in over {
+            self.kept_back.retain(|(of, _)| *of != tid);
+            self.journal.end(tid, peer, Ending::Stopped);
+        }
+    }
+
+    /// Something new comes, and there's no room for it: what was only kept in case its sender turns up
+    /// after all goes first, the oldest first. How much that makes free.
+    pub(super) fn make_room(&mut self, missing: u64) -> u64 {
+        let receive = self.store.settings().receive_dir.clone();
+        let mut free = 0;
+        while free < missing {
+            let part = self.kept_back.iter().enumerate().filter_map(|(i, (tid, at))| match self.journal.load(*tid) {
+                Some(Saved::In(s)) if s.staging.starts_with(&receive) => Some((*at, i, s.bytes())),
+                _ => None,
+            });
+            let Some((_, i, bytes)) = part.min() else { break };
+            let (tid, _) = self.kept_back.remove(i);
+            self.forget_kept_back(tid);
+            free += bytes;
+        }
+        free
     }
 
     /// A send that nobody knew any more leaves the screen, or is sent again: that's the end of it.

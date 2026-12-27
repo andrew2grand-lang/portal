@@ -26,6 +26,7 @@ use super::Failure;
 use super::journal::InState;
 use super::recv::{cleanup, join};
 use crate::fsafe;
+use crate::proto::{NotSent, SkipNote, SkipReason};
 
 /// Where everything went.
 #[derive(Debug, Default, PartialEq)]
@@ -165,6 +166,7 @@ type Stopped<'a> = &'a dyn Fn() -> bool;
 /// Puts it all in place. Blocking. `stop`: somebody cancelled. `slow`: fault
 /// injection for tests, before each item it takes this long.
 pub fn place(state: &mut InState, note: &Path, stop: &AtomicBool, slow: Option<Duration>) -> Result<Placed, Undone> {
+    without_what_was_taken_off(state);
     look_for_missing(state)?;
     let stopped = || {
         slow.into_iter().for_each(std::thread::sleep);
@@ -193,6 +195,32 @@ impl Left {
         }
         put(&self.state, Notes::go_on(note), &self.moves, stopped, &rename, opens)
     }
+}
+
+/// Things that were taken off the send when some of them, or all, had come already (Mission 12 §17): none of that is
+/// put in place. (It goes with the hidden folder.)
+fn without_what_was_taken_off(state: &mut InState) {
+    let (staging, late) = (&state.staging, &mut state.late);
+    let of_a_folder = |n: &&SkipNote| n.why == Some(NotSent::TakenOff) && n.path.len() > 1;
+    let folders = late.notes.iter().filter(of_a_folder).map(|n| n.path[0].clone()).collect::<Vec<_>>();
+    let sent: HashSet<String> = late.off.drain(..).chain(folders).collect();
+    let things = if sent.is_empty() { return } else { state.namer.called_here(&sent) };
+    let of_them = |path: &[String]| path.first().is_some_and(|name| things.contains(name));
+    let had = state.namer.missing(|dir, name| {
+        let here = of_them(dir) || dir.is_empty() && things.contains(name);
+        let file = || std::fs::symlink_metadata(join(staging, dir).join(name)).ok().filter(|m| m.is_file());
+        if let Some(m) = here.then(file).flatten() {
+            (late.files, late.bytes) = (late.files + 1, late.bytes.saturating_add(m.len()));
+            return false; // (named by the path it was sent under)
+        }
+        true
+    });
+    let note = |path| SkipNote { why: Some(NotSent::TakenOff), ..SkipNote::new(path, SkipReason::Unreadable) };
+    late.notes.extend(had.into_iter().map(note));
+    state.namer.take_out(&things);
+    state.bundles.retain(|at| !of_them(at));
+    state.dir_times.retain(|(at, _)| !of_them(at));
+    state.changing.retain(|path| path.first().is_none_or(|name| !sent.contains(name)));
 }
 
 /// Is everything still there that has arrived? In a long transfer something, a

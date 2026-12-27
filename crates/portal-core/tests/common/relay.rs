@@ -132,7 +132,10 @@ async fn pipe(
             // Paced from the schedule, not from "now", so timer overshoot
             // doesn't add up.
             let due = (at + shape.delay).max(next_free);
-            tokio::time::sleep_until(tokio::time::Instant::from_std(due)).await;
+            // (a wait that's over already costs 10 ms on Windows: 6 MB/s where nothing limits it)
+            if due > Instant::now() {
+                tokio::time::sleep_until(tokio::time::Instant::from_std(due)).await;
+            }
             // Nothing passes while the link is down (held, as TCP would).
             if !until(&mut down_w, false).await || to.write_all(&data).await.is_err() {
                 return;

@@ -199,7 +199,10 @@ export class Trip {
       // (what's in the way is a dialog that a check left open)
       const step = async (want) => {
         const key = await page.has(want)
-        return key ? page.tidy(key) : page.key('Escape')
+        if (!key) return page.key('Escape')
+        await page.tidy(key)
+        // (on a slow computer the page follows later: the gear pressed twice would close it again)
+        if (want.role !== 'tab') await until('the page follows', async () => (await page.heading()) !== now, 1500).catch(() => {})
       }
       if (pages.includes(now)) await step('Back')
       else if (now !== 'Settings') await step({ name: 'Settings', place: 'Title bar' })

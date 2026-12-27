@@ -350,14 +350,6 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
-    "many": "ask"
-   }
-  }
- },
- {
-  "cmd": "portal_save_settings",
-  "args": {
-   "patch": {
     "many": "folder"
    }
   }
@@ -578,6 +570,36 @@
  {
   "cmd": "portal_send_the_rest",
   "args": {
+   "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
+  "cmd": "portal_take_off",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "ids": [
+    4294967297
+   ]
+  }
+ },
+ {
+  "cmd": "portal_take_off",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "ids": null
+  }
+ },
+ {
+  "cmd": "portal_receive_into",
+  "args": {
+   "dir": "/Users/sam/Desktop/New arrivals",
+   "transferId": null
+  }
+ },
+ {
+  "cmd": "portal_receive_into",
+  "args": {
+   "dir": "/Users/sam/Desktop/New arrivals",
    "transferId": "0000000000a1b2c3"
   }
  },
@@ -867,41 +889,27 @@
   "cmd": "portal_note_press",
   "args": {
    "id": 7,
-   "does": "leave_them"
-  }
- },
- {
-  "cmd": "portal_note_press",
-  "args": {
-   "id": 8,
-   "does": "one_folder"
-  }
- },
- {
-  "cmd": "portal_note_press",
-  "args": {
-   "id": 9,
    "does": "decline"
   }
  },
  {
   "cmd": "portal_note_press",
   "args": {
-   "id": 10,
+   "id": 8,
    "does": "accept"
   }
  },
  {
   "cmd": "portal_note_press",
   "args": {
-   "id": 11,
+   "id": 9,
    "does": "ignore"
   }
  },
  {
   "cmd": "portal_note_press",
   "args": {
-   "id": 12,
+   "id": 10,
    "does": "open"
   }
  },

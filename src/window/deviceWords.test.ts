@@ -15,7 +15,7 @@ describe('statusWord', () => {
   // Mission 12 §12 (it was "Asleep or off" for all of them, Mission 09 §4): "this is not good because
   // it's not true". Only what's known; asleep and closed there it has said itself
   it('says why one isn’t there in four words, the menu’s own (tray.rs reads the same file)', () => {
-    expect(away.map((r) => r.why)).toEqual(['asleep', 'closed', 'other_network', 'not_found'])
+    expect(away.map((r) => r.why)).toEqual(['asleep', 'closed', 'other_network', 'disconnected', 'not_found'])
     for (const { why, word, sentence } of away) {
       const peer = { name: 'Desk PC', status: 'unreachable', why: why as Away } as const
       expect(statusWord(peer)).toBe(word)
@@ -108,12 +108,18 @@ describe('waiting for your computers', () => {
     expect(waitingLine(gone('not_found'))).toBe('Desk PC wasn’t found. It may be off, asleep or on another Wi-Fi.')
     expect(waitingLine(gone('asleep'))).toBe('Desk PC is asleep. Wake it, and it connects by itself.')
     expect(waitingLine(gone('closed'))).toBe('Ithmo is closed on Desk PC. Open it there, and it connects by itself.')
-    expect(waitingLine(gone('other_network'))).toBe('Desk PC is on another network. Put both on the same network.')
+    expect(waitingLine(gone('other_network'))).toBe('Desk PC is on another network. Put both on the same network. Some guest Wi-Fis keep devices apart.')
+    expect(waitingLine(gone('disconnected'))).toBe('Desk PC disconnected from this computer. Press Connect there.')
   })
   it('says it of two and of more', () => {
     expect(waitingLine(gone('not_found', 'not_found'))).toBe('Neither was found. They may be off, asleep or on another Wi-Fi.')
     expect(waitingLine(gone('asleep', 'asleep', 'asleep'))).toBe('They’re all asleep. Wake one, and it connects by itself.')
-    expect(waitingLine(gone('other_network', 'other_network'))).toBe('Both are on another network. Put all three on the same network.')
+    expect(waitingLine(gone('other_network', 'other_network'))).toBe('Both are on another network. Put all three on the same network. Some guest Wi-Fis keep devices apart.')
+    // The menu beside the clock says the same first sentence (`tray.rs`)
+    for (const r of away) {
+      expect(waitingLine(gone(r.why as Away, r.why as Away)).startsWith(`${r.both}. `), r.both).toBe(true)
+      expect(waitingLine(gone(r.why as Away, r.why as Away, r.why as Away)).startsWith(`${r.all}. `), r.all).toBe(true)
+    }
     expect(waitingLine(gone('closed', 'not_found'))).toBe('Ithmo is closed on Desk PC, and Studio iMac wasn’t found.')
     expect(waitingLine(gone('closed', 'not_found', 'asleep'))).toBe('None of them is there right now. Wake one and open Ithmo on it.')
   })

@@ -2,6 +2,19 @@
 
 Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
 
+## 0.6.0-beta.6
+- On Windows there's always exactly one Ithmo, whatever ended the one before, and its window never stays black.
+- A send is never thrown away because a connection changes. When the other computer is gone, the screen comes to rest after ten seconds and says what Ithmo knows: "Asleep", "Ithmo is closed there", "On another network" or "Not found". "Try again now" tries at once.
+- "Sent" only when something went: "Sent 25 of 27" names the two that didn't, with the reason, on both computers.
+- Files that are only in iCloud, OneDrive or another cloud are downloaded first, all of them, with a bar of their own. Then they're sent.
+- Passwords copied from a browser stay on your computer, and "Not shared" says so every time, with "Send anyway". An old copy never goes over again by itself.
+- More than 50 files arrive in one folder, and it's said before. Choose the folder your files go to right where they arrive.
+- A pop-up says when a send or a delivery is complete, and Received comes up from every page.
+- Windows: "Add files" takes the folders you mark, too.
+- What you type on the Shelf is still there after any end of Ithmo. Its page has a key that makes it small again, and Clipboard's Recent opens and shows what's on the Shelf.
+- A wide window keeps what you're about to send together in the middle, and your computers share the row.
+- An update keeps every setting and asks nothing again.
+
 ## 0.6.0-beta.5
 - When the Wi-Fi drops, a transfer carries on within seconds of it coming back, also after a restart. One steady screen shows it, and files you add during a send go with it.
 - What Ithmo has to say outside its window is now a small pill above the Dock or the taskbar, with keys that work at one click. It never takes the keyboard from you.

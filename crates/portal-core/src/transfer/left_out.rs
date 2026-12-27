@@ -32,12 +32,32 @@ enum Why {
     Vanished,
 }
 
+/// The things that somebody took off a send that was under way: each by the name it was sent under.
+pub fn things_taken_off(skips: &[SkipNote]) -> Vec<String> {
+    let taken = skips.iter().filter(|n| n.why == Some(NotSent::TakenOff));
+    let mut things: Vec<String> = taken.filter_map(|n| n.path.first().cloned()).collect();
+    things.sort();
+    things.dedup();
+    things
+}
+
+/// Of all that was `skipped`, how much was left out on purpose: what's missed isn't, nor what was taken off.
+pub fn on_purpose(skipped: u64, missed: &Missed, s: &Summary) -> u64 {
+    let late = missed.files.saturating_sub(s.missing.count);
+    let taken = s.skips.iter().filter(|n| n.why == Some(NotSent::TakenOff)).count();
+    // (only the first ones have a name: if all of those were taken off, so was the rest)
+    let taken = if taken == LISTED { skipped } else { taken as u64 };
+    skipped.saturating_sub(late).saturating_sub(taken)
+}
+
 /// Of a send that's over.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Missed {
     pub files: u64,
     /// The first of them.
     list: Vec<Miss>,
+    /// These things were taken off again (Mission 12 §17), by name: nobody misses them, and they aren't there.
+    taken: Vec<String>,
 }
 
 /// Which computer a sentence is read on, and what the one it's about is called there.
@@ -54,13 +74,23 @@ impl Missed {
     pub fn of(offer: &Offer, before: &[SkipNote], summary: &Summary) -> Self {
         // (counted, not taken from the names: only the first ones of those are said)
         let on_the_way = offer.file_count.saturating_sub(summary.files);
+        // …without what somebody took off again (Mission 12 §17). (If that's all there is a name for, it's all of it)
+        let taken = summary.skips.iter().filter(|n| n.why == Some(NotSent::TakenOff)).count();
+        let only_that = taken > 0 && taken == summary.skips.len() && summary.missing.count == 0;
+        let on_the_way = if only_that { 0 } else { on_the_way.saturating_sub(taken as u64) };
         let notes = before.iter().chain(&summary.skips).filter(|n| wanted(n));
         let stayed = notes.map(|n| Miss { path: n.path.clone(), why: Why::Stayed(n.reason, n.why, n.cloud) });
         let vanished = summary.missing.paths.iter().map(|p| Miss { path: p.clone(), why: Why::Vanished });
         Self {
             files: before.iter().filter(|n| wanted(n)).count() as u64 + on_the_way,
             list: stayed.chain(vanished).collect(),
+            taken: things_taken_off(&summary.skips),
         }
+    }
+
+    /// Was this thing taken off the send again?
+    pub fn taken_off(&self, name: &str) -> bool {
+        self.taken.iter().any(|t| t == name)
     }
 
     /// Of a send that was never offered.
@@ -85,12 +115,13 @@ impl Missed {
     pub fn and(mut self, later: Missed) -> Self {
         self.files += later.files;
         self.list.extend(later.list);
+        self.taken.extend(later.taken);
         self
     }
 
     /// Is it all of what was offered by this name? (Not of a folder: that's there, with less in it.)
     pub fn has(&self, name: &str) -> bool {
-        self.list.iter().any(|m| m.path.len() == 1 && m.path[0] == name)
+        self.taken_off(name) || self.list.iter().any(|m| m.path.len() == 1 && m.path[0] == name)
     }
 
     /// The first of them, as they're called on their own.

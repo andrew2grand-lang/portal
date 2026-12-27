@@ -18,6 +18,7 @@ use tokio::sync::oneshot;
 
 use super::next::NextUp;
 use super::put_away::PutAway;
+use super::take_off;
 use super::xfer::{Transfer, find, find_mut, plural, size};
 use super::{Internal, Node};
 use crate::events::{Block, Direction, EarlierView, MissedView, ResultView, Tone, TransferPhase};
@@ -32,14 +33,15 @@ use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::left_out::{Missed, Seen};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::put_away::Thing;
-use crate::transfer::send::Ask;
+use crate::transfer::send::{self, Ask};
 
 /// What follows a transfer does so within this.
 const FOLLOWS_WITHIN: Duration = Duration::from_secs(5);
 
 /// What waits for a device with a send under way, listed all together.
 pub(super) struct Listed {
-    ids: Vec<NextId>,
+    /// Which things (`NextUp::things`).
+    things: Vec<u64>,
     /// None: still being listed.
     plan: Option<Arc<Planned>>,
     /// What of it is only in the cloud: it's fetched while the send goes on (Mission 12 §36).
@@ -61,7 +63,7 @@ impl More {
 }
 
 /// The run that has put out everything waits for this.
-pub(super) type AsksForMore = oneshot::Sender<Option<Arc<Planned>>>;
+pub(super) type AsksForMore = oneshot::Sender<send::More>;
 
 impl Node {
     fn send_under_way(&self, peer: &DeviceId) -> Option<&Transfer> {
@@ -87,14 +89,15 @@ impl Node {
             return;
         };
         let waiting = self.waiting_for(peer);
-        let ids: Vec<NextId> = waiting.iter().map(|n| n.id).collect();
+        let things = take_off::numbers(&waiting);
         let paths: Vec<PathBuf> = waiting.iter().flat_map(|n| n.paths.clone()).collect();
         let listed = self.next.listed.get(peer);
-        if listed.is_some_and(|l| l.ids == ids) {
+        if listed.is_some_and(|l| l.things == things) {
             return self.count_in(tid); // (it may be another transfer now)
         }
-        if ids.is_empty() {
+        if things.is_empty() {
             self.next.listed.remove(peer);
+            self.added_are(tid, Vec::new());
             self.count_in(tid);
             // (the send may be waiting to hear about the very ones that were taken back)
             return self.answer(tid);
@@ -103,7 +106,7 @@ impl Node {
         if asks {
             return self.count_in(tid);
         }
-        self.next.listed.insert(peer.clone(), Listed { ids: ids.clone(), plan: None, _coming: None });
+        self.next.listed.insert(peer.clone(), Listed { things: things.clone(), plan: None, _coming: None });
         self.count_in(tid);
         let (peer, internal, delay) = (peer.clone(), self.internal_tx.clone(), self.cfg.fault_plan_delay);
         let (skip_junk, links) = (self.store.settings().skip_junk, self.links_mean_the_same(&peer));
@@ -112,31 +115,46 @@ impl Node {
             delay.into_iter().for_each(std::thread::sleep);
             let plan = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
             let coming = plan.as_ref().ok().and_then(|p| cloud.ask_for(p));
-            let _ = internal.blocking_send(Internal::Listed(peer, ids, plan, coming));
+            let _ = internal.blocking_send(Internal::Listed(peer, things, plan, coming));
         });
     }
 
     pub(super) fn on_listed(
         &mut self,
         peer: DeviceId,
-        ids: Vec<NextId>,
+        things: Vec<u64>,
         plan: Result<Planned, String>,
         coming: Option<Fetching>,
     ) {
-        let Some(listed) = self.next.listed.get_mut(&peer).filter(|l| l.ids == ids) else { return };
+        let Some(listed) = self.next.listed.get_mut(&peer).filter(|l| l.things == things) else { return };
+        let mut each = Vec::new();
         match plan {
-            Ok(plan) if !plan.is_empty() => (listed.plan, listed._coming) = (Some(Arc::new(plan)), coming),
+            Ok(plan) if !plan.is_empty() => {
+                each = take_off::things_of(&things, &plan);
+                (listed.plan, listed._coming) = (Some(Arc::new(plan)), coming);
+            }
             nothing => {
                 // Gone by now, or only links and system files
                 let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
+                let ids: Vec<NextId> = things.iter().map(|thing| NextUp::of(*thing)).collect();
                 self.next.items.retain(|n| !ids.contains(&n.id));
                 self.say("next", format!("Nothing of what was added for {name} can be sent"), nothing.err(), None);
                 self.next_changed(&peer);
             }
         }
         let Some(tid) = self.send_under_way(&peer).map(|t| t.tid) else { return };
+        self.added_are(tid, each);
         self.count_in(tid);
         self.answer(tid);
+    }
+
+    /// What was added to it, thing by thing (Mission 12 §17).
+    fn added_are(&mut self, tid: TransferId, things: Vec<proto::AddedThing>) {
+        let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.added.things != things) else { return };
+        t.added.things = things;
+        let peer = t.peer.clone();
+        self.tell_added(&peer);
+        self.dirty = true;
     }
 
     /// The window here, the time left, and the other computer: all count what waits.
@@ -147,10 +165,14 @@ impl Node {
         let more = match self.next.listed.get(&peer) {
             None => More { items: paths as u64, amount: Amount::default() },
             Some(Listed { plan: Some(plan), .. }) => More::of(plan),
-            // (how much there was, until the new list is there)
+            // (how much there was, until the new list is there; without what was taken off)
             Some(_) => More {
                 items: paths as u64,
-                amount: if paths as u64 > before.items { before.amount } else { Amount::default() },
+                amount: match take_off::sum(t.added.things.iter()) {
+                    known if known.items == paths as u64 => known.amount,
+                    _ if paths as u64 > before.items => before.amount,
+                    _ => Amount::default(),
+                },
             },
         };
         let asks = !self.takes_by_itself(&peer);
@@ -193,18 +215,32 @@ impl Node {
         let (peer, link) = (t.peer.clone(), t.link);
         let grows = link.and_then(|id| self.links.get(&id)).is_some_and(|l| l.info().can_grow);
         let waiting = self.waiting_for(&peer);
-        // (one it couldn't take goes on its own, and what came later after it)
-        let joins = grows && self.takes_by_itself(&peer) && !waiting.is_empty() && waiting.iter().all(|n| !n.alone);
+        // Why it lets them go on their own after this, if it does
+        let apart = if !grows {
+            Some("its version can’t take them into this one")
+        } else if !self.takes_by_itself(&peer) {
+            Some("its person is asked first")
+        } else if waiting.iter().any(|n| n.alone) {
+            Some("they couldn’t join before") // (and what came later goes after those)
+        } else {
+            None
+        };
         let ids: Vec<NextId> = waiting.iter().map(|n| n.id).collect();
+        let things = take_off::numbers(&waiting);
         let reply = |node: &mut Self, more| {
             if let Some(reply) = find_mut(&mut node.transfers, tid).and_then(|t| t.asked_more.take()) {
                 let _ = reply.send(more);
             }
         };
-        if !joins {
-            return reply(self, None);
+        if waiting.is_empty() {
+            return reply(self, if apart.is_none() { send::More::None } else { send::More::Never });
         }
-        let Some(plan) = self.next.listed.get(&peer).filter(|l| l.ids == ids).and_then(|l| l.plan.clone()) else {
+        if let Some(why) = apart {
+            let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
+            self.say("next", format!("What was added for {name} goes on its own after this"), Some(why.into()), None);
+            return reply(self, send::More::Never);
+        }
+        let Some(plan) = self.next.listed.get(&peer).filter(|l| l.things == things).and_then(|l| l.plan.clone()) else {
             return self.waiting_changed(&peer); // answered when it's listed
         };
         let Some(planned) = find(&self.transfers, tid).and_then(|t| t.planned.clone()) else { return };
@@ -214,7 +250,7 @@ impl Node {
         if !proto::fits(&Msg::Grown(all.offer.clone())) {
             self.next.items.iter_mut().filter(|n| ids.contains(&n.id)).for_each(|n| n.alone = true);
             self.save_next(None);
-            return reply(self, None);
+            return self.answer(tid); // (it says so)
         }
         let (joining, rest) = std::mem::take(&mut self.next.items).into_iter().partition(|n| ids.contains(&n.id));
         self.next.items = rest;
@@ -228,6 +264,8 @@ impl Node {
         t.joined = Some(Joined { before: planned.size(), ids: ids.clone(), at, paths: paths.clone() });
         t.paths.extend(paths);
         t.set_plan(all.clone());
+        let had = (planned.offer.items.len(), planned.offer.total_bytes);
+        t.added.join(take_off::things_of(&things, &plan), &all.offer, had);
         let (name, asked, state) = (t.peer_name.clone(), t.asked_more.take(), t.to_save(&all));
         let what = plural(plan.offer.items.len() as u64, "more item", "more items");
         self.say("next", format!("{what} joined what goes to {name}"), Some(size(plan.offer.total_bytes)), None);
@@ -238,7 +276,7 @@ impl Node {
         tokio::task::spawn_blocking(move || {
             let saved = journal.save(Saved::Out(Box::new(state))).err().map(|e| e.to_string());
             if let Some(asked) = asked {
-                let _ = asked.send(Some(all));
+                let _ = asked.send(send::More::These(all));
             }
             let _ = internal.blocking_send(Internal::JoinedSaved(ids, saved));
         });
@@ -259,6 +297,8 @@ impl Node {
         let (Some(planned), Some(joined)) = (t.planned.clone(), t.joined.take()) else { return };
         let Joined { before, ids, at, paths } = joined;
         let rest = Arc::new(planned.without_the_last(before));
+        t.added.stay(before.items);
+        t.off.keep_below(before.files as u64);
         t.paths.truncate(t.paths.len().saturating_sub(paths.len()));
         t.set_plan(rest.clone());
         let (peer, name, state, round) = (t.peer.clone(), t.peer_name.clone(), t.to_save(&rest), t.round);
@@ -316,8 +356,8 @@ impl Node {
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
-        let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
-        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part, moved });
+        let together = t.put_away.as_ref().is_some_and(PutAway::together);
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, together, part, moved });
     }
 
     /// A send that ended before its time takes along what waited to go with it:
@@ -422,7 +462,7 @@ impl Node {
     pub(super) fn on_more(&mut self, link: &Link, tid: TransferId, more: More) {
         let peer = &link.info().hello.id;
         if let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| &t.peer == peer && t.dir == Direction::In) {
-            t.set_more(more);
+            Self::told_more(t, more);
             self.dirty = true;
         }
     }
@@ -438,8 +478,10 @@ impl Node {
         let room = self.free_space().is_none_or(|free| free.saturating_sub(self.reserved_incoming()) >= bytes);
         if always && room {
             if let Some(t) = find_mut(&mut self.transfers, tid) {
+                t.added.joined_here(&offer, had);
+                t.added.names_off().for_each(|thing| _ = t.off.thing(thing));
                 t.offer = Some(offer);
-                t.set_more(More::default());
+                t.set_more(t.added.still());
             }
             let what = plural(items as u64, "more item", "more items");
             self.say("offer", format!("{name} added {what}"), Some(size(bytes)), None);
@@ -486,7 +528,8 @@ impl Transfer {
     pub(super) fn with_earlier(&self) -> EarlierView {
         let before = self.earlier.as_ref().map_or(EarlierView::default(), |e| e.with_earlier());
         let (files, bytes) = self.result.as_ref().map_or((0, 0), |r| (r.files, r.bytes));
-        let items = self.offer.as_ref().map_or(0, |o| o.items.len() as u64);
+        let there = |o: &Offer| o.items.iter().filter(|i| !self.missed.taken_off(&i.name)).count() as u64;
+        let items = self.offer.as_ref().map_or(0, there);
         EarlierView { items: before.items + items, files: before.files + files, bytes: before.bytes + bytes }
     }
 

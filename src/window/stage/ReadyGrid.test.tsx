@@ -11,10 +11,10 @@ const { WindowContext } = await import('../WindowContext')
 
 const photos = (n: number): QueuedItem[] => Array.from({ length: n }, (_, i) => ({ path: `/p/IMG_${i}.jpg`, name: `IMG_${i}.jpg`, kind: 'file', bytes: 1_000_000 }))
 
-function draw(queue: QueuedItem[], status = 'connected') {
+function draw(queue: QueuedItem[], status = 'connected', arriving = false) {
   const world = {
     me: { self: 'this Mac' }, queue, target: ['b'], sessions: [], next: [], previews: {}, notes: [], dev: { reducedMotion: false }, dragOver: false, settings: {},
-    peers: [{ id: 'b', name: 'Desk PC', os: 'Windows', short: 'PC', self: 'this PC', kind: 'pc', paired: true, status, link: 'wifi', reach: status === 'connected' ? undefined : { state: 'asleep' } }],
+    peers: [{ id: 'b', name: 'Desk PC', os: 'Windows', short: 'PC', self: 'this PC', kind: 'pc', paired: true, status, arriving, link: 'wifi', reach: status === 'connected' ? undefined : { state: 'asleep' } }],
   } as unknown as World
   const html = renderToStaticMarkup(
     <PortalContext value={{ world, dispatch: () => {}, live: () => undefined } as never}>
@@ -43,6 +43,11 @@ describe('Ready to send', () => {
     // 5,001 cells in rows of three, 134 px apart, without the last one’s gap
     expect(html).toContain(`height:${1667 * 134 - 14}px`)
     expect(html).toContain('aria-setsize="5000"')
+  })
+  it('Send can be pressed for a computer that’s just come back, before its tile says so (Mission 12, item 21)', () => {
+    const send = (html: string) => /<button(?=[^>]*data-variant="ink")([^>]*)>/.exec(html)?.[1] ?? 'none'
+    expect(send(draw(photos(1), 'unreachable').html)).toMatch(/\bdisabled\b/)
+    expect(send(draw(photos(1), 'unreachable', true).html)).not.toMatch(/\bdisabled\b|none/)
   })
   it('one tile is in the tab order, and none is marked before a key is used', () => {
     const { html } = draw(photos(6))
