@@ -6,7 +6,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
-import { PortalContext } from '../engine/context'
+import { cloudNumbers, PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { windowShows } from '../engine/showing'
@@ -163,12 +163,14 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         const bytes = over ? first + t.totalBytes : says ? first + t.bytes : l.bytes.get()
         goTo(l, { bytes, total: first + t.totalBytes }, reducedRef.current || (over && was === undefined), wholes.current)
         if (says) l.rate.set(0)
+        // What comes from the cloud first has numbers of its own: the send begins at 0 (Mission 12 §36)
+        if (t.fromCloud) goTo(live(cloudNumbers(t.id)), t.fromCloud, reducedRef.current, wholes.current)
         // Done before (or without) a last progress report: nothing is left to wait for
         if (over) l.eta.set(etaWords({ kind: 'finishing' }))
         phases.set(t.id, t.phase)
       }
       for (const [id, l] of [...lives.current]) {
-        if (!value.transfers.some((t) => t.id === id)) {
+        if (!value.transfers.some((t) => t.id === id || cloudNumbers(t.id) === id)) {
           lives.current.delete(id)
           wholes.current.delete(l)
           phases.delete(id)
@@ -391,7 +393,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
             if (i === undefined) return q
             const d = found[i]
             return d
-              ? { ...q, name: d.name, kind: d.folder ? 'folder' : 'file', bytes: d.bytes, count: d.folder ? d.files : undefined }
+              ? { ...q, name: d.name, kind: d.folder ? 'folder' : 'file', bytes: d.bytes, count: d.folder ? d.files : undefined, cloud: d.cloud }
               : { ...q, kind: 'file', unusable: true }
           }),
         }))
@@ -946,6 +948,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'continue':
           void core.continueTransfer(a.id).catch(report)
+          return
+        case 'sendTheRest':
+          void core.sendTheRest(a.id).catch(report)
           return
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)

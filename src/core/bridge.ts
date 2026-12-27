@@ -182,6 +182,8 @@ export type CorePairAction =
   | { type: 'allowAgain' }
 
 export type CoreDirection = 'out' | 'in'
+/** Where files are that aren’t on the computer that sends them (proto.rs) */
+export type CoreCloudPlace = 'icloud' | 'one_drive' | 'google_drive' | 'dropbox' | 'other'
 export type CorePhase =
   | 'preparing'
   | 'offered'
@@ -286,6 +288,9 @@ export interface CoreTransfer {
   asks?: CoreAsks | null
   /** Sender, waiting: for this file, which is only in the cloud (§13.7) */
   cloud?: string | null
+  /** Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
+      computer that sends. `over`, on the sender: they’re here, and now they’re sent */
+  fromCloud?: { place: CoreCloudPlace; files: number; of: number; bytes: number; total: number; added: boolean; over: boolean } | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */
@@ -300,6 +305,8 @@ export interface CoreItem {
   folder: boolean
   bytes: number
   files: number
+  /** What of it is only in the cloud, and how much this computer could still take (Mission 12 §36) */
+  cloud?: { place: CoreCloudPlace; files: number; bytes: number; room: number | null }
 }
 
 export interface CoreProgress {
@@ -347,6 +354,7 @@ export type CoreAsks =
   | { why: 'gone'; name: string; more: number }
   | { why: 'changed'; name: string }
   | { why: 'away'; name: string }
+  | { why: 'cloud'; place: CoreCloudPlace; files: number; rest: number; items: CoreListedItem[] }
 
 /** Time left (`transfer/estimate.rs` `Eta`); `etaWords` says it */
 export type CoreEta =
@@ -661,6 +669,7 @@ export const core = {
   decline: (transferId: TransferId) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
+  sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),

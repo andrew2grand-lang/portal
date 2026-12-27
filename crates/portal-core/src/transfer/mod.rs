@@ -5,6 +5,7 @@
 //! Files never pass through memory whole: 1 MiB at a time.
 
 pub mod bundle;
+pub mod cloud;
 pub mod estimate;
 pub mod finish;
 pub mod journal;
@@ -70,6 +71,9 @@ pub enum Failure {
     /// The receive folder isn't there any more (its drive was pulled out): what
     /// arrived stays, and it waits for this one (Mission 11 §13).
     Away(String),
+    /// These didn't come from the cloud, by their place in the plan: the person here is asked, and
+    /// nothing has gone yet (Mission 12 §36).
+    NotHere(Vec<(usize, plan::Behind)>),
 }
 
 impl Failure {
@@ -87,6 +91,7 @@ impl Failure {
             Failure::Io(_) => "io",
             Failure::Vanished => "vanished",
             Failure::Away(_) => "away",
+            Failure::NotHere(_) => "not_here",
         }
     }
 
@@ -189,6 +194,8 @@ pub struct ProgressState {
     changing: Mutex<Vec<Vec<String>>>,
     /// Sender: this file is only in the cloud, and is being fetched.
     fetching: Mutex<Option<String>>,
+    /// …and all that is, before anything goes (Mission 12 §36): how far that has come.
+    coming: Mutex<Option<cloud::Coming>>,
 }
 
 impl ProgressState {
@@ -214,6 +221,14 @@ impl ProgressState {
 
     pub fn fetching(&self) -> Option<String> {
         self.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_coming(&self, coming: Option<cloud::Coming>) {
+        *self.coming.lock().unwrap_or_else(|e| e.into_inner()) = coming;
+    }
+
+    pub fn coming(&self) -> Option<cloud::Coming> {
+        *self.coming.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn note_changing(&self, path: &[String]) {

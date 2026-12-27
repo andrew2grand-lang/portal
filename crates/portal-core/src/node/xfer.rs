@@ -105,6 +105,11 @@ pub(super) struct Transfer {
     pub looking: bool,
     /// The file it waits for here, because it's only in the cloud.
     pub cloud: crate::transfer::shown::FromCloud,
+    /// Files that are only there come first, all of them (Mission 12 §36): what's shown of that, what this
+    /// send waits for, and what didn't come while its person is asked.
+    pub from_cloud: super::cloud::Shows,
+    pub coming: crate::transfer::send::Waiting,
+    pub not_here: Vec<(usize, plan::Behind)>,
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
@@ -287,6 +292,9 @@ impl Transfer {
             ask_anyway: false,
             looking: false,
             cloud: Default::default(),
+            from_cloud: Default::default(),
+            coming: Default::default(),
+            not_here: Vec::new(),
             from_before: false,
             crashed: false,
             fresh: true,
@@ -370,6 +378,15 @@ impl Transfer {
         let verb = if self.dir == Direction::Out { "Sending files to" } else { "Receiving files from" };
         self.awake =
             portal_sys::power::KeepAwake::new(&format!("{}: {verb} {}", crate::consts::APP_NAME, self.peer_name));
+    }
+
+    /// Until now it only got ready (Mission 12 §36), for so long: that isn't part of how fast it goes.
+    pub(super) fn goes_from_here(&mut self, took: Duration) {
+        self.paused_for += took;
+        let (at, there) = (self.created.elapsed(), self.there());
+        if let Some(e) = &mut self.estimate {
+            e.again(at, there);
+        }
     }
 
     pub(super) fn cancelled_here(&mut self) {
@@ -536,6 +553,7 @@ impl Transfer {
             paused_since_ms: self.paused_at.filter(|_| self.phase == TransferPhase::Paused).map(|s| s * 1000),
             asks: self.asks.clone().filter(|_| self.phase == TransferPhase::Paused),
             cloud: self.cloud.name().filter(|_| self.phase == TransferPhase::Running).map(str::to_owned),
+            from_cloud: self.from_cloud.view.filter(|_| self.active() && self.asks.is_none()),
             percent_known: self.percent_known,
             paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
             can_send_again: self.dir == Direction::Out
@@ -1644,10 +1662,16 @@ impl Node {
         for n in &notes {
             self.say("resume", n.clone(), None, None);
         }
+        self.look_at_cloud(tid);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.notes.extend(notes);
         if matches!(outcome, Err(Failure::Lost | Failure::Unknown)) && !t.cancelled_here {
             return self.stands_still(tid, outcome.is_err_and(|f| f == Failure::Unknown));
+        }
+        if let Err(Failure::NotHere(behind)) = &outcome
+            && !t.cancelled_here
+        {
+            return self.not_here(tid, behind.clone());
         }
         let name = t.peer_name.clone();
         let peer_id = t.peer.clone();
@@ -2098,7 +2122,8 @@ impl Node {
     /// harm.)
     fn tell_cancel(&self, tid: TransferId, why: &Failure) {
         let Some(t) = find(&self.transfers, tid) else { return };
-        let link = self.link_for(&t.peer).filter(|l| *why == Failure::Lost || t.link != Some(l.id()));
+        let told = !matches!(why, Failure::Lost | Failure::NotHere(_));
+        let link = self.link_for(&t.peer).filter(|l| !told || t.link != Some(l.id()));
         if let Some(link) = link {
             link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
         }
@@ -2185,6 +2210,8 @@ impl Node {
             Failure::Vanished => {
                 format!("What had arrived from {name} went missing before it could be saved. {nothing} Send it again.")
             }
+            // (it asks: `not_here`)
+            Failure::NotHere(_) => nothing,
             // (it waits for it, so nobody should ever read this: `folder_away`)
             Failure::Away(folder) => format!("“{folder}” isn’t there any more. {nothing}"),
         }
@@ -2381,6 +2408,9 @@ impl Node {
     }
 
     fn emit_progress_of(&mut self, tid: TransferId) {
+        if self.look_at_cloud(tid) {
+            return;
+        }
         let notes = find(&self.transfers, tid).map(|t| t.progress.take_notes()).unwrap_or_default();
         for n in &notes {
             self.say("resume", n.clone(), None, None);
@@ -2675,6 +2705,7 @@ mod tests {
             size,
             mtime: None,
             bundle: None,
+            behind: None,
         };
         let tid = TransferId::from_number(1);
         let files = vec![file("empty", 0), file("a", 10), file("b", 10), file("film", 1000)];

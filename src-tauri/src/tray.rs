@@ -225,6 +225,14 @@ fn status_line(s: &Snapshot) -> String {
     }
     match under_way(s).as_slice() {
         [] => {}
+        // Files come from the cloud first (Mission 12 §36): of the send itself nothing has moved yet
+        [(t, Shown::Moving)] if t.from_cloud.is_some_and(|c| !c.over && !c.added) => {
+            let place = t.from_cloud.map_or("the cloud", |c| c.place.name());
+            return match t.direction {
+                Direction::Out => format!("Downloading from {place} for {}", t.peer_name),
+                Direction::In => format!("Receiving from {}: from {place} first", t.peer_name),
+            };
+        }
         [(t, shown)] => return transfer_line(*shown, t.direction, &t.peer_name, percent(t.bytes, t.total_bytes)),
         many => {
             let (done, total) = many.iter().fold((0, 0), |(d, n), (t, _)| (d + t.bytes, n + t.total_bytes));

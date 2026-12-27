@@ -384,6 +384,7 @@
   --danger-soft: rgb(217 61 66 / 0.09);
   --progress-track: rgb(20 30 60 / 0.07);
   --progress-fill: linear-gradient(90deg, var(--brand-blue), var(--brand-violet) 55%, var(--brand-orange));
+  --progress-first: var(--text-1); /* files come from the cloud before they're sent (Mission 12 §36) */
   --gradient-outline: linear-gradient(100deg, var(--brand-blue), var(--brand-violet) 52%, var(--brand-orange));
 
   /* ---- The Ithmo tile with rings (Mission 09 §1.1) ----------------------- */

@@ -558,6 +558,12 @@
   }
  },
  {
+  "cmd": "portal_send_the_rest",
+  "args": {
+   "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
   "cmd": "portal_pause",
   "args": {
    "transferId": "0000000000a1b2c3"
