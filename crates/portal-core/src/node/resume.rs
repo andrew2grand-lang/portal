@@ -151,7 +151,6 @@ impl Node {
             let (outcome, carried) = recv::run(ctx).await;
             let _ = internal.send(Internal::Received(tid, outcome, carried)).await;
         });
-        self.tell_link_speed(tid, "begins".into());
         self.dirty = true;
     }
 
@@ -209,7 +208,6 @@ impl Node {
             let outcome = send::run(ctx).await;
             let _ = internal.send(Internal::Sent(tid, outcome)).await;
         });
-        self.tell_link_speed(tid, "begins".into());
         self.waiting_changed(&link.info().hello.id);
         self.dirty = true;
     }
