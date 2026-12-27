@@ -25,9 +25,15 @@ describe('the core’s messages in the window', () => {
   it('good news with nothing to press is a line in the foot', () => {
     expect(fromCore(7, samples.clipboard_sent)).toEqual({ said: { text: 'Clipboard sent to Desk PC' } })
     expect(fromCore(7, samples['clipboard_sent-files'])).toEqual({ said: { text: 'Sending 3 files to Desk PC and Studio iMac' } })
+    // Mission 12, item 11: a send that's complete, while another page is open
+    expect(fromCore(7, samples.sent)).toEqual({ said: { text: '3gb.bin sent to Desk PC' } })
+  })
+  it('a send that left some behind is a note, with the way to its screen', () => {
+    expect(note('sent-part')).toMatchObject({ kind: 'sent', title: { words: '25 of 27 sent' }, line: '2 didn’t go: IMG_2042.heic and 1 more', failed: true })
+    expect(note('sent-part').keys.map((k) => k.label)).toEqual(['Open'])
   })
   it('everything else is a note, whatever it is', () => {
-    for (const [name, m] of Object.entries(samples)) expect('note' in fromCore(1, m), name).toBe(m.kind !== 'clipboard_sent')
+    for (const [name, m] of Object.entries(samples)) expect('note' in fromCore(1, m), name).toBe(m.kind !== 'clipboard_sent' && name !== 'sent')
   })
   it('there’s one clipboard: what’s said about it now takes the place of what was said before, by the core or by the window', () => {
     const clipboard = aboutKind({ type: 'sendClipboard' })
@@ -38,7 +44,7 @@ describe('the core’s messages in the window', () => {
     expect(new Set(kinds).size).toBe(kinds.length)
   })
   it('only what went wrong is said at once to a screen reader', () => {
-    const wrong = Object.entries(samples).filter(([name, m]) => m.kind !== 'clipboard_sent' && note(name as keyof typeof samples).failed).map(([, m]) => m.kind)
-    expect(new Set(wrong)).toEqual(new Set(['clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'not_done']))
+    const wrong = Object.entries(samples).filter(([name, m]) => m.kind !== 'clipboard_sent' && name !== 'sent' && note(name as keyof typeof samples).failed).map(([, m]) => m.kind)
+    expect(new Set(wrong)).toEqual(new Set(['sent', 'clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'not_done']))
   })
 })

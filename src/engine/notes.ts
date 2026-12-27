@@ -42,7 +42,7 @@ const offered = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 const asksToPair = (p: World['pairing']) => !!p && !p.mine && p.step === 'asked'
 
 /** Does the screen say it already? Then it isn't said twice: an offer, a request to pair, how a transfer ended */
-function onScreen(note: Note, w: World): boolean {
+export function onScreen(note: Pick<Note, 'kind'>, w: World): boolean {
   const view = viewFor(w)
   const shows = (is: (s: Session) => boolean) => (view === 'session' || view === 'sessions') && shownSessions(w).some(is)
   switch (note.kind) {
@@ -54,6 +54,9 @@ function onScreen(note: Note, w: World): boolean {
       return shows((s) => s.phase === 'failed')
     case 'arrived':
       return shows((s) => s.phase === 'done' && s.direction === 'in')
+    case 'sent':
+      // (its bar may still have a moment to fill: then this screen says it next)
+      return shows((s) => s.direction === 'out')
     case 'pairing_locked':
       // Its own line stands over the stage (PairingLocked), but not in Settings
       return w.settings.pairingLocked && !['settings', 'about', 'advanced'].includes(w.panel ?? '')
@@ -77,6 +80,8 @@ export interface Asking {
   pairing_locked: boolean
   /** A transfer can't go on by itself: what was said about it is over once it does */
   transfer: boolean
+  /** A send that's complete is still there to be looked at */
+  sent: boolean
 }
 
 /** A question can be answered elsewhere: on its own screen, in the small accept window, on the other computer;
