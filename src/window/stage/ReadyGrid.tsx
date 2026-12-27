@@ -266,6 +266,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
   const free = useRef<number | null>(null)
   const { at, ring, keys, onTile, onLeave, removed } = useTileKeys({
     count,
+    cells,
     cols,
     rows: Math.floor((height - 40) / pitch),
     centred,
@@ -299,7 +300,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
 
   const { first, end } = tilesInView(count, cols, row * pitch, height, pitch)
   const shown = Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i)
-  if (ring && count && (at < first || at >= end)) shown.push(at)
+  if (ring && at < count && (at < first || at >= end)) shown.push(at)
   useMore(scroller, [cells, cols, one])
 
   // What's in view gets its picture first, then the rows beside it
@@ -340,7 +341,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
         })}
         {adds && (
           <li key="add" className={g.cell} data-cell={count} style={{ left: add.x, top: add.y, width: add.w }}>
-            <AddTile />
+            <AddTile current={ring && at === count} onFocus={() => onTile(count)} />
           </li>
         )}
       </ul>

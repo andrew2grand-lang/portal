@@ -23,6 +23,7 @@
 //      on looks like any other tile; a screen reader hears what went. The ring is what the eye
 //      sees: a tile's edge differs from the same tile's edge at rest, however it's drawn. (Which
 //      element has the focus says nothing: in WebKit it had it, and showed nothing.)
+//      The dashed Add more is their last stop (Mission 12, item 30): Enter and Space open its menu.
 // The wide window (Mission 12, item 6, refs 01 and 02): from 900 px on, in a card at least 480 px high:
 //   6. One thing: its picture 62 % of the card's height wide (336 to 560 px), 10 : 7, the words and the keys
 //      under it (520 px, Send 1.7 times as wide), all of it in the middle both ways; a picture that's too
@@ -228,11 +229,11 @@ for (const os of oses) {
       check(at, `one tile is in the tab order`, tabbable === 1, `${tabbable}`)
       await page.locator('[data-index="0"]').focus()
       const seq = []
-      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'Home']) {
+      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
         await page.keyboard.press(k)
         seq.push(await index())
       }
-      check(at, `arrow keys, Home and End move between tiles`, seq.join(',') === '1,2,5,4,1,5,0', seq.join(','))
+      check(at, `arrow keys, Home and End move between tiles, Add more the last`, seq.join(',') === '1,2,5,4,1,(BUTTON),5,0', seq.join(','))
       await page.mouse.move(2, 2)
       await page.waitForTimeout(300)
       const hidden = await page.locator('[class*="tileWrap"]').nth(3).locator('button[class*="remove"]').evaluate((el) => getComputedStyle(el).opacity)
@@ -287,11 +288,12 @@ for (const os of oses) {
       check(at, `the first arrow key shows a ring, without a click`, ring.length === 1, places(ring))
       await press('Home')
       const seq = []
-      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'Home']) {
+      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
         if (k) await press(k)
         seq.push((await ringed()).join('+') || '-')
       }
-      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,5,0', seq.join(','))
+      // (on Add more no item has it: Delete would take nothing)
+      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,-,5,0', seq.join(','))
 
       await grid()
       await page.evaluate(() => window.__mock.dropFiles(['Notes.txt', 'Minutes.pdf']))
@@ -330,6 +332,9 @@ for (const os of oses) {
       check(at, `Backspace does the same`, (await page.locator('[data-index]').count()) === 4 && ring.includes(1), `${await page.locator('[data-index]').count()} tiles; ${places(ring)}`)
       await press('End')
       await press('Delete')
+      check(at, `Delete on Add more takes nothing`, (await page.locator('[data-index]').count()) === 4, `${await page.locator('[data-index]').count()} tiles`)
+      await press('ArrowLeft')
+      await press('Delete')
       ring = await ringed()
       check(at, `after Delete on the last tile the one before it has the ring`, (await page.locator('[data-index]').count()) === 3 && ring.includes(2), `${await page.locator('[data-index]').count()} tiles; ${places(ring)}`)
 
@@ -353,6 +358,63 @@ for (const os of oses) {
       await press('PageUp')
       ring = await ringed()
       check(at, `Page Up brings it back`, far > 5 && ring.includes(0) && !ring.includes(far), places(ring))
+      await page.close()
+    }
+
+    // The dashed tile is the arrows' last stop (Mission 12, item 30), whatever the window's size
+    for (const [w, h] of [[552, 780], [1274, 841]]) {
+      const here = { ...at, size: `${w}×${h}` }
+      const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
+      // (one thing alone in a wide window has no dashed tile: its + Add is a key)
+      for (const [pick, n] of [...(w < 900 ? [['one', 1]] : []), ['5', 5], ['mixed', 6], ['60', 60]]) {
+        const add = await open(page, `mock=online&os=${os}&pick=${pick}`)
+        await add.click()
+        await page.locator('[data-index="0"]').waitFor()
+        await page.waitForTimeout(1900)
+        await page.mouse.move(2, 2)
+        const press = (k) => page.keyboard.press(k)
+        const on = () =>
+          page.evaluate(() => {
+            const el = document.activeElement
+            const add = el?.closest('[data-cell]') && !el.hasAttribute('data-index')
+            const [marked, box] = [[...document.querySelectorAll('[data-current]')], add ? el.querySelector('[class*="addBox"]') : null]
+            const [r, v] = [el.getBoundingClientRect(), document.querySelector('[class*="scroller"]').getBoundingClientRect()]
+            return { at: add ? 'Add more' : (el?.getAttribute('data-index') ?? el?.tagName), marks: marked.length, ring: box ? getComputedStyle(box).boxShadow !== 'none' : null, seen: r.top >= v.top - 8 && r.bottom <= v.bottom + 1 }
+          })
+        const menu = () => page.getByRole('menu', { name: 'Add more' })
+        const says = (o) => `${n} items: ${JSON.stringify(o)}`
+        await press('ArrowRight')
+        await press('End')
+        const end = await on()
+        check(here, `the arrows’ last stop is Add more (${n})`, end.at === 'Add more' && end.ring && end.marks === 1 && end.seen, says(end))
+        await press('ArrowRight')
+        check(here, `…and there it ends (${n})`, (await on()).at === 'Add more', says(await on()))
+        await press('ArrowLeft')
+        check(here, `…back to the last item (${n})`, (await on()).at === String(n - 1), says(await on()))
+        await press('ArrowRight')
+        check(here, `…and there again from the last item (${n})`, (await on()).at === 'Add more', says(await on()))
+        // Down from the row above it, wherever that ends
+        await press('Home')
+        const way = []
+        for (let i = 0; i < 40 && way.at(-1) !== 'Add more'; i++) {
+          const before = way.at(-1)
+          await press('ArrowDown')
+          way.push((await on()).at)
+          if (way.at(-1) === before) await press('ArrowRight')
+        }
+        check(here, `…and with ↓ alone (→ in the last row) (${n})`, way.at(-1) === 'Add more', says(way))
+        for (const k of ['Enter', ' ']) {
+          await press(k)
+          const opened = await menu().waitFor({ timeout: 1500 }).then(() => true, () => false)
+          const first = await page.evaluate(() => document.activeElement?.textContent)
+          await press('Escape')
+          await page.waitForTimeout(150)
+          check(here, `${k === ' ' ? 'Space' : k} opens its menu, Esc closes it, and the arrows go on (${n})`, opened && first === 'Add files' && !(await menu().count()) && (await on()).at === 'Add more', says([opened, first, await on()]))
+        }
+        await press('ArrowUp')
+        const up = await on()
+        check(here, `↑ leads back among the items (${n})`, n === 1 || /^\d+$/.test(up.at), says(up))
+      }
       await page.close()
     }
 

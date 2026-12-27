@@ -393,8 +393,16 @@
 .addTile:focus-visible {
   outline: none;
 }
+/* (the app's own ring, as on the tiles: the first click in a browser that shows no focus) */
+.addTile[data-current] .addBox,
 .addTile:focus-visible .addBox {
   box-shadow: var(--ready-ring);
+}
+@media (forced-colors: active) {
+  .addTile[data-current] .addBox {
+    outline: 3px solid;
+    outline-offset: 2px;
+  }
 }
 
 .more {
