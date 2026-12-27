@@ -47,6 +47,9 @@ docs/design-refs-10/
 # Mission 11 design pack (the owner's references and both computers' logs, kept out of the repo)
 docs/design-refs-11/
 
+# Mission 12 pack (the owner's references and the computers' logs, private: the repo is public)
+docs/design-refs-12/
+
 # Screenshots (npm run shots and the other shot scripts) stay out of git (the owner, 2026-12-17):
 # commit a handful only when the owner asks. docs/screens/legacy/ stays tracked: the saved old look (THEMES.md).
 docs/screens/
