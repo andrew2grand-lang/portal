@@ -177,6 +177,8 @@ pub(super) struct ClipState {
     /// The change count last looked at, and the one our own write made.
     last_seen: u64,
     stirred: Stirred,
+    /// The private copy somebody has asked to send and was told about, by its change count.
+    answered: Option<u64>,
     pub(super) told: Told,
     ignore: Option<u64>,
     reading: bool,
@@ -509,6 +511,7 @@ impl Node {
                 if auto {
                     return;
                 }
+                self.clip.answered = Some(read_at);
                 let app = from.name(source.as_deref());
                 self.say_private(&marker, source.as_deref(), app.as_deref(), None);
                 let guessed = browser::guessed(&marker);
@@ -606,7 +609,8 @@ impl Node {
     /// "Send anyway", every time (Mission 12, item 23).
     fn private_stayed(&mut self, until: Instant) {
         let Some(copy) = self.clip.before.stayed(until) else { return };
-        if !self.clip_syncing() {
+        // (Send clipboard was pressed on it: the answer has said so already, and has more ways out)
+        if !self.clip_syncing() || self.clip.answered == Some(self.clip.last_seen) {
             return;
         }
         let source = copy.source.as_deref();
