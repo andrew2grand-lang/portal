@@ -18,8 +18,8 @@ const check = (what, is, wanted) => {
 const page = await browser.newPage({ viewport: { width: 552, height: 780 } })
 page.on('pageerror', (e) => problems.push(`the page broke: ${e}`))
 await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', JSON.stringify(['send', 'clipboard', 'shelf'])))
-const show = async () => {
-  await page.goto(`${base}?mock=online&clip=mixed&os=win&still=1`)
+const show = async (more = '') => {
+  await page.goto(`${base}?mock=online&clip=mixed&os=win&still=1${more}`)
   await page.getByRole('button', { name: 'Clipboard', exact: true }).first().click()
   await page.getByRole('heading', { name: 'Copy here, paste there' }).waitFor()
   await page.waitForTimeout(500)
@@ -83,11 +83,7 @@ await page.keyboard.press('Enter')
 await page.waitForTimeout(150)
 check('with words marked in it, Enter still closes it', await open(), [])
 // A very long text shows its beginning, and says so
-await page.evaluate(() => {
-  const at = window.__TAURI_INTERNALS__
-  const ask = at.invoke
-  at.invoke = (cmd, ...rest) => (cmd === 'portal_clip_read' ? Promise.resolve({ text: 'All of it. '.repeat(5957), picture: null, more: true }) : ask(cmd, ...rest))
-})
+await show('&book=1')
 await row(FLAT).click({ position: { x: 90, y: 10 } })
 await page.waitForTimeout(200)
 check('of a very long text it says that this is the beginning', [await open(), await row(FLAT).getByText('This is the beginning. Copy gives all of it.').isVisible()], [[2], true])
