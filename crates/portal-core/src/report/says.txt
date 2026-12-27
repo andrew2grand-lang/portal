@@ -410,7 +410,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + text to transfer undo unqueue update yours
 + no answer refused no route reset turned down other version handshake timed out more
 + connection reset aborted broken pipe dropped nothing heard for the other side closed the connection it broke gone
-+ host is down unreachable network is down can't assign requested address operation timed out not permitted denied
++ no hardware address in TLS after TLS host is down unreachable network is down can't assign requested address operation timed out not permitted denied
 + permission access is denied no such file or directory os error too many open files resource busy already exists
 + is a directory not found invalid argument the process cannot access the file because it is being used by another process
 + there is not enough space on the disk no space left on device input output error bad data tls protocol certificate

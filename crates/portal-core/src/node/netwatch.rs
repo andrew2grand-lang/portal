@@ -110,7 +110,7 @@ impl Node {
         if woke {
             self.effort.woke(now);
         } else {
-            self.effort.changed(now);
+            self.effort.moved(now);
         }
         self.upgrade_tried.clear();
         self.facts.known_silent = false;

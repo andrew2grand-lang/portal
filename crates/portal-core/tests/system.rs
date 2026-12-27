@@ -242,7 +242,49 @@ async fn a_real_change_of_network_is_noticed_at_once() {
             sleep(Duration::from_millis(10)).await;
         };
         eprintln!("{what}: {line} after {:?}", changed.elapsed());
-        tokio::time::sleep(Duration::from_millis(1300)).await;
+        sleep(Duration::from_millis(1300)).await;
+    }
+}
+
+/// Can Ithmo's own tries make macOS send nothing to a computer for 20 s (Mission 12 §2)? When nobody says
+/// which hardware address belongs to an IP address, the system asks five times and then says "host is down"
+/// (64) at once, without asking (`arpt_down` in Apple's `in_arp.c`). In both of the owner's drops the
+/// connection came right as such a wait ended. One address of this computer's own network that nobody has is
+/// tried as Ithmo tries one: once a second, each try four seconds long. That Ithmo asks around first after a
+/// change of network (`effort::ASK_FIRST`) stands on this.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "tries an address of the network: only on GitHub's computers"]
+async fn five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds() {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        return; // never on somebody's own network
+    }
+    let route = run("route", &["-n", "get", "default"]);
+    let card = route.lines().find_map(|l| l.trim().strip_prefix("interface: ")).expect("a network").to_owned();
+    let own: std::net::Ipv4Addr = run("ipconfig", &["getifaddr", &card]).trim().parse().expect("an address");
+    let [a, b, c, d] = own.octets();
+    let nobody = SocketAddr::from(([a, b, c, if d < 128 { 247 } else { 11 }], 47_920));
+    let began = Instant::now();
+    let (told, mut said) = tokio::sync::mpsc::unbounded_channel();
+    let trying = tokio::spawn(async move {
+        loop {
+            let told = told.clone();
+            tokio::spawn(async move {
+                let at = Instant::now();
+                let e = portal_core::net::dial::dial(nobody, None, 4 * S).await.expect_err("nobody is there");
+                let _ = told.send((at, at.elapsed(), e.raw_os_error()));
+            });
+            sleep(S).await;
+        }
+    });
+    let mut at_once = Vec::new();
+    while began.elapsed() < 45 * S {
+        let Ok(Some((at, took, number))) = tokio::time::timeout(5 * S, said.recv()).await else { continue };
+        let at = at - began;
+        eprintln!("the try at {:4.1} s: {number:?} after {took:?}", at.as_secs_f32());
+        if number == Some(64) && took < Duration::from_millis(200) {
+            at_once.push(at);
+        }
     }
     trying.abort();
     let (first, last) = (at_once.first().copied(), at_once.iter().copied().take_while(|t| *t < 28 * S).last());

@@ -3,8 +3,10 @@
 //! way Wi-Fi does (`common/air.rs`), on loopback: real Wi-Fi is the owner's test.
 //!
 //! For every case:
-//! - bytes arrive again within 2 s of the network working (3 s after a cut of
-//!   more than a minute), counted on both sides,
+//! - bytes arrive again within 2 s of the two being able to reach each other (3 s
+//!   after a cut of more than a minute), counted on both sides. (That isn't when
+//!   the Wi-Fi is back: some routers take up to a minute until two computers on it
+//!   can. Measured at the owner's without Ithmo, Mission 12 §2),
 //! - the finished file is right,
 //! - at most 5 % is sent twice,
 //! - the screen's state changes at most twice per outage.
@@ -29,7 +31,7 @@ use tokio::time::sleep;
 
 const MB: u64 = 1024 * 1024;
 const S: Duration = Duration::from_secs(1);
-/// Bytes arrive again this soon after the network works.
+/// Bytes arrive again this soon after the two can reach each other.
 const SOON: Duration = Duration::from_secs(2);
 
 // ---- two computers with an air between them -------------------------------------------
