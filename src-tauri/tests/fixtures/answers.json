@@ -44,6 +44,7 @@
     { "cmd": "portal_pause", "args": { "transferId": "$received" }, "answer": null },
     { "cmd": "portal_resume", "args": { "transferId": "$noTransfer" }, "answer": null },
     { "cmd": "portal_resume", "args": { "transferId": "$received" }, "answer": null },
+    { "cmd": "portal_try_now", "args": { "peerId": "$stranger" }, "answer": null },
     { "cmd": "portal_continue", "args": { "transferId": "$noTransfer" }, "answer": null },
     { "cmd": "portal_continue", "args": { "transferId": "$received" }, "answer": null },
     { "cmd": "portal_send_again", "args": { "transferId": "$noTransfer" }, "refused": "There’s nothing to send again." },

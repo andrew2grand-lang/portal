@@ -109,7 +109,8 @@ function WayHead({ state, what, short }: { state: TransferState; what: string; s
   )
 }
 
-/** Cancel, and the one key beside it */
+/** Cancel, and the one key beside it. While nobody answers also "Try again now" (Mission 12 §5), on
+    their left: the two that are always there stay where they are */
 function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { session: Session; state: TransferState; disabled: boolean; plus: boolean; onCancel: () => void; cancelKey: RefObject<HTMLButtonElement | null> }) {
   const { world, dispatch } = usePortal()
   const { id } = session
@@ -137,6 +138,11 @@ function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { sess
       <Key key="cancel" ref={cancelKey} disabled={disabled} onClick={onCancel}>
         Cancel
       </Key>
+      {state.again && (
+        <Key key="again" icon={<ArrowClockwiseIcon />} disabled={disabled || session.trying} onClick={() => dispatch({ type: 'tryNow', id: session.peer })}>
+          Try again now
+        </Key>
+      )}
       {plus && <AddKey key="add" disabled={disabled} />}
     </Actions>
   )

@@ -43,14 +43,17 @@ export const scenarioList = [
   /** Receiving from a computer something waits to be sent to (Mission 05 §1.5) */
   'next',
   /** How a transfer goes when it doesn't (Mission 11 §2.8): it answers, but nothing
-      moves; the connection is gone; still, after a minute; it said goodbye; this
-      computer has no network */
+      moves; the connection is gone; nobody has answered for ten seconds; it said goodbye
+      (asleep, Ithmo closed there: Mission 12 §5), or this computer is on another network
+      (§12); this computer has no network */
   'waiting',
   'from-cloud',
   'reconnecting',
   'reconnecting-in',
   'looking',
   'asleep',
+  'closed',
+  'other-network',
   'no-network',
   /** It can't go on by itself (Mission 11 §2.7): asks here, waits there */
   'asks-gone',

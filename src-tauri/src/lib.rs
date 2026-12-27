@@ -139,7 +139,8 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
         .unwrap_or_else(|_| "info,tauri_plugin_updater=off".into());
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
-            let writer = std::io::stdout.and(std::sync::Mutex::new(file));
+            // (the same line within ten minutes is a count: Mission 12 §42)
+            let writer = std::io::stdout.and(std::sync::Mutex::new(portal_core::calm::Calm::new(file)));
             let _ = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).try_init();
         }
         Err(_) => {
@@ -230,6 +231,7 @@ pub fn run() {
             bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
+            bridge::portal_try_now,
             bridge::portal_send_again,
             bridge::portal_fix_firewall,
             bridge::portal_dismiss,

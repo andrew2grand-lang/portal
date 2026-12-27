@@ -93,8 +93,20 @@ describe('its keys', () => {
     const { keys, off } = draw([session(over)])
     return { keys: keys.filter((k) => ['Cancel', 'Pause', 'Resume', 'Send again', 'Files'].includes(k)), off }
   }
-  it.each(['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline'] as const)('%s: Cancel and Pause, and more can be added', (shown) => {
+  it.each(['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'offline'] as const)('%s: Cancel and Pause, and more can be added', (shown) => {
     expect(main({ shown, phase: shown === 'moving' || shown === 'waiting' ? 'transfer' : 'paused' }).keys).toEqual(['Files', 'Cancel', 'Pause'])
+  })
+  // Mission 12 §5. It stands beside the two that are always there, which stay where they are
+  it('“Try again now” while nobody answers, greyed while it’s being tried', () => {
+    const again = (over: Partial<Session>) => {
+      const { keys, off } = draw([session(over)])
+      return [keys.filter((k) => ['Try again now', 'Cancel', 'Pause', 'Resume'].includes(k)), off]
+    }
+    for (const shown of ['reconnecting', 'looking', 'asleep', 'closed'] as const) expect(again({ phase: 'paused', shown }), shown).toEqual([['Try again now', 'Cancel', 'Pause'], []])
+    expect(again({ phase: 'paused', shown: 'reconnecting', trying: true })[1]).toEqual(['Try again now'])
+    expect(again({ shown: 'moving' })[0]).toEqual(['Cancel', 'Pause'])
+    expect(again({ phase: 'paused', shown: 'offline' })[0]).toEqual(['Cancel', 'Pause'])
+    expect(again({ phase: 'paused', shown: 'paused_here' })[0]).toEqual(['Cancel', 'Resume'])
   })
   // Mission 11 §3.7 was found in the list of several: a transfer you paused could only be cancelled
   it('paused by you: Resume, and more can be added', () => {
