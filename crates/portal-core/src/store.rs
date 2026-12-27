@@ -91,8 +91,6 @@ pub struct Settings {
     pub show_popups: bool,
     /// …and the one that says when a copy marked private stayed here.
     pub say_not_shared: bool,
-    /// The password managers it has said that about: once each, ever.
-    pub managers_told: Vec<String>,
     /// The window-edge light while files move (Mission 08 §2.5, on by default).
     pub edge_light: bool,
     /// "Show it as": Ithmo's choice (the default), Laptop or Desktop (Mission 09 §2.3)
@@ -131,7 +129,6 @@ impl Default for Settings {
             bring_forward: true,
             show_popups: true,
             say_not_shared: true,
-            managers_told: Vec::new(),
             edge_light: true,
             device_kind: KindChoice::Auto,
             first_run: FirstRun::Welcome,

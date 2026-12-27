@@ -369,7 +369,6 @@ clipboard Clipboard sync with {computer} is on: both agreed
 clipboard Clipboard sync with {computer} is on here; waiting for {computer} to agree
 clipboard Clipboard sync is off on {computer}
 clipboard {computer} asks to sync the clipboard; it stays off unless you agree
-clipboard couldn't note that this was said once: {words}
 clipboard Not sent again: the clipboard went back to the copy before the private one
 
 # ---- Words that only turn up in {words}

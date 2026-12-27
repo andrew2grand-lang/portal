@@ -937,11 +937,12 @@ async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     assert_eq!(chose(&on), Some(true));
 }
 
-/// Mission 11 §7.1: a private copy that stayed here is said with the app's name: what its mark
-/// says, else the app that was in front when it was made; once a minute for each app, a password
-/// manager's only the first time ever, and never a background app's.
+/// A private copy that stayed here is said with the app's name: what its mark says, else the app
+/// that was in front when it was made. Every time (the owner's decision, Mission 12, item 23; it was
+/// once a minute for each app and once ever for a password manager, Mission 11 §7.1), and never a
+/// background app's.
 #[tokio::test]
-async fn not_shared_names_the_app_and_isnt_said_too_often() {
+async fn not_shared_names_the_app_and_is_said_every_time() {
     let (mut mac, mac_clip, pc, _pc_clip) = pair_up().await;
     let idp = pc.id().await;
     send_mine(&mut mac, &idp, true).await;
@@ -960,19 +961,21 @@ async fn not_shared_names_the_app_and_isnt_said_too_often() {
     };
     // Its mark says nothing, as most apps' on a Mac: the app in front, by the name people know
     let tor = "org.torproject.torbrowser";
-    assert_eq!(copied(None, tor, Some("Tor Browser")).await, ["Tor Browser marks copies as private"]);
-    assert_eq!(copied(None, tor, Some("Tor Browser")).await, [""; 0], "once a minute");
+    for _ in 0..2 {
+        assert_eq!(copied(None, tor, Some("Tor Browser")).await, ["Tor Browser marks copies as private"]);
+    }
     // Windows: the file is called firefox.exe, and the program says what it is
-    assert_eq!(copied(Some("firefox.exe"), "firefox.exe", Some("Tor Browser")).await.len(), 1, "another app");
-    // The mark comes before the app in front, which may be another one
+    assert_eq!(copied(Some("firefox.exe"), "firefox.exe", Some("Tor Browser")).await.len(), 1);
+    // The mark comes before the app in front, which may be another one. A password manager's is said
+    // the second and the third time, too
     let keepass = Some("keepassxc.exe");
-    assert_eq!(copied(keepass, "notes.exe", Some("Notes")).await, ["KeePassXC marks copies as private"]);
-    assert_eq!(copied(Some("Wispr Flow Helper.exe"), "notes.exe", Some("Notes")).await, [""; 0], "a background app");
+    for _ in 0..3 {
+        assert_eq!(copied(keepass, "notes.exe", Some("Notes")).await, ["KeePassXC marks copies as private"]);
+    }
+    for app in ["Wispr Flow Helper.exe", "svchost.exe"] {
+        assert_eq!(copied(Some(app), "notes.exe", Some("Notes")).await, [""; 0], "{app}: nobody copied that");
+    }
     assert_eq!(copied(None, "strange.exe", None).await, ["That app marks copies as private"]);
-
-    // The password manager has had its one time, for good
-    let saved = std::fs::read_to_string(mac.dir.path().join("settings.json")).unwrap();
-    assert!(saved.contains("\"managers_told\": [\n    \"keepassxc\"\n  ]"), "{saved}");
 
     // Switched off (Settings → General)
     mac.core.update_settings(SettingsPatch { say_not_shared: Some(false), ..Default::default() }).await;
@@ -980,6 +983,45 @@ async fn not_shared_names_the_app_and_isnt_said_too_often() {
     tokio::time::sleep(Duration::from_millis(2500)).await;
     let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::News(_)));
     assert!(events.is_empty() && lines.iter().any(|l| l.contains("private")), "only a line in Details: {lines:?}");
+}
+
+/// Five private copies from one app within ten seconds: five times the news, each about its own copy.
+/// (That it's one pop-up which changes is `popup/stage.rs`'s.) Send anyway sends the one it names, and an
+/// older one never.
+#[tokio::test]
+async fn five_private_copies_in_ten_seconds_are_said_five_times() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mac_clip = Arc::new(clip);
+        let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+        let theirs = pc_clip.clone();
+        let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+        let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+        pair(&mut mac, &mut pc).await;
+        let idp = pc.id().await;
+        send_mine(&mut mac, &idp, true).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let _ = mac.drain_logs_keeping(|_| true);
+        mac_clip.set_front(Some("com.bitwarden.desktop"), Some("Bitwarden"));
+        for n in 1..=5 {
+            mac_clip.copy_private_text(&format!("secret {n}"));
+            tokio::time::sleep(Duration::from_millis(2000)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+        let counts: Vec<u64> =
+            news.iter().map(|n| if let News::NotShared { count, .. } = n { *count } else { panic!("{n:?}") }).collect();
+        assert_eq!(counts.len(), 5, "{mac_clip:?}: {counts:?}");
+        assert!(counts.windows(2).all(|c| c[0] < c[1]), "each its own: {counts:?}");
+        let older = mac.core.send_private(counts[3]).await.unwrap_err();
+        assert_eq!(older, "Something else has been copied since.");
+        mac.core.send_private(counts[4]).await.unwrap();
+        arrives(&pc_clip, |r| matches!(r, Read::Private { .. })).await;
+        let there = portal_core::clip::ClipboardIo::read_marked(&*pc_clip).map(|(r, _)| r);
+        assert!(
+            matches!(&there, Some(Read::Contents { contents, .. }) if contents.text.as_deref() == Some("secret 5")),
+            "{there:?}"
+        );
+    }
 }
 
 /// "Send anyway" (Mission 11 §7.2): that one copy, read at the press, to the person's own

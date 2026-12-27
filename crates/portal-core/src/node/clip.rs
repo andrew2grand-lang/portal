@@ -181,8 +181,6 @@ pub(super) struct ClipState {
     next_id: u64,
     /// The change the watcher found the clipboard busy for, and how often.
     busy: (u64, u32),
-    /// When "Not shared" is said about a private copy (Mission 11 §7.1).
-    not_shared: clip::NotSharedGate,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
     /// Fingerprints of what arrived lately and who sent it: never sent back
@@ -586,7 +584,7 @@ impl Node {
     /// A private copy that's still there was made by a person (§7.3). When
     /// copies go somewhere they're told that this one doesn't: a line in
     /// Details (Mission 07 §4.1), and "Not shared" with the app's name and
-    /// "Send anyway" (Mission 11 §7.1; how often: `NotSharedGate`).
+    /// "Send anyway", every time (Mission 12, item 23).
     fn private_stayed(&mut self) {
         let Some(copy) = self.clip.before.stayed(Instant::now()) else { return };
         if !self.clip_syncing() {
@@ -595,14 +593,8 @@ impl Node {
         let source = copy.source.as_deref();
         let (app, key) = (copy.from.name(source), copy.from.key(source));
         self.say_private(&copy.marker, source, app.as_deref(), Some(Tone::Dim));
-        let s = self.store.settings();
-        if !s.say_not_shared || !self.clip.not_shared.allow(key, &s.managers_told, Instant::now()) {
+        if !self.store.settings().say_not_shared || clip::in_the_background(key) {
             return;
-        }
-        if let Some(manager) = key.and_then(clip::password_manager)
-            && let Err(e) = self.store.update_settings(|s| s.managers_told.push(manager))
-        {
-            self.tech("clipboard", format!("couldn't note that this was said once: {e}"));
         }
         let count = self.clip.last_seen;
         self.news(News::NotShared { app, count, guessed: browser::guessed(&copy.marker) });
@@ -1320,13 +1312,15 @@ impl Node {
 
     pub(super) fn clip_watch(&mut self) {
         self.clip.told.booked = false;
+        // (one that has stayed long enough is said, though another one is there by now)
+        self.private_stayed();
         if self.clip.reading {
             return;
         }
         let told = self.clip.told.heard.count();
         let count = self.cfg.clipboard.change_count();
         if count == self.clip.last_seen {
-            return self.private_stayed();
+            return;
         }
         self.clip.stirred.at = Instant::now();
         if self.clip.ignore == Some(count) {

@@ -640,50 +640,20 @@ pub fn app_label(source: Option<&str>) -> Option<String> {
     source.and_then(app_name).map(str::to_owned)
 }
 
-/// "Not shared" is said once per app per this long (Mission 11 §7.1).
-pub const NOT_SHARED_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Apps that mark nearly every copy private in the background, seen in the
 /// owner's Windows log: a dictation app's helper and Windows' own clipboard
 /// history (`svchost.exe`). Lower case, without `.exe`; a trailing `*` is a prefix.
 pub const BACKGROUND_APPS: &[&str] = &["wispr flow*", "svchost"];
 
-/// When "Not shared" is said about a private copy that stayed on this computer:
-/// about every one, at most once a minute per app; about one from a password
-/// manager only the first time ever, because they do this all day; never about
-/// the background apps (Mission 11 §7.1).
-#[derive(Debug, Default)]
-pub struct NotSharedGate {
-    said: std::collections::HashMap<String, std::time::Instant>,
-}
-
-impl NotSharedGate {
-    /// `app`: its id, else what people call it. `told`: the password managers it
-    /// has been said about before (`password_manager`).
-    pub fn allow(&mut self, app: Option<&str>, told: &[String], now: std::time::Instant) -> bool {
-        let key = app.map_or_else(|| "(unknown)".to_owned(), app_key);
-        let background = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
-            Some(prefix) => key.starts_with(prefix),
-            None => key == *a,
-        });
-        if background || told.contains(&key) {
-            return false;
-        }
-        let lately = self.said.get(&key).is_some_and(|t| now.saturating_duration_since(*t) < NOT_SHARED_EVERY);
-        if !lately {
-            self.said.insert(key, now);
-        }
-        !lately
-    }
-}
-
-fn app_key(app: &str) -> String {
-    app.to_ascii_lowercase().trim_end_matches(".exe").to_owned()
-}
-
-/// The name a password manager goes by in the settings, once "Not shared" has
-/// been said about it.
-pub fn password_manager(app: &str) -> Option<String> {
-    private_app(app).then(|| app_key(app))
+/// Did no person make this copy? Then nothing is said about it. About every other
+/// private copy that stayed here "Not shared" is said, each time, a password
+/// manager's too: without it there's no Send anyway (Mission 12, item 23; it was
+/// once a minute for each app, and once ever for a password manager). `app`: its
+/// id, else what people call it.
+pub fn in_the_background(app: Option<&str>) -> bool {
+    let key = app.unwrap_or_default().to_ascii_lowercase();
+    let key = key.trim_end_matches(".exe");
+    BACKGROUND_APPS.iter().any(|a| a.strip_suffix('*').map_or(key == *a, |start| key.starts_with(start)))
 }
 
 /// Apps whose copies are private whether or not they mark them (Mission 08
@@ -1018,44 +988,15 @@ mod repeat_tests {
 #[cfg(test)]
 mod not_shared_tests {
     use super::*;
-    use std::time::{Duration, Instant};
-
-    const MIN: Duration = Duration::from_secs(60);
 
     #[test]
-    fn every_private_copy_is_said_but_once_a_minute_per_app() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
-        let mut said = |app, at| gate.allow(app, &[], t0 + at);
-        let tor = Some("org.torproject.torbrowser");
-        assert!(said(tor, Duration::ZERO));
-        assert!(!said(tor, MIN / 2));
-        assert!(said(Some("firefox.exe"), MIN / 2), "each app has its own minute");
-        assert!(!said(Some("Firefox.exe"), MIN), "however its name is written");
-        // It goes on for an hour: it never falls silent
-        assert!((1..60).all(|n| said(tor, MIN * n)));
-        assert!(said(None, MIN) && !said(None, MIN + MIN / 2), "one nobody can name is one more");
-    }
-
-    #[test]
-    fn a_password_manager_is_said_once_ever() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
-        let app = Some("com.bitwarden.desktop");
-        assert!(gate.allow(app, &[], t0));
-        let told = [password_manager("com.bitwarden.desktop").expect("it is one")];
-        assert!(!gate.allow(app, &told, t0 + MIN * 100));
-        assert!(gate.allow(Some("keepass.exe"), &told, t0), "another one is news");
-        assert_eq!(
-            [password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()],
-            [Some("keepass"), None]
-        );
-    }
-
-    #[test]
-    fn apps_that_mark_copies_private_in_the_background_are_never_said() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+    fn only_apps_that_mark_copies_private_in_the_background_are_never_said() {
         // seen in the owner's Windows log: a dictation app and Windows' clipboard history
         for app in ["Wispr Flow Helper.exe", "wispr flow helper.exe", "svchost.exe", "SVCHOST.EXE"] {
-            assert!(!gate.allow(Some(app), &[], t0), "{app}");
+            assert!(in_the_background(Some(app)), "{app}");
+        }
+        for app in [Some("com.bitwarden.desktop"), Some("KeePass.exe"), Some("firefox.exe"), Some("wispr"), None] {
+            assert!(!in_the_background(app), "{app:?}");
         }
     }
 
