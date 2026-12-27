@@ -166,6 +166,14 @@ public static class Desk {
   public static void Size(long h, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, 0, 0, w, t, 0x0016); }
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
+  // What Windows sends to every window when it shuts down, restarts or logs out: may it, and then that it
+  // does. (It waits five seconds for each answer. A program that has ended doesn't answer the second one)
+  public static void EndSession(long[] windows) {
+    IntPtr answer;
+    foreach (long h in windows) SendMessageTimeout(new IntPtr(h), 0x0011, IntPtr.Zero, IntPtr.Zero, 2, 5000, out answer);
+    foreach (long h in windows) SendMessageTimeout(new IntPtr(h), 0x0016, new IntPtr(1), IntPtr.Zero, 2, 5000, out answer);
+  }
+
   // How any program has File Explorer show a file
   public static void Reveal(string path) {
     IntPtr folder = ILCreateFromPathW(System.IO.Path.GetDirectoryName(path)), item = ILCreateFromPathW(path);
@@ -245,6 +253,47 @@ function TrayIcon {
   }
 }
 
+# The file dialog that Ithmo has opened, as a screen reader finds it: the line for a name, its key, and the list
+# of what's in the folder
+$AE = [System.Windows.Automation.AutomationElement]
+function Dialog {
+  $all = Windows
+  $w = $all | Where-Object { $_.Class -eq '#32770' -and $_.Visible } | Select-Object -First 1
+  if (-not $w) { throw 'there is no file dialog' }
+  $AE::FromHandle([IntPtr][long]$w.Handle)
+}
+function Part($in, $property, $value) {
+  $found = $in.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition $property, $value))
+  if (-not $found) { throw "it has no $value" }
+  $found
+}
+function DialogItems {
+  $list = Part (Dialog) $AE::ClassNameProperty 'UIItemsView'
+  $kind = New-Object System.Windows.Automation.PropertyCondition $AE::ControlTypeProperty, ([System.Windows.Automation.ControlType]::ListItem)
+  @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $kind))
+}
+# (Windows may show a file's name without its ending)
+function DialogItem($name) {
+  $it = DialogItems | Where-Object { $_.Current.Name -eq $name -or "$name".StartsWith("$($_.Current.Name).") } | Select-Object -First 1
+  if (-not $it) { throw "'$name' is not in the file dialog's list: $((DialogItems | ForEach-Object { $_.Current.Name }) -join ', ')" }
+  $it
+}
+# Its own key (Add, Open): the first of the kind has the number 1 in every one of these dialogs
+function DialogKey {
+  $r = (Part (Dialog) $AE::AutomationIdProperty '1').Current.BoundingRectangle
+  [Desk]::Click([int]($r.X + $r.Width / 3), [int]($r.Y + $r.Height / 2), $false)
+}
+
+# Ithmo's entry in Windows' list of what starts at login, for everybody or for this person
+$RUN = 'Software\Microsoft\Windows\CurrentVersion\Run'
+$APPROVED = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+function LoginEntry {
+  foreach ($root in 'HKLM:', 'HKCU:') {
+    $line = (Get-ItemProperty -LiteralPath "$root\$RUN" -ErrorAction SilentlyContinue).$Program
+    if ($line) { return @{ root = $root; line = $line; said = (Get-ItemProperty -LiteralPath "$root\$APPROVED" -ErrorAction SilentlyContinue).$Program } }
+  }
+}
+
 function Answer($ask) {
   switch ($ask.do) {
     'windows' { return @{ windows = (Windows) } }
@@ -256,6 +305,69 @@ function Answer($ask) {
       $its = [Desk]::Kinds($one)
       foreach ($w in $its) { [Desk]::Close([long]$w[2]) }
       return @{ asked = @($its | ForEach-Object { $_[1] }) }
+    }
+    # What's in its list now, and the words on its key
+    'dialog' { return @{ items = @(DialogItems | ForEach-Object { $_.Current.Name }); key = (Part (Dialog) $AE::AutomationIdProperty '1').Current.Name } }
+    'dialog goes to' {
+      $line = Part (Dialog) $AE::AutomationIdProperty '1148'
+      if ($line.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { $line = Part $line $AE::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit) }
+      $line.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue([string]$ask.path)
+      DialogKey
+      return @{}
+    }
+    'dialog mark' {
+      $first = $true
+      foreach ($name in $ask.names) {
+        $one = (DialogItem $name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($first) { $one.Select() } else { $one.AddToSelection() }
+        $first = $false
+      }
+      Start-Sleep -Milliseconds 400
+      return @{}
+    }
+    'dialog key' { DialogKey; return @{} }
+    'dialog open' {
+      $r = (DialogItem ([string]$ask.name)).Current.BoundingRectangle
+      foreach ($i in 1, 2) { [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false) }
+      return @{}
+    }
+    # Its window in front, a click on the program in its list, and Del: "End task"
+    'task manager' {
+      $h = [Desk]::Shown('TaskManagerWindow')
+      if (-not $h.Count) { throw 'Task Manager has no window' }
+      [Desk]::WorkIn($h[0])
+      Start-Sleep -Milliseconds 700
+      $r = (Part ($AE::FromHandle([IntPtr][long]$h[0])) $AE::NameProperty ([string]$ask.name)).Current.BoundingRectangle
+      [Desk]::Click([int]($r.X + [Math]::Min(60, $r.Width / 2)), [int]($r.Y + $r.Height / 2), $false)
+      Start-Sleep -Milliseconds 500
+      [Desk]::Keys(@(0x2E))
+      return @{}
+    }
+    'login entry' {
+      $e = LoginEntry
+      return @{ line = $e.line; off = [bool]($e.said -and ($e.said[0] % 2)) }
+    }
+    # As versions up to beta.5 wrote it
+    'login entry is' { $e = LoginEntry; Set-ItemProperty -LiteralPath "$($e.root)\$RUN" -Name $Program -Value ([string]$ask.line); return @{} }
+    # "Disable" in Task Manager: a 3, and since when
+    'login entry off' {
+      $e = LoginEntry
+      if (-not (Test-Path "$($e.root)\$APPROVED")) { New-Item -Path "$($e.root)\$APPROVED" -Force | Out-Null }
+      $since = [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc())
+      New-ItemProperty -LiteralPath "$($e.root)\$APPROVED" -Name $Program -PropertyType Binary -Value ([byte[]](@(3, 0, 0, 0) + $since)) -Force | Out-Null
+      return @{}
+    }
+    # A line, started as Windows does with what's in that list: handed over as it is, quotation marks or not
+    'start line' {
+      $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = [string]$ask.line }
+      if ($made.ReturnValue) { throw "Windows couldn't start it: $($made.ReturnValue)" }
+      return @{ id = $made.ProcessId }
+    }
+    'end session' {
+      $its = Pids
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      [Desk]::EndSession([long[]]@([Desk]::Kinds($its) | ForEach-Object { $_[2] }))
+      return @{ took = [int]$clock.ElapsedMilliseconds }
     }
     'tray menu' {
       $one = New-Object 'System.Collections.Generic.HashSet[uint32]'
