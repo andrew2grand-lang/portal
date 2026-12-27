@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
-pub use imp::EndsWithUs;
+pub use imp::{EndsWithUs, is_closed_to_us};
 
 /// How long [`terminate`] waits for the process to be gone.
 pub const EXIT_WAIT_MS: u64 = 3000;
@@ -260,7 +260,18 @@ mod imp {
     }
 
     pub fn is_running(pid: u32) -> bool {
-        open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|h| h.runs())
+        // (0 is Windows' own idling)
+        pid != 0
+            && match try_open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+                Ok(h) => h.runs(),
+                // No such id: gone. Any other answer: it's there and closed to us (an administrator's, say)
+                Err(e) => e.code() != ERROR_INVALID_PARAMETER.to_hresult(),
+            }
+    }
+
+    /// Is it the system's, or an administrator's: there, and nothing more to be learned of it?
+    pub fn is_closed_to_us(pid: u32) -> bool {
+        pid != 0 && try_open(pid, PROCESS_SYNCHRONIZE).is_err_and(|e| e.code() != ERROR_INVALID_PARAMETER.to_hresult())
     }
 
     pub fn exe_path(pid: u32) -> Option<PathBuf> {
@@ -285,7 +296,14 @@ mod imp {
     }
 
     pub fn wait_for_end(pid: u32, within: Duration) -> bool {
-        let Some(h) = open(pid, PROCESS_SYNCHRONIZE) else { return !is_running(pid) };
+        let Some(h) = open(pid, PROCESS_SYNCHRONIZE) else {
+            // (it may only be looked at)
+            let until = Instant::now() + within;
+            while is_running(pid) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            return !is_running(pid);
+        };
         // SAFETY: the handle allows waiting. (It's signalled once everything the process held is let go.)
         unsafe { WaitForSingleObject(h.0, within.as_millis() as u32) == WAIT_OBJECT_0 }
     }

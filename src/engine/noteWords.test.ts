@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
 import type { Action, NoteDoes, Peer, World } from './types'
 
@@ -125,6 +125,9 @@ const every: [string, NoteWords][] = [
   ['nothing ticked', nothingTicked],
   ['not added', notAdded(1)],
   ['not added, several', notAdded(12)],
+  ['a folder not added', foldersNotAdded(1)],
+  ['folders not added', foldersNotAdded(12)],
+  ['folders that may be missing', foldersNotAdded(null)],
   ['start', startNote(true)],
   ['start, in part', startNote(false)],
   ...[

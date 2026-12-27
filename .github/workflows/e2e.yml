@@ -211,6 +211,20 @@ jobs:
       - run: npm ci
       - name: Build the app (debug, no installer)
         run: npx tauri build --debug --no-bundle
+      # Mission 12, item 32: two of the version that people have run at once, one of them is sending, and
+      # this one is started
+      - name: An older Ithmo, and a second computer it sends to (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo build -p portal-core --example peer --locked
+          gh release download v0.6.0-beta.5 --repo andrew2grand-lang/ithmo-releases --pattern '*_x64-setup.exe' --dir older
+          7z e older/*-setup.exe Ithmo.exe -oolder -y
+          ls -l older
+          echo "OLDER=$(cygpath -m "$PWD/older/Ithmo.exe")" >> "$GITHUB_ENV"
+          echo "PEER=$(cygpath -m "$PWD/target/debug/examples/peer.exe")" >> "$GITHUB_ENV"
       - name: Launch checks (Windows, macOS)
         if: runner.os != 'Linux'
         run: node e2e/launch.mjs ${{ matrix.app }}

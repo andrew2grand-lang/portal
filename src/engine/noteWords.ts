@@ -96,6 +96,16 @@ function clipRefused(a: Extract<Action, { type: 'sendClipboard' | 'sendText' }>,
 export const notAdded = (n: number): NoteWords =>
   failed('files', n === 1 ? '1 item wasn’t added' : `${n} items weren’t added`, `${n === 1 ? 'It isn’t' : 'They aren’t'} on a disk of this PC. Copy ${n === 1 ? 'it' : 'them'} there first.`)
 
+/** Windows: folders were marked in the file dialog, and something else was typed: only that was added. null: Windows
+    didn't say what was marked */
+export const foldersNotAdded = (n: number | null): NoteWords =>
+  failed(
+    'files',
+    n === null ? 'Folders may be missing' : n === 1 ? '1 folder wasn’t added' : `${n} folders weren’t added`,
+    n === null ? 'Windows didn’t say what was marked. Add folders here.' : `What you typed was added. Add ${n === 1 ? 'the folder' : 'the folders'} here.`,
+    [key('Add folder', { type: 'pickFiles', folders: true })],
+  )
+
 const nameOf = (w: World, id: DeviceId) => w.peers.find((p) => p.id === id)?.name ?? 'That computer'
 
 const logNotSaved = (a: Action, said: string | undefined) =>

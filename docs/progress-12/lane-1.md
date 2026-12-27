@@ -46,5 +46,10 @@ e2e run 52146100116: beta.5's code with only the new checks (branch `mission-12-
 - **32: an empty window comes back at most three times a minute at once,** then with a pause of 10 s and more, so that something that ends again and again isn't started without end.
 
 ## Needs the owner
+Nothing to decide. To know: when Ithmo is ended in Task Manager it can't say goodbye (Windows ends it by force 0.9 to 1.8 s after closing the window, and closing the window alone is no sign of that), so the other computer sees a connection that breaks. That's what lane 2's 10 seconds are for.
 
 ## For the next one who carries on
+- **Untested on real hardware:** all four items on the owner's own PC; the end of a real Windows session (the walk sends what Windows sends); a Mac's real logout; a phone's folder marked in "Add files".
+- **On a Mac, not seen yet:** `closing` in the walk (its `end session` sends "quit" with the reason "logging out", `e2e/lib/macos.jxa.js`), and `e2e/launch.mjs`, whose start waits for one that's ending there, too. Both run with `mac.yml`.
+- "Restart Ithmo to update" from the real beta.4 and beta.5 inside the app is the last round's. The installer over beta.4 was tried here.
+- Side branches of this lane, only for runs: `mission-12-one-try`, `mission-12-one-red` (its run says nothing), `mission-12-one-red2` (the red run of 5, 31 and 45). They can go.

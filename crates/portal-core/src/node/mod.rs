@@ -306,7 +306,7 @@ enum Cmd {
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<bool>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
@@ -621,12 +621,14 @@ impl Core {
         self.shutdown_within(why, QUIT_WITHIN).await;
     }
 
-    /// …in this time: a computer that's being shut down gives nobody longer.
-    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
+    /// …in this time: a computer that's being shut down gives nobody longer. Was it enough? The other computers
+    /// have heard goodbye, and everything is saved.
+    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) -> bool {
         // (at the same time: what's typed is written down, whatever the rest of it waits for)
         let drafts = self.drafts.clone();
         let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
+        let (done, _) = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
+        done.unwrap_or(false)
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -1343,11 +1345,12 @@ impl Node {
                         let links: Vec<Link> = self.links.values().cloned().collect();
                         let accept = self.stop();
                         self.wait_for_pause(&mut internal_rx, by).await;
-                        let (_, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
-                        if !saved.unwrap_or(false) {
+                        let (closed, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
+                        let saved = saved.unwrap_or(false);
+                        if !saved {
                             self.tech("stop", "the drive was busy: not everything was saved before it closed");
                         }
-                        let _ = done.send(());
+                        let _ = done.send(closed && saved);
                         return;
                     }
                     Some(cmd) => self.on_cmd(cmd),
@@ -2882,8 +2885,8 @@ fn local_bind_for(ifaces: &[Iface], addr: &SocketAddr) -> Option<dial::LocalBind
 /// task has ended and every link's socket is closed, so the port is free for
 /// the next app at once (Mission 08 §7.2: the launch test's first app found
 /// it still listening on Windows CI). At most 2 s: a peer that stopped
-/// reading mustn't hold up quitting.
-async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) {
+/// reading mustn't hold up quitting. True: they all are.
+async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) -> bool {
     let all = async {
         if let Some(t) = accept {
             let _ = t.await;
@@ -2893,7 +2896,7 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
         }
     };
     let within = by.saturating_duration_since(Instant::now()).min(Duration::from_secs(2));
-    let _ = tokio::time::timeout(within, all).await;
+    tokio::time::timeout(within, all).await.is_ok()
 }
 
 async fn accept_loop(
