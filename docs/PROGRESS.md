@@ -9,10 +9,11 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-1. **`mission-12-all` is where the lanes come together** (`bde16e6`, 21:20: everything of lanes 1, 2, 4 and 5, and 37 and 36 of lane 3; 1,260 window tests green). It goes to `main` when its core, window and walk are green,
-   then `mac.yml` for the first time. Its walk before (`325ffc0`): 245 of 246 on Linux (End in the grid, lane 5); on Windows the pop-up "… wants to send" didn't come (lane 4 has mended it, to be seen).
-2. **Reviews:** 1, 4 and 5 are done, each point with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac); lanes 1, 4 and 5 are mending. Lane 2's is running. Lane 3 comes when it's built.
-3. **Lane 3** has 15, 17, 7, 16, 20 and 8 left.
+1. **`mission-12-all` is where the lanes come together. `c1f5fe7` (22:20) is the first state with every item of the brief in it**; 1,298 window tests green. It goes to `main` when its core, window and walk are green, then `mac.yml` for the first time.
+   Known and in work: an advice in the Connection check (`doctor.rs`, lane 2); the message of a start that gives up lies behind other windows (lane 1).
+2. **Reviews:** 1, 2, 4 and 5 are done, each point with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac). Lanes 1, 4 and 5 have worked through theirs (what became of each point stands in their files), lane 2 is at it. Lane 3's is running.
+   The repairs are looked at once more, only they.
+3. **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
 4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
@@ -45,6 +46,7 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
+| 5⅓ | Every item of the brief is built and together on `mission-12-all`; four of five reviews done. (50 minutes of pause in it) |
 | 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
 
 ## Checks that failed once (Mission 12): none is forgotten
