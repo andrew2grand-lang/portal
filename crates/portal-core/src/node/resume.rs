@@ -612,11 +612,18 @@ impl Node {
             Asks::Changed { name: file } => {
                 format!("“{file}” changed while {APP_NAME} was closed; it waits for Send again")
             }
-            Asks::Cloud { place, files, .. } => format!(
-                "{} didn’t come from {}; the transfer with {name} waits for Try again or Send the rest",
-                super::xfer::plural(*files, "file", "files"),
-                place.name()
-            ),
+            Asks::Cloud { place, files: 1, .. } => {
+                let from = place.name();
+                format!(
+                    "One file didn’t come from {from}; the transfer with {name} waits for Try again or Send the rest"
+                )
+            }
+            Asks::Cloud { place, files: n, .. } => {
+                let from = place.name();
+                format!(
+                    "{n} files didn’t come from {from}; the transfer with {name} waits for Try again or Send the rest"
+                )
+            }
             Asks::Away { name: folder } => {
                 format!("“{folder}” isn’t there, where files are saved; what comes from {name} waits for it")
             }
