@@ -96,6 +96,12 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 - 28: pictures have no bookmark, though the drawing shows one | the Shelf keeps text only
 - 28: the words "An image" stay | they are the copy's name in Details and History too
 
+## For the main session's Mac run
+- **24:** the step `browser-markers` of `look-mac` (Chrome, Edge, Firefox, Safari; also words from a PDF). If Firefox's rows say a page, its bundle ids go into `BROWSERS` (`browser.rs`): `org.mozilla.firefox`, `app.zen-browser.zen`, `net.waterfox.waterfox`, `io.gitlab.librewolf-community.librewolf`. If they don't, it stays as it is.
+- **23, 11, 39, 38, 25:** `popup` in the walk: "sent" and "arrived" with another program in front, Ithmo in front (none), pop-ups off, both ways with the window coming forward, Received at once; and `several`: one message to two computers.
+- **18, 19, 28:** `clipboard` in the walk: Send clipboard during a send and a delivery, a PNG and a JPEG copied as files in both directions, a row that opens, the bookmark and its red Remove.
+- **3:** `idle.mjs` with `mac`: twice a second the change number has to stay inside the budget.
+
 ## Needs the owner
 - 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go? (Now: they stay, one press sends them.)
 - 19: macOS asks somebody whether an app may read their Desktop, Documents, Downloads, iCloud Drive or another drive, the first time it does. Ithmo doesn't bring that question up by itself: a picture copied there in Finder waits for Send clipboard. Once that was pressed on one, and allowed, pictures from the same place go by themselves until Ithmo is closed. Should Ithmo ask once for all of them, at a moment of its own?
