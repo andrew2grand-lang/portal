@@ -453,10 +453,10 @@ impl Node {
         lines: &[HistoryId],
         then: impl FnOnce() + Send + 'static,
     ) -> JoinHandle<()> {
-        if !moved.is_empty() {
-            if let Err(e) = self.history.moved(lines, moved) {
-                self.say("history", "Couldn’t save where a delivery is now", Some(e.to_string()), Some(Tone::Dim));
-            }
+        if !moved.is_empty()
+            && let Err(e) = self.history.moved(lines, moved)
+        {
+            self.say("history", "Couldn’t save where a delivery is now", Some(e.to_string()), Some(Tone::Dim));
         }
         let (saves, history) = (self.saves.clone(), self.history.path().to_owned());
         tokio::task::spawn_blocking(move || {

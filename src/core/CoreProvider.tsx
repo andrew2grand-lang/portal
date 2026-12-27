@@ -17,9 +17,9 @@ import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
-import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
+import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
@@ -113,7 +113,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
   /** What the core has waiting for an answer, by its last news */
-  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false })
+  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false })
   const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
     // (what it's about may be there already, and no news comes of it before it's over: a "Send again" that
@@ -198,6 +198,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         wants_to_pair: !!value.pairing && !value.pairing.mine && value.pairing.step === 'asked',
         pairing_locked: value.me.pairingLocked,
         transfer: value.transfers.some((t) => !!t.asks),
+        sent: value.transfers.some((t) => t.direction === 'out' && t.phase === 'done'),
       }
       asksNow.current = asking
       setUi((u) => {
@@ -231,7 +232,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
         if ('note' in words) note(words.note, true)
-        else say(words.said.text, undefined, true)
+        else if (!onScreen(payload.message, latest.current)) say(words.said.text, undefined, true)
       }
       // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')
     })
@@ -256,7 +257,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       (ok) => {
         if (!alive) return
         patchUi({ openAtLoginAvailable: ok })
-        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
+        if (ok) core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
       },
       unread('Couldn’t read Open at login', 'openAtLogin'),
     )
@@ -579,7 +580,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           // greyed out otherwise; CLAUDE.md, "This Mac")
           if (latest.current.settings.openAtLoginAvailable) {
             void (a.value ? enable() : disable())
-              .then(() => isEnabled())
+              .then(() => core.loginItemOn())
+              .then((on) => on ?? isEnabled())
               .then((v) => patchUi({ openAtLogin: v }))
               .catch(report)
           }
@@ -605,6 +607,15 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.saveSettings({ appearance: a.value }).catch(report)
           return
         case 'pickFiles':
+          // Windows lets people mark folders among files, and its dialog then hands over the files alone,
+          // without a word: so it's asked in the core, for everything that's marked (Mission 12, item 31)
+          if (hostSide === 'win' && !a.folders) {
+            core.pick().then((picked) => {
+              if (picked?.paths.length) takePaths(picked.paths)
+              if (picked?.leftOut) note(notAdded(picked.leftOut))
+            }, report)
+            return
+          }
           void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)
             .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)
@@ -987,6 +998,17 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     })
     return () => void off.then((f) => f())
   }, [dispatch])
+
+  // Open at login can be switched off in Task Manager, too: while Settings is open its switch shows what Windows
+  // does now, also when somebody comes back from there (Mission 12, item 45)
+  const showsLogin = ui.panel === 'settings' && ui.openAtLoginAvailable
+  useEffect(() => {
+    if (!showsLogin) return
+    const look = () => void core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => patchUi({ openAtLogin: v }), () => {})
+    look()
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [showsLogin, patchUi])
 
   // The window was closed or minimised: Windows' web view isn't told (engine/showing.ts)
   useEffect(() => {

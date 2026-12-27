@@ -92,6 +92,10 @@ function clipRefused(a: Extract<Action, { type: 'sendClipboard' | 'sendText' }>,
   return failed('clipboard', not, said ?? 'It’s still on the clipboard here.', [again(a)])
 }
 
+/** Windows: marked in the file dialog, and there's no path to them (a phone's folder, say) */
+export const notAdded = (n: number): NoteWords =>
+  failed('files', n === 1 ? '1 item wasn’t added' : `${n} items weren’t added`, `${n === 1 ? 'It isn’t' : 'They aren’t'} on a disk of this PC. Copy ${n === 1 ? 'it' : 'them'} there first.`)
+
 const nameOf = (w: World, id: DeviceId) => w.peers.find((p) => p.id === id)?.name ?? 'That computer'
 
 const logNotSaved = (a: Action, said: string | undefined) =>

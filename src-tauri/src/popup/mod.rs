@@ -3,7 +3,9 @@
 //!
 //! **Ithmo is the front app → a note in its window. It isn't → the pop-up.**
 //! `main_focused` decides, and it's never both. (What the window shows by
-//! itself, a delivery, a send or somebody's question, needs no note there.) A
+//! itself, a delivery or somebody's question, needs no note there. Of a send
+//! that's complete the window knows itself whether its screen is the one that's
+//! open: if not, it says so in its foot.) A
 //! delivery that's complete also brings the window forward, if Settings says so:
 //! that's the pop-up **and** the window (Mission 12, item 11; it was the one or
 //! the other, DECISIONS 644). The two never say it at different times: the pop-up
@@ -178,15 +180,15 @@ enum Where {
 }
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
-    let on_its_own = is_over_there(news)
-        || matches!(
-            news,
-            News::WantsToSend { .. }
-                | News::WantsToPair { .. }
-                | News::Stopped { .. }
-                | News::NothingSent { .. }
-                | News::NothingArrived { .. }
-        );
+    let on_its_own = matches!(
+        news,
+        News::Arrived { .. }
+            | News::WantsToSend { .. }
+            | News::WantsToPair { .. }
+            | News::Stopped { .. }
+            | News::NothingSent { .. }
+            | News::NothingArrived { .. }
+    );
     match () {
         _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
@@ -781,7 +783,7 @@ mod tests {
         for news in [stopped, none] {
             assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::There, Where::PopUp]);
         }
-        for news in [arrived(), sent(), wants_to_send()] {
+        for news in [arrived(), wants_to_send()] {
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);
         }
         assert_eq!(to(&wants_to_send(), false, true), Where::Forward, "“Bring Ithmo forward” is on");
@@ -797,8 +799,10 @@ mod tests {
         assert_eq!(how(&arrived(), false, false, true), (Where::PopUp, false));
         assert_eq!(how(&arrived(), false, true, false), (Where::Nowhere, true), "pop-ups are off");
         assert_eq!(how(&sent(), false, true, true), (Where::PopUp, false), "nobody has to come for that");
+        assert_eq!(how(&arrived(), true, true, true), (Where::There, false), "Ithmo is in front: its screen says it");
+        // (or a line in its foot, if another page is open: only the window knows)
+        assert_eq!(how(&sent(), true, true, true), (Where::Note, false));
         for news in [arrived(), sent()] {
-            assert_eq!(how(&news, true, true, true), (Where::There, false), "Ithmo is in front: its screen says it");
             assert_eq!(how(&news, false, false, false), (Where::Nowhere, false));
         }
     }

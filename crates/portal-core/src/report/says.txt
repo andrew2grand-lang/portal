@@ -309,11 +309,12 @@ launch still waiting for it after {n} s: giving up
 launch nobody can say whose turn it is: {words}
 launch handed over to the running Ithmo (process {n})
 launch it was ended by force right after that: starting in its place
-launch one of {n} older Ithmos that ran at the same time (process {n}): <ended|ended by force|still there>
+launch one of {n} older Ithmos that still ran (process {n}): <ended|ended by force|still there>
 launch started quietly while it runs: nothing to show
 launch asked to close from outside
 launch Quit was pressed
 launch Ithmo has ended
+launch the session is ending: goodbye said in {n} ms
 launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
 launch WebView2 doesn’t say when it ends: {words}
 launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
