@@ -132,6 +132,8 @@ async function markedAndAdded(t) {
     await opens()
     await system.ask('dialog mark', { names: [photos] })
     await system.ask('dialog type', { text: note })
+    const { names: marked } = await system.ask('dialog marked')
+    if (!marked.includes(photos)) throw new Error(`the folder isn’t marked any more once something is typed: ${marked.join(', ') || 'nothing is'}`)
     await system.ask('dialog key')
     await until('the file is on the send list', async () => (await page.on('1 item')) && !(await system.picker()), 10_000)
     await until('it says that a folder wasn’t added', () => page.says('1 folder wasn’t added'))

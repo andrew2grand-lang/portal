@@ -331,6 +331,7 @@ enum Cmd {
     Resume(TransferId),
     UnqueueNext(NextId),
     ShelfAdd(String, String, bool, oneshot::Sender<Result<(), String>>),
+    IsPrivateCopy(String, oneshot::Sender<bool>),
     ShelfEdit(
         ShelfId,
         Option<String>,
@@ -400,10 +401,9 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
-        let data_dir = cfg.data_dir.clone();
-        let node = Node::new(cfg, events_tx).await?;
+        let drafts = Arc::new(Drafts::open(&cfg.data_dir, draft::PAUSE));
+        let node = Node::new(cfg, events_tx, drafts.clone()).await?;
         tokio::spawn(node.run(cmd_rx));
-        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
         Ok((Core { tx: cmd_tx, drafts }, events_rx))
     }
 
@@ -714,6 +714,13 @@ impl Core {
         self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// Is this what's on the clipboard as a private copy, or was a moment ago?
+    /// Asked when something is pasted into a note, which is locked then:
+    /// before a word of it is written down (`crate::draft`).
+    pub async fn is_private_copy(&self, text: &str) -> bool {
+        self.call(|tx| Cmd::IsPrivateCopy(text.into(), tx)).await.unwrap_or(false)
+    }
+
     /// Renames or edits a Shelf item.
     pub async fn shelf_edit(&self, id: &ShelfId, name: Option<String>, text: Option<String>) -> Result<Edited, String> {
         self.shelf_edit_page(id, name, text, None, None).await
@@ -1016,6 +1023,8 @@ enum Internal {
     },
     /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
     PictureBeside(TransferId, u64, crate::clip::Print),
+    /// Copy on a delivery is about to put these files there.
+    PuttingFiles(crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -1124,6 +1133,8 @@ struct Node {
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
     saves: crate::desk::Saves,
+    /// What's typed for the Shelf and not kept yet
+    drafts: Arc<Drafts>,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
     /// Test fault: (cut after this many bytes, already cut).
@@ -1169,7 +1180,7 @@ struct DoctorFacts {
 }
 
 impl Node {
-    async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>) -> crate::Result<Self> {
+    async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>, drafts: Arc<Drafts>) -> crate::Result<Self> {
         let identity = Identity::load_or_create(&cfg.data_dir)?;
         let mut store = Store::open(&cfg.data_dir)?;
         // A test build always gets the next test builds (Mission 10 §8: the switch is hidden
@@ -1336,6 +1347,7 @@ impl Node {
             kept_back: Vec::new(),
             journal,
             saves,
+            drafts,
             history,
             cut,
             cloud,
@@ -2038,15 +2050,15 @@ impl Node {
             // clipboard, so not on this task; and it reads only a marked
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
-                let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
-                let held = self.held_text();
+                let (tx, private_copy) = (self.internal_tx.clone(), self.private_copy());
                 tokio::task::spawn_blocking(move || {
-                    let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = held(&text)
-                        || io.is_marked()
-                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = private_copy(&text);
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
+            }
+            Cmd::IsPrivateCopy(text, reply) => {
+                let private_copy = self.private_copy();
+                tokio::task::spawn_blocking(move || reply.send(private_copy(&text)));
             }
             Cmd::ShelfEdit(id, name, text, private, seen, reply) => {
                 let _ = reply.send(self.shelf_edit(&id, name, text, private, seen));
@@ -2187,13 +2199,14 @@ impl Node {
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
+            Internal::PuttingFiles(print) => self.putting_files(print),
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::PictureBeside(tid, count, picture) => {
                 let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
                 self.on_picture_beside(count, picture, from);
             }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
+                self.on_clip_copied(count, before::There::Copy(before::Parts::of_files(&copied)));
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }

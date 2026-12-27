@@ -257,8 +257,10 @@ impl Node {
         self.next.listed.remove(&peer);
         let paths: Vec<PathBuf> = plan_order(&joining).flat_map(|n| n.paths.clone()).collect();
         let at = joining.iter().map(|n| n.at).min().unwrap_or_default();
+        let round = joining.iter().find_map(|n| n.round);
         self.next.joining.extend(joining);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.round = t.round.or(round);
         t.joined = Some(Joined { before: planned.size(), ids: ids.clone(), at, paths: paths.clone() });
         t.paths.extend(paths);
         t.set_plan(all.clone());
@@ -299,9 +301,9 @@ impl Node {
         t.off.keep_below(before.files as u64);
         t.paths.truncate(t.paths.len().saturating_sub(paths.len()));
         t.set_plan(rest.clone());
-        let (peer, name, state) = (t.peer.clone(), t.peer_name.clone(), t.to_save(&rest));
+        let (peer, name, state, round) = (t.peer.clone(), t.peer_name.clone(), t.to_save(&rest), t.round);
         let id = ids.first().copied().unwrap_or(NextId(0));
-        self.next.items.push(NextUp { alone: true, ..NextUp::new(id, peer.clone(), paths, at) });
+        self.next.items.push(NextUp { alone: true, round, ..NextUp::new(id, peer.clone(), paths, at) });
         self.next.joining.retain(|n| !ids.contains(&n.id));
         self.say(
             "next",
@@ -418,18 +420,21 @@ impl Node {
             let round = t.round;
             let of_it = |t: &&Transfer| t.tid == tid || (round.is_some() && t.round == round);
             let all: Vec<&Transfer> = self.transfers.iter().filter(is_out).filter(of_it).collect();
-            if all.iter().any(|t| t.active() || t.goes_on()) {
+            // (one that was busy gets it after what it's getting; one that has gone away since isn't waited for)
+            let waits = |n: &NextUp| n.round.is_some() && n.round == round && self.link_for(&n.peer).is_some();
+            let mut next = self.next.items.iter().chain(&self.next.joining);
+            if all.iter().any(|t| t.active() || t.goes_on()) || next.any(waits) {
                 continue;
             }
-            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(t)).collect();
+            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(t) && !t.said_sent).collect();
             let to = done.iter().map(|t| t.peer_name.clone()).collect();
-            // (the one with the most missing: what's said is true of each of them)
-            let missing = |t: &Transfer| t.missed_in_all().files;
-            let Some(t) = done.iter().copied().reduce(|a, b| if missing(b) > missing(a) { b } else { a }) else {
-                continue;
-            };
+            // (the one with the most missing, and with nothing that only that computer got before:
+            // what's said is true of each of them)
+            let rank = |t: &&Transfer| (std::cmp::Reverse(t.missed_in_all().files), t.parts().len());
+            let Some(t) = done.iter().copied().min_by_key(rank) else { continue };
             let (what, part, moved) = t.all_of_it();
-            let news = News::Sent { transfer: t.tid, to, what, part, moved };
+            let each = done.iter().map(|t| t.tid).collect();
+            let news = News::Sent { transfer: t.tid, each, to, what, part, moved };
             let tids: Vec<TransferId> = all.iter().map(|t| t.tid).collect();
             for t in self.transfers.iter_mut().filter(|t| tids.contains(&t.tid)) {
                 t.said_sent = true;

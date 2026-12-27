@@ -55,6 +55,9 @@ pub struct NextUp {
     /// taken off (Mission 12 §17); until then it's its place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<u32>,
+    /// Sent to several computers in one go: the same round as with the others (`say_sent`).
+    #[serde(skip)]
+    pub round: Option<TransferId>,
 }
 
 /// A number for one thing that was added, the same for as long as it's here (`proto::AddedThing`).
@@ -62,7 +65,7 @@ const PLACES: u32 = 20;
 
 impl NextUp {
     pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
-        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, places: Vec::new() }
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, places: Vec::new(), round: None }
     }
 
     /// Each thing, by its number.
@@ -202,7 +205,7 @@ impl Node {
     }
 
     /// Files for a busy device: they go next, or join what goes there already.
-    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>) {
+    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>, round: Option<TransferId>) {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
         let text = match self.active_with(&peer) {
@@ -210,7 +213,7 @@ impl Node {
             _ => format!("Next for {name}: it starts when the current transfer finishes"),
         };
         let n = NextUp::new(NextId(self.next_id), peer.clone(), paths, self.queue_clock());
-        self.next.items.push(n);
+        self.next.items.push(NextUp { round, ..n });
         self.say("next", text, None, None);
         self.next_changed(&peer);
     }

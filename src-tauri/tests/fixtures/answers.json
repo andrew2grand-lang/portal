@@ -105,6 +105,7 @@
     { "cmd": "portal_shelf_reveal", "args": { "id": "$shelf" }, "answer": null },
     { "cmd": "portal_shelf_undo", "args": {}, "answer": null, "changes": true },
     { "cmd": "portal_draft", "args": {}, "answer": { "note": "", "changes": [] } },
+    { "cmd": "portal_is_private_copy", "args": { "text": "Milk, eggs" }, "answer": false },
     { "cmd": "portal_keep_draft", "args": { "draft": { "note": "one\n\ntwo", "changes": [] } }, "answer": true },
     { "cmd": "portal_draft", "args": {}, "answer": { "note": "one\n\ntwo", "changes": [] } },
     { "cmd": "portal_keep_draft", "args": { "draft": { "note": "", "changes": [] } }, "answer": true },

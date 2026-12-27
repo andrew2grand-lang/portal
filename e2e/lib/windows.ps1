@@ -198,6 +198,20 @@ public static class Desk {
   }
 
   [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr SendText(IntPtr h, uint m, IntPtr w, string text);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr w, StringBuilder text);
+  // The words in a plain message box
+  public static string Says(long box) {
+    var all = new StringBuilder();
+    IntPtr h = IntPtr.Zero;
+    while ((h = FindWindowEx(new IntPtr(box), h, "Static", null)) != IntPtr.Zero) {
+      var text = new StringBuilder(1024);
+      GetText(h, 0x000D, new IntPtr(1024), text);
+      all.Append(text);
+    }
+    return all.ToString();
+  }
+  // Is this one of ours one of those that stay above all ordinary windows?
+  public static bool StaysAbove(long h) { return (GetWindowLong(new IntPtr(h), -20) & 0x8) != 0; }
   public static void Type(long h, string text) { SendText(new IntPtr(h), 0x000C, IntPtr.Zero, text); }
 
   // Pressed together, wherever the keyboard is: what a global shortcut listens to
@@ -341,15 +355,14 @@ function Answer($ask) {
       return @{}
     }
     'dialog key' { DialogKey; return @{} }
+    # What's marked in its list now
+    'dialog marked' { return @{ names = @(DialogItems | Where-Object { $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } | ForEach-Object { $_.Current.Name }) } }
     # Typed into its line, and its key isn't pressed
     'dialog type' { [Desk]::Type((Numbered '1148' 'Edit').Current.NativeWindowHandle, [string]$ask.text); return @{} }
     # The keyboard is on this one in its list
     'dialog focus' { (DialogItem ([string]$ask.name)).SetFocus(); Start-Sleep -Milliseconds 200; return @{} }
-    # What a plain message box says
-    'message' {
-      $text = New-Object System.Windows.Automation.PropertyCondition $AE::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Text)
-      return @{ says = @((Dialog).FindAll([System.Windows.Automation.TreeScope]::Descendants, $text) | ForEach-Object { $_.Current.Name }) -join ' ' }
-    }
+    # What a plain message box of Ithmo's says, and whether it stays above the other windows
+    'message' { return @{ says = [Desk]::Says([long]$ask.handle); above = [Desk]::StaysAbove([long]$ask.handle) } }
     'dialog open' {
       $r = (DialogItem ([string]$ask.name)).Current.BoundingRectangle
       foreach ($i in 1, 2) { [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false) }
@@ -499,6 +512,21 @@ function Answer($ask) {
         foreach ($i in [Desk]::Lines([long]$h)) { $items += @{ name = $i[0]; on = $i[1]; x = $i[2]; y = $i[3] } }
       }
       return @{ items = $items; menus = $open.Count }
+    }
+    'browser menu' {
+      # A browser draws its menus itself: their lines, as Windows tells them to a screen reader
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $auto = [System.Windows.Automation.AutomationElement]
+      $line = New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
+      $items = @()
+      foreach ($w in $auto::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($w.Current.ClassName -notlike 'Chrome_WidgetWin*' -and $w.Current.ClassName -notlike 'Mozilla*') { continue }
+        foreach ($i in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $line)) {
+          $r = $i.Current.BoundingRectangle
+          if ($r.Width -gt 1 -and $r.Height -gt 1) { $items += @{ name = $i.Current.Name; x = [int]($r.X + $r.Width / 2); y = [int]($r.Y + $r.Height / 2) } }
+        }
+      }
+      return @{ items = $items }
     }
     'picture' {
       # (all of the screen, or a piece of it)

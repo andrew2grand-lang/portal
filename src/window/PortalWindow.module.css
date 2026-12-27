@@ -151,6 +151,16 @@
     max-width: none;
   }
 }
+/* …also five, up to where there's room for them as they are: their pictures give way, not their names */
+@media (min-width: 900px) and (max-width: 1010px) {
+  .picks > .pick:nth-last-child(5):first-child,
+  .picks > .pick:nth-last-child(5):first-child ~ .pick {
+    --pick-tile: 34px;
+    flex-basis: var(--pick-min-narrow);
+    gap: 8px;
+    padding-inline: 7px 5px;
+  }
+}
 .pick:hover:not([data-on]):not([data-off]) {
   background: var(--pick-hover-bg);
 }

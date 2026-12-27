@@ -176,7 +176,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     if (el && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
   }, [note?.text])
 
-  const copies = usePrivateCopy(!!note?.private)
+  const copies = usePrivateCopy(!!note?.private, id)
   const secret = !!note?.private && !shown
   const label = item?.private ? 'this private item' : 'this item'
   const says = long

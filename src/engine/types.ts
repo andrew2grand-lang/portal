@@ -509,6 +509,8 @@ export interface ClipItem {
 export interface ClipWhole {
   text?: string | null
   picture?: string | null
+  /** The text goes on: this is only its beginning */
+  more?: boolean
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
@@ -642,7 +644,7 @@ export interface World {
   searchStartedAt: number
   panel: Panel | null
   /** Received came over this page: Done leads back to it (Mission 12, item 10) */
-  back?: Panel
+  back?: Panel | 'send'
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */
@@ -761,6 +763,8 @@ export type Action =
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
   /** A delivery is done, and a page is open: Received comes over it */
   | { type: 'showReceived' }
+  /** A delivery is done, and something else has the screen: a note says so */
+  | { type: 'sayArrived'; id: TransferId }
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }

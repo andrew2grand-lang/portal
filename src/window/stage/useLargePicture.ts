@@ -18,14 +18,15 @@ export function useLargePicture(path: string | null, frame: { w: number; h: numb
     }
   }, [path])
   const mine = path && has?.path === path ? has : null
-  const small = !!mine?.size && !!frame && !largeEnough(mine.size, frame)
+  const enough = (size: { w: number; h: number }) => !frame || largeEnough(size, frame, window.devicePixelRatio)
+  const small = !!mine?.size && !enough(mine.size)
   return {
     url: small ? null : (mine?.url ?? null),
     /** It's there, this large: false if that isn't enough */
     came: (img: HTMLImageElement) => {
       const size = { w: img.naturalWidth, h: img.naturalHeight }
       setHas((h) => (h?.path === path ? { ...h, size } : h))
-      return !frame || largeEnough(size, frame)
+      return enough(size)
     },
   }
 }

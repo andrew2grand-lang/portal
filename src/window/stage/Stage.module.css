@@ -237,6 +237,10 @@
   text-wrap: balance;
   overflow-wrap: break-word;
 }
+/* (the keyboard is brought there when what had it is gone, `focusTitle`: it's nothing to press) */
+.title:focus {
+  outline: none;
+}
 
 .sub {
   max-width: 50ch;
@@ -3026,6 +3030,11 @@ button.success:focus-visible {
   white-space: pre-wrap;
   cursor: text;
   user-select: text;
+}
+.clipMore {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
 }
 .clipPicture {
   grid-column: 1 / -1;

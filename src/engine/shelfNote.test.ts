@@ -31,6 +31,7 @@ import {
   noteKept,
   openChange,
   pageOf,
+  pasted,
   pickUp,
   putDown,
   shapeOf,
@@ -48,6 +49,10 @@ const A = shelfId('a'.repeat(32))
 const B = shelfId('b'.repeat(32))
 
 beforeEach(forgetWriting)
+
+const NOTHING = { note: '', changes: [] }
+/** Items on the Shelf that aren't private */
+const on = (...ids: (typeof A)[]) => ids.map((id) => ({ id, private: false }))
 
 describe('64 KB, as the core counts them', () => {
   it('is the core’s own limit', () => {
@@ -247,7 +252,6 @@ describe('while the core is keeping it', () => {
 
 describe('what isn’t private is on this computer while it’s typed (Mission 12, item 27)', () => {
   const was = { text: 'Flat 3, 18 Example Road', private: false, stamp: 1 }
-  const NOTHING = { note: '', changes: [] }
   const stops: (() => void)[] = []
   afterEach(() => stops.splice(0).forEach((stop) => stop()))
   /** A core that has it written when it's told to say so */
@@ -286,6 +290,36 @@ describe('what isn’t private is on this computer while it’s typed (Mission 1
     expect(said.slice(1)).toEqual([{ note: 'Milk', changes: [] }])
     await answer()
     expect(said).toHaveLength(2)
+  })
+  it('something is pasted: nothing is handed over before it’s known whether that’s a private copy; one is locked', async () => {
+    const { said, keep, answer } = slow()
+    stops.push(keepDrafts(keep, NOTHING))
+    for (const [text, secret] of [['Milk', false], ['Milk hunter2', true]] as const) {
+      let tell: (secret: boolean) => void = () => {}
+      const before = said.length
+      pasted(new Promise((r) => (tell = r)), text.split(' ').at(-1)!)
+      writeNote({ text })
+      expect(said).toHaveLength(before)
+      tell(secret)
+      await vi.waitFor(() => expect(said).toHaveLength(before + 1))
+      await answer()
+    }
+    expect(said).toEqual([{ note: 'Milk', changes: [] }, NOTHING])
+    expect(writing().note).toEqual({ text: 'Milk hunter2', private: true })
+  })
+  it('…into an item’s page as well; what’s gone again by then locks nothing, and no answer is none', async () => {
+    openChange(A, was)
+    const yes = Promise.resolve(true)
+    pasted(yes, 'hunter2', A)
+    writeChange({ text: 'Flat hunter2' })
+    await yes
+    await vi.waitFor(() => expect(writing().change?.private).toBe(true))
+    pasted(yes, 'hunter2')
+    pasted(Promise.reject(new Error('stopped')), 'Milk')
+    writeNote({ text: 'Milk' })
+    await new Promise((r) => setTimeout(r))
+    expect(writing().note).toEqual({ text: 'Milk', private: false })
+    expect(draftOf(writing()).note).toBe('Milk')
   })
   it.each([
     ['kept', () => noteKept({ text: 'Milk', private: false })],
@@ -495,49 +529,84 @@ describe('a page that’s made small keeps what isn’t saved', () => {
   })
   it('removed here: the change goes with it. Clear Shelf: all of them', () => {
     for (const ids of [[A], null]) {
-      itemsAre([A])
+      itemsAre(on(A))
       openChange(A, was)
       writeChange({ text: 'Flat 4' })
       putDown()
       forgetChanges(ids)
-      itemsAre([])
+      itemsAre(on())
       expect([isUnsaved(A), writing().note.text]).toEqual([false, ''])
     }
   })
   it('removed on another computer: what was typed goes into the box, under what’s there', () => {
-    itemsAre([A, B])
+    itemsAre(on(A, B))
     writeNote({ text: 'Milk' })
     openChange(A, was)
     writeChange({ text: 'Flat 4' })
     putDown()
-    itemsAre([B])
+    itemsAre(on(B))
     expect([isUnsaved(A), writing().note]).toEqual([false, { text: 'Milk\n\nFlat 4', private: false }])
     // …and with its page open, once that’s made small (until then the page says so, and has the key that keeps it)
     openChange(B, { ...other, private: true })
     writeChange({ text: 'hunter2' })
-    itemsAre([])
+    itemsAre(on())
     expect(writing().change?.text).toBe('hunter2')
     putDown()
     expect(writing().note).toEqual({ text: 'Milk\n\nFlat 4\n\nhunter2', private: true })
     expect(draftOf(writing())).toEqual({ note: '', changes: [] })
   })
   it('…one whose lock alone was turned has nothing to keep', () => {
-    itemsAre([A])
+    itemsAre(on(A))
     openChange(A, was)
     writeChange({ private: true })
     putDown()
-    itemsAre([])
+    itemsAre(on())
     expect([isUnsaved(A), writing().note.text]).toEqual([false, ''])
+  })
+  // (the review of Mission 12: both texts stayed in the draft's file, Quit didn't ask, and the page showed it readable)
+  it('locked on another computer: what waits is private at once, isn’t written down, and an end asks', () => {
+    itemsAre(on(A, B))
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    putDown()
+    expect([draftOf(writing()).changes.length, wouldBeLost()]).toEqual([1, false])
+    itemsAre([{ id: A, private: true }, ...on(B)])
+    expect([draftOf(writing()), wouldBeLost()]).toEqual([NOTHING, true])
+    pickUp(A)
+    expect(writing().change).toMatchObject({ text: 'Flat 4', private: true, was: { private: true } })
+    // …and brought back after a start, whichever is there first
+    for (const first of [true, false]) {
+      forgetWriting()
+      const [items, back] = [() => itemsAre([{ id: A, private: true }]), () => bringBack({ note: '', changes: [{ id: A, text: 'Flat 4', was }] })]
+      for (const act of first ? [items, back] : [back, items]) act()
+      expect(draftOf(writing())).toEqual(NOTHING)
+    }
+  })
+  it('…with its page open: what was typed is under the lock at once; one that’s only read goes back to its dots', () => {
+    itemsAre(on(A))
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    itemsAre([{ id: A, private: true }])
+    expect([writing().change?.private, draftOf(writing())]).toEqual([true, NOTHING])
+    forgetWriting()
+    itemsAre(on(A))
+    openChange(A, was)
+    itemsAre([{ id: A, private: true }])
+    expect(writing().change).toBeNull()
+    // (one that was private when it was opened stays readable for whoever revealed it)
+    openChange(A, { ...was, private: true })
+    itemsAre([{ id: A, private: true }])
+    expect(writing().change?.text).toBe(was.text)
   })
   it('back after a start, and its item is gone: in the box, whichever is there first', () => {
     const draft = { note: 'Milk', changes: [{ id: A, text: 'Flat 4', was }] }
     bringBack(draft)
     // (nobody knows yet what’s on the Shelf)
     expect(isUnsaved(A)).toBe(true)
-    itemsAre([B])
+    itemsAre(on(B))
     expect(writing().note.text).toBe('Milk\n\nFlat 4')
     forgetWriting()
-    itemsAre([B])
+    itemsAre(on(B))
     bringBack(draft)
     expect(writing().note.text).toBe('Milk\n\nFlat 4')
   })

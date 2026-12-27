@@ -285,6 +285,7 @@ pub fn run() {
             bridge::portal_update_check,
             bridge::portal_writing,
             bridge::portal_draft,
+            bridge::portal_is_private_copy,
             bridge::portal_keep_draft,
             bridge::portal_quit,
             bridge::portal_update_restart,
