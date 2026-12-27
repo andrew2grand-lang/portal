@@ -3,9 +3,9 @@
    it's one screen, "Sending to …": what changes on it is the line under the title, the numbers and
    the keys (§3). */
 import { existsSync, statSync, symlinkSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { mac } from '../lib/app.mjs'
+import { mac, win } from '../lib/app.mjs'
 import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
 import { arrived, cancels, CHANGED, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
 
@@ -59,6 +59,46 @@ export async function sendList(t) {
     await picks(t, 'Add files', false)
     await picks(t, 'Add folder', true)
   })
+  if (win) await markedAndAdded(t)
+}
+
+/** Windows' own dialog lets one mark folders among files, and hands over the files alone, without a word (the
+    owner, 26 Dec: "It was four things that I selected, and I only got three"). What's marked is what's added */
+async function markedAndAdded(t) {
+  const { page, check, system, files } = t
+  const four = [files.file('Marked/plan of the house.pdf', 3000), files.file('Marked/note.txt', 100), files.folder('Marked/Photos', { 'garden.jpg': 5000 }), files.folder('Marked/Bills', { 'may.txt': 10, 'june.txt': 10 })]
+  const [plan, note, photos, bills] = four.map((p) => basename(p))
+  const opens = async () => {
+    await page.press('Add files', 'the system’s dialog opens', () => system.picker(), { ms: 15_000 })
+    await system.ask('dialog goes to', { path: dirname(four[0]) })
+    await until('it shows the folder with the four', async () => (await system.ask('dialog')).items.length === 4, 10_000)
+  }
+  for (const [what, marked] of [
+    ['two files', [plan, note]],
+    ['a file and two folders', [plan, photos, bills]],
+    ['two folders', [photos, bills]],
+    ['a folder alone', [photos]],
+    ['one file', [note]],
+  ])
+    await check(`Add files: ${what} marked, and all of it is added`, async () => {
+      // (one that a check before left open would hold up everything after it)
+      if (await system.picker()) await system.closePicker()
+      await opens()
+      await system.ask('dialog mark', { names: marked })
+      await system.ask('dialog key')
+      await until('they’re on the send list', async () => (await page.on(marked.length === 1 ? '1 item' : `${marked.length} items`)) && !(await system.picker()), 10_000)
+      for (const name of marked) if (!(await page.says(name.split('.')[0]))) throw new Error(`${name} isn’t on it`)
+      await t.home()
+    })
+  await check('Add files: a folder that’s double-clicked opens, and what’s typed counts', async () => {
+    await opens()
+    await system.ask('dialog open', { name: bills })
+    await until('the folder is open', async () => (await system.ask('dialog')).items.length === 2, 10_000)
+    await system.ask('dialog goes to', { path: join(dirname(four[0]), bills, 'may.txt') })
+    await until('the file that was typed is on the send list', async () => (await page.on('1 item')) && (await page.says('may')) && !(await system.picker()), 10_000)
+    await t.home()
+  })
+  if (await system.picker()) await system.closePicker()
 }
 
 export async function sending(t) {
@@ -81,6 +121,8 @@ export async function sending(t) {
 
   for (const [what, make] of [
     ['one file', () => [files.file('letter.pdf', 300_000)]],
+    // (one of the things the owner saw work: it goes as it is, nobody looks into it)
+    ['a zip', () => [files.file('Invoices 2026.zip', 2 * MB)]],
     ['a folder', () => [files.folder('Kitchen', { 'plan.pdf': 200_000, 'photos/before.jpg': 1_500_000, 'photos/empty.txt': 0, 'photos/old/really old.txt': 10 })]],
     ['a mix', () => [files.file('song.mp3', 4 * MB), files.folder('Garden', { 'list.txt': 500, 'bed/roses.txt': 40 }), files.file('täglich – notes (1).txt', 90)]],
   ]) {
