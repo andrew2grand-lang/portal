@@ -10,7 +10,9 @@
 //   - the first delivery ever: where files go, with the path of what's chosen; Done is an answer
 //     too, and Help's key brings the question back;
 //   - whatever is chosen, only the words change: the cards stay where they are;
-//   - Settings has the same three pictures, and each saves what it says.
+//   - Settings has the same three pictures, and each saves what it says;
+//   - a delivery that's done shows from every page (Mission 12, item 10), not in the middle of somebody's
+//     typing or press, and Done leads back to that page as it was.
 // The core's own side is tested in crates/portal-core/tests/{copy,put_away}.rs.
 //
 // Usage: node scripts/with-dev-server.mjs scripts/received.mjs [--engine=chrome|webkit|msedge] [--only=words of a case]
@@ -290,8 +292,6 @@ const CASES = [
       attempt(no, async () => {
         await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await page.getByRole('button', { name: 'Help', exact: true }).click()
-        const question = page.getByRole('button', { name: 'How do I see the tips again?' })
-        await question.click()
         await asked(page)
         await page.getByRole('button', { name: 'Show tips again' }).click()
         await page.waitForTimeout(100)
@@ -378,6 +378,106 @@ const CASES = [
       } catch (e) {
         no(String(e).split('\n')[0])
       }
+    },
+  },
+  // Mission 12, item 10
+  ...[
+    ['Settings, on its Devices tab', async (page) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices' }).click()
+    }, (page) => page.getByRole('tab', { name: 'Devices', selected: true })],
+    ['Clipboard', (page) => page.getByRole('button', { name: 'Clipboard', exact: true }).first().click(), (page) => page.locator('[data-stage-view="clipboard"]')],
+    ['the Shelf, with an item’s page open', async (page) => {
+      await page.getByRole('button', { name: 'Shelf', exact: true }).first().click()
+      await page.getByRole('button', { name: 'Open this item', exact: true }).first().click()
+      await page.getByRole('heading', { name: 'Edit note' }).click() // (out of the text)
+      await page.evaluate(() => document.activeElement?.blur())
+    }, (page) => page.getByRole('dialog', { name: 'Edit note' })],
+    ['Help, with an answer open, scrolled', async (page) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Help', exact: true }).first().click()
+      await page.getByRole('button', { name: 'What is the Shelf?' }).click()
+      await page.evaluate(() => (document.querySelector('[data-stage-view] [class*="paneBody"]').scrollTop = 260))
+    }, (page) => page.getByText('A place to keep text you’ll want again.')],
+    ['Details', (page) => page.getByRole('button', { name: 'Details', exact: true }).first().click(), (page) => page.locator('[data-stage-view="details"]')],
+    ['History', (page) => page.getByRole('button', { name: 'History', exact: true }).first().click(), (page) => page.getByRole('heading', { name: 'History', exact: true })],
+  ].map(([where, goes, there]) => ({
+    name: `it comes over ${where}, and Done leads back`,
+    query: '&shelf=1&clip=history&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      const place = () => page.evaluate(() => [...document.querySelectorAll('[class*="paneBody"], [class*="setScroll"]')].filter((el) => el.offsetParent).map((el) => el.scrollTop).join())
+      await goes(page)
+      await there(page).waitFor({ timeout: 3000 })
+      await page.waitForTimeout(500)
+      const was = await place()
+      await page.evaluate(() => window.__mock.finish())
+      const done = page.getByRole('heading', { name: 'Received', exact: true })
+      await done.waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.waitForTimeout(700)
+      if (await there(page).isVisible()) no('the page is still there, too')
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await there(page).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
+      await page.waitForTimeout(500) // (it fades out)
+      if (await done.isVisible()) no('Received is still there')
+      if ((await place()) !== was) no(`it was scrolled to ${was}, and is at ${await place()}`)
+      // …and there it stays, as a page like any other: Esc closes it
+      await page.waitForTimeout(400)
+      if (!(await there(page).isVisible())) no('the page goes again')
+    },
+  })),
+  {
+    name: 'it waits for somebody who types a name, and the name is still there',
+    query: '&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      const done = page.getByRole('heading', { name: 'Received', exact: true })
+      const name = page.getByRole('textbox', { name: 'New name' })
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices' }).click()
+      await page.getByRole('button', { name: /^More for / }).first().click()
+      await page.getByRole('menuitem', { name: 'Rename…' }).click()
+      await name.fill('')
+      await page.keyboard.type('Studio')
+      await page.evaluate(() => window.__mock.finish())
+      await page.waitForTimeout(3200)
+      if (await done.count()) return no('it comes in the middle of a name')
+      await page.keyboard.type(' two')
+      if ((await name.inputValue()) !== 'Studio two') no('typing went on somewhere else')
+      // A press on something else is still that press
+      const tab = page.getByRole('tab', { name: 'Received files' })
+      await tab.hover()
+      await page.mouse.down()
+      await page.waitForTimeout(500)
+      if (await done.count()) no('it comes between the press and letting go')
+      await page.getByRole('heading', { level: 3 }).first().hover()
+      await page.mouse.up()
+      await done.waitFor({ timeout: 2000 }).catch(() => no('it doesn’t come once the field is left'))
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await name.waitFor({ timeout: 1500 }).catch(() => no('back in Settings, the name’s field is gone'))
+      if ((await name.inputValue()) !== 'Studio two') no(`the typed name is “${await name.inputValue()}”`)
+    },
+  },
+  {
+    name: 'it waits for a card that asks something',
+    query: '&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      const done = page.getByRole('heading', { name: 'Received', exact: true })
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Change', exact: true }).first().click()
+      const card = page.locator('[data-sheet]')
+      await card.waitFor()
+      await card.locator('input').first().fill('Kitchen Mac')
+      await page.evaluate(() => window.__mock.finish())
+      await page.waitForTimeout(2800)
+      await card.getByRole('radio', { name: 'Desktop' }).click()
+      await page.waitForTimeout(500)
+      if (await done.count()) return no('it comes over the card, and what was typed on it is gone')
+      await asked(page)
+      await card.getByRole('button', { name: 'Done', exact: true }).click()
+      await done.waitFor({ timeout: 2000 }).catch(() => no('it doesn’t come once the card is closed'))
+      if ((await settingsSaved(page))[0]?.deviceName !== 'Kitchen Mac') no('the name wasn’t saved')
     },
   },
 ]

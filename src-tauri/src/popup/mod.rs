@@ -188,6 +188,7 @@ fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where 
             | News::Stopped { .. }
             | News::NothingSent { .. }
             | News::NothingArrived { .. }
+            | News::CloudAsks { .. }
     );
     match () {
         _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
@@ -294,12 +295,14 @@ fn note(app: &AppHandle, news: News) {
 
 /// The main window is in front now: it shows what the pop-up had to say. Never both.
 pub fn window_in_front(app: &AppHandle) {
-    if !BUSY.load(Ordering::SeqCst) {
+    // (Windows' framework says so of a window that only came forward, for a delivery, while
+    // somebody works in another one: the pop-up was gone again 0.16 s after it came)
+    if !BUSY.load(Ordering::SeqCst) || !crate::window::in_front(app) {
         return;
     }
     let (left, acts) = with(|p| p.stage.hand_over(Instant::now()));
     act_on(app, acts);
-    left.into_iter().for_each(|news| route(app, news));
+    left.into_iter().for_each(|news| said(app, news));
 }
 
 /// Each new state of the core: what has been answered somewhere else, was taken
@@ -332,6 +335,7 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         | News::Stopped { transfer, .. }
         | News::NothingSent { transfer, .. }
         | News::NothingArrived { transfer, .. } => the(*transfer).is_none(),
+        News::CloudAsks { transfer, .. } => the(*transfer).is_none_or(|t| t.asks.is_none()),
         News::PairingLocked { .. } => !s.me.pairing_locked,
         _ => false,
     }
@@ -663,7 +667,8 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         | News::WantsToSend { transfer, .. }
         | News::Stopped { transfer, .. }
         | News::NothingSent { transfer, .. }
-        | News::NothingArrived { transfer, .. } => Some(*transfer),
+        | News::NothingArrived { transfer, .. }
+        | News::CloudAsks { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {

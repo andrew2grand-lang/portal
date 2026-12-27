@@ -41,13 +41,28 @@ export interface Change extends Note {
   was: ShelfSeen
   /** The version (its stamp) in which somebody else has written another text, while one was written here */
   apart?: number
+  /** Where somebody was in it when its page was made small */
+  place?: Place | null
+}
+
+/** Where somebody is in a text (window/stage/place.ts), so that the small box and the page show the same of it */
+export interface Place {
+  /** What's selected, or the cursor */
+  from: number
+  to: number
+  /** So much of the text is above what's in view, as a part of all of it */
+  top: number
+  /** The cursor was in view, and is to be again */
+  seen: boolean
 }
 
 export interface Writing {
   /** The new note, until it's kept or cleared */
   note: Note
-  /** Stays when somebody goes to another tab in the middle of it */
+  /** The change to the kept item whose page is open. It stays when somebody goes to another tab in the middle of it */
   change: Change | null
+  /** Changes whose page was made small (Mission 12, item 26): their rows say that they aren't saved yet */
+  small: readonly Change[]
   /** On their way to the core at the moment: the new note, or an item's change. The box and the page show the
       same note, so they share this: what one of them keeps, the other can't keep again */
   keeping: readonly Kept[]
@@ -71,7 +86,7 @@ interface AsFile {
 export type Kept = ShelfId | 'note'
 
 const EMPTY: Note = { text: '', private: false }
-const FRESH: Writing = { note: EMPTY, change: null, keeping: [], asFile: null, unwritten: false }
+const FRESH: Writing = { note: EMPTY, change: null, small: [], keeping: [], asFile: null, unwritten: false }
 let now = FRESH
 const listeners = new Set<() => void>()
 
@@ -93,13 +108,16 @@ export function subscribeWriting(tell: () => void) {
 
 export const useWriting = (): Writing => useSyncExternalStore(subscribeWriting, writing, writing)
 
-/** Is there something typed that isn't kept yet? (What was only read doesn't count) */
-export const isWriting = (): boolean => !!now.note.text.trim() || isChanged(now.change)
+/** Every change that isn't saved yet, its page open or not */
+const changes = ({ change, small }: Writing): Change[] => [...small, ...(change && isChanged(change) ? [change] : [])]
 
-const isSecret = (change: Change | null): boolean => !!change && (change.private || change.was.private)
+/** Is there something typed that isn't kept yet? (What was only read doesn't count) */
+export const isWriting = (): boolean => !!now.note.text.trim() || changes(now).length > 0
+
+const isSecret = (change: Change): boolean => change.private || change.was.private
 
 /** Would it be gone if Ithmo ended now? Only what's private is in memory alone. (An end asks first, then) */
-export const wouldBeLost = (): boolean => (now.unwritten ? isWriting() : (now.note.private && !!now.note.text.trim()) || (isSecret(now.change) && isChanged(now.change)))
+export const wouldBeLost = (): boolean => (now.unwritten ? isWriting() : (now.note.private && !!now.note.text.trim()) || changes(now).some(isSecret))
 
 /** …and what: "the private note". (Not private, and still it would be: it couldn't be written down) */
 export const theNote = (): string => (now.unwritten ? 'the note' : 'the private note')
@@ -118,20 +136,21 @@ export function tellWriting(say: (on: boolean) => void): () => void {
 /* ---- On this computer while it's typed ------------------------------------- */
 
 /** What may be written down of it: nothing private, and no item that was */
-export const draftOf = ({ note, change }: Writing): ShelfDraft => ({
-  note: note.private ? '' : note.text,
-  changes: change && isChanged(change) && !isSecret(change) ? [{ id: change.id, text: change.text, was: change.was }] : [],
+export const draftOf = (w: Writing): ShelfDraft => ({
+  note: w.note.private ? '' : w.note.text,
+  changes: changes(w).filter((c) => !isSecret(c)).map(({ id, text, was }) => ({ id, text, was })),
 })
 const sameDraft = (a: ShelfDraft, b: ShelfDraft) => a.note === b.note && a.changes.length === b.changes.length && a.changes.every((c, i) => c.id === b.changes[i].id && c.text === b.changes[i].text && c.was === b.changes[i].was)
 
 /** Ithmo has started: what was typed before is in its place again */
-export function bringBack({ note, changes: [change] }: ShelfDraft) {
+export function bringBack({ note, changes }: ShelfDraft) {
   // (somebody may have been quicker than the core: that goes on under it)
   const { text } = now.note
   set({
     note: note ? { ...now.note, text: text ? `${note}\n${text}` : note } : now.note,
-    change: now.change ?? (change ? { ...change, private: false } : null),
+    small: [...changes.map((c) => ({ ...c, private: false })), ...now.small],
   })
+  goneGoToTheBox()
 }
 
 /** A moment after the last letter it's asked once more whether it's really there; one that isn't is tried again (ms) */
@@ -247,12 +266,21 @@ export const edits = (change: Change): { text: string | null; private: boolean |
   seen: change.was,
 })
 
-/** The core has it as `saved` (or beside the text of another computer). What was typed on in the meantime isn't yet. */
+/** The core has it as `saved` (or beside the text of another computer). What was typed on in the meantime isn't yet.
+    (Its page may have been made small before the core had answered) */
 export function changeSaved(saved: Note, id = now.change?.id, said: ShelfEdited = 'saved') {
+  const left = (change: Change): Change | null => {
+    if (change.id !== id) return change
+    if (same(change, saved)) return null
+    return said === 'saved' ? { ...change, was: { ...change.was, text: saved.text, private: saved.private } } : change
+  }
+  set({ change: now.change && left(now.change), small: now.small.flatMap((c) => left(c) ?? []) })
+}
+
+/** What's kept is on the page again */
+export function undoChange() {
   const { change } = now
-  if (!change || change.id !== id) return
-  if (same(change, saved)) set({ change: null })
-  else if (said === 'saved') set({ change: { ...change, was: { ...change.was, text: saved.text, private: saved.private } } })
+  if (change) writeChange({ text: change.was.text, private: change.was.private })
 }
 
 /** What the item that's open says by now: it was changed, here or on another computer. With nothing
@@ -271,6 +299,59 @@ export function itemIsNow(id: ShelfId, kept: ShelfSeen) {
 
 export function leaveChange() {
   if (now.change) set({ change: null })
+}
+
+/* ---- Its page is made small ---------------------------------------------------- */
+
+/** The page goes, and what isn't saved stays (`place`: where somebody was in it). What was only read doesn't: it may be
+    private, and by the next time it may say something else */
+export function putDown(place: Place | null = null) {
+  const { change } = now
+  if (!change) return
+  const others = now.small.filter((c) => c.id !== change.id)
+  set({ change: null, small: isChanged(change) ? [...others, { ...change, place }] : others })
+  goneGoToTheBox()
+}
+
+/** Its page opens again: with the change that waited, and where somebody was in it. Null: nothing waited */
+export function pickUp(id: ShelfId): Place | null {
+  const mine = now.small.find((c) => c.id === id)
+  if (!mine) return null
+  const { place = null, ...change } = mine
+  set({ change, small: now.small.filter((c) => c !== mine) })
+  return place
+}
+
+/** Changes whose rows say "Not saved yet". (Another one only when one comes or goes: not with every letter) */
+const small = () => now.small
+export const useSmall = () => useSyncExternalStore(subscribeWriting, small, small)
+
+/** Its row says so */
+export const isUnsaved = (id: ShelfId): boolean => now.small.some((c) => c.id === id) || (now.change?.id === id && isChanged(now.change))
+
+/** Removed here (null: Clear Shelf), and so is what was changed in it */
+export function forgetChanges(ids: readonly ShelfId[] | null) {
+  const stays = (c: Change) => !!ids && !ids.includes(c.id)
+  if ([...now.small, ...(now.change ? [now.change] : [])].some((c) => !stays(c))) set({ change: now.change && stays(now.change) ? now.change : null, small: now.small.filter(stays) })
+}
+
+/** What's on the Shelf, by the core's last news; null: none has come yet */
+let there: ReadonlySet<ShelfId> | null = null
+export function itemsAre(ids: readonly ShelfId[]) {
+  there = new Set(ids)
+  goneGoToTheBox()
+}
+
+/** An item that was removed on another computer has no row any more to come back from: what was typed there goes into
+    the box, under what's there. (With its page open the page says so) */
+function goneGoToTheBox() {
+  const gone = there ? now.small.filter((c) => !there!.has(c.id)) : []
+  if (!gone.length) return
+  const typed = gone.filter(isTyped)
+  set({
+    small: now.small.filter((c) => !gone.includes(c)),
+    note: { text: [now.note.text, ...typed.map((c) => c.text)].filter(Boolean).join('\n\n'), private: now.note.private || typed.some(isSecret) },
+  })
 }
 
 /** The Shelf leaves the screen. A change waits for it to come back; what was only read doesn't: it may be
@@ -307,6 +388,7 @@ export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf
 
 /** For tests: as when Ithmo has just been opened */
 export function forgetWriting() {
+  there = null
   set(FRESH)
 }
 

@@ -36,11 +36,12 @@ export class Files {
     return path
   }
 
-  /** A picture that every program can show, a PNG or a JPEG by its name */
+  /** A picture that every program can show, a PNG or a JPEG by its name; none like another (a picture
+      that came from there is never sent back, so it has to be one that's new) */
   picture(name) {
     const path = this.#named(name)
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, /\.jpe?g$/i.test(name) ? Buffer.from(JPEG, 'base64') : png(48, 32))
+    writeFileSync(path, /\.jpe?g$/i.test(name) ? jpeg() : png(48, 32))
     return path
   }
 
@@ -74,6 +75,14 @@ function png(width, height) {
   head.writeUInt32BE(height, 4)
   const lines = Buffer.concat(Array.from({ length: height }, row))
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(lines)), chunk('IEND', Buffer.alloc(0))])
+}
+
+/** Its colours are as strong as the first number of its first table says: another one each time */
+let strength = 8
+function jpeg() {
+  const all = Buffer.from(JPEG, 'base64')
+  all[all.indexOf(Buffer.from([0xff, 0xdb])) + 5] = strength++
+  return all
 }
 
 /** 24 by 16, made on a Mac (Node writes no JPEG by itself) */

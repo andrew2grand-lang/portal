@@ -35,6 +35,17 @@ describe('one at a time', () => {
     expect(ids(putNote(list, note(4, 'clipboard'), true))).toEqual([4, 2, 3])
     expect(ids(putNote(list, note(4, 'setting'), true))).toEqual([1, 4, 3])
   })
+  // (Mission 12, item 33: good news is a note too now)
+  it('good news holds nothing up and never comes late: anything else takes its place', () => {
+    const question = note(1, 'clipboard', { keys: [PUT] })
+    const copied = putNote([question], note(2, 'said'))
+    expect(ids(copied)).toEqual([2, 1])
+    expect(ids(putNote(copied, note(3, 'shelf')))).toEqual([3, 1])
+    expect(ids(putNote([note(2, 'said')], note(3, 'wants_to_pair'), true))).toEqual([3])
+    expect(ids(putNote(copied, note(4, 'said')))).toEqual([4, 1])
+    // …and what came by itself waits behind a question, never in front of it
+    expect(ids(putNote([question], note(5, 'said'), true))).toEqual([1, 5])
+  })
   it('what it was about is done again: it goes', () => {
     expect(ids(closeKind([note(1, 'clipboard'), note(2, 'setting')], 'clipboard'))).toEqual([2])
   })

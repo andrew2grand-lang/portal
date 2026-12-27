@@ -26,6 +26,7 @@ use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
 use crate::news::{Arrived, News, Part};
 use crate::proto::{self, ItemKind, Msg, Offer, TransferId};
+use crate::transfer::cloud::Fetching;
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::left_out::{Missed, Seen};
@@ -41,6 +42,8 @@ pub(super) struct Listed {
     ids: Vec<NextId>,
     /// None: still being listed.
     plan: Option<Arc<Planned>>,
+    /// What of it is only in the cloud: it's fetched while the send goes on (Mission 12 §36).
+    _coming: Option<Fetching>,
 }
 
 /// How much waits to join a transfer, or to follow it.
@@ -100,21 +103,29 @@ impl Node {
         if asks {
             return self.count_in(tid);
         }
-        self.next.listed.insert(peer.clone(), Listed { ids: ids.clone(), plan: None });
+        self.next.listed.insert(peer.clone(), Listed { ids: ids.clone(), plan: None, _coming: None });
         self.count_in(tid);
         let (peer, internal, delay) = (peer.clone(), self.internal_tx.clone(), self.cfg.fault_plan_delay);
         let (skip_junk, links) = (self.store.settings().skip_junk, self.links_mean_the_same(&peer));
+        let cloud = self.cloud.clone();
         tokio::task::spawn_blocking(move || {
             delay.into_iter().for_each(std::thread::sleep);
             let plan = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
-            let _ = internal.blocking_send(Internal::Listed(peer, ids, plan));
+            let coming = plan.as_ref().ok().and_then(|p| cloud.ask_for(p));
+            let _ = internal.blocking_send(Internal::Listed(peer, ids, plan, coming));
         });
     }
 
-    pub(super) fn on_listed(&mut self, peer: DeviceId, ids: Vec<NextId>, plan: Result<Planned, String>) {
+    pub(super) fn on_listed(
+        &mut self,
+        peer: DeviceId,
+        ids: Vec<NextId>,
+        plan: Result<Planned, String>,
+        coming: Option<Fetching>,
+    ) {
         let Some(listed) = self.next.listed.get_mut(&peer).filter(|l| l.ids == ids) else { return };
         match plan {
-            Ok(plan) if !plan.is_empty() => listed.plan = Some(Arc::new(plan)),
+            Ok(plan) if !plan.is_empty() => (listed.plan, listed._coming) = (Some(Arc::new(plan)), coming),
             nothing => {
                 // Gone by now, or only links and system files
                 let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
@@ -172,6 +183,7 @@ impl Node {
                 }
             }
             Ask::NotTaken(reply) => self.not_taken(tid, reply),
+            Ask::Fetched(came, reply) => self.on_fetched(tid, came, reply),
         }
     }
 
@@ -369,7 +381,7 @@ impl Node {
             if all.iter().any(|t| t.active() || t.goes_on()) {
                 continue;
             }
-            let done: Vec<&Transfer> = all.iter().copied().filter(there).collect();
+            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(t)).collect();
             let to = done.iter().map(|t| t.peer_name.clone()).collect();
             // (the one with the most missing: what's said is true of each of them)
             let missing = |t: &Transfer| t.missed_in_all().files;
@@ -535,7 +547,7 @@ impl Transfer {
     }
 
     /// As it's saved while it runs, with this plan.
-    fn to_save(&self, plan: &Planned) -> OutState {
+    pub(super) fn to_save(&self, plan: &Planned) -> OutState {
         OutState {
             bytes: self.moved_bytes(),
             pause_rev: self.manual_rev,

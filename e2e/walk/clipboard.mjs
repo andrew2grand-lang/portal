@@ -99,7 +99,6 @@ export async function clipboard(t) {
     })
     // Filled now, and it stays so. Pressed again it's the red Remove, and that takes it off (Mission 12, item 28)
     await page.press(on('On the Shelf'), 'it asks for a second press, and it’s still on the Shelf', async () => (await page.has(on('Remove this from the Shelf: press again'))) && (await page.snap()).shelf.length === before + 1)
-    await sleep(500)
     await page.press(on('Remove this from the Shelf: press again'), 'it’s off the Shelf, and the bookmark is empty again', async () => (await page.snap()).shelf.length === before && !(await page.has(on('On the Shelf'))))
   })
   await check('Recent: a press opens an item, with all it says, and one more closes it', async () => {
@@ -108,8 +107,9 @@ export async function clipboard(t) {
     await until('it’s in Recent', () => page.says('A copy of several lines'))
     if (await page.says(last)) throw new Error('it shows all of it before it’s opened')
     const opens = { ...on('Open this item'), nth: 0 }
-    await page.press(opens, 'it says all of it', () => page.says(last))
-    await page.press(opens, 'it’s closed', async () => !(await page.says(last)))
+    const open = () => page.exec('return [...document.querySelectorAll("[data-open]")].length')
+    await page.press(opens, 'it says all of it', async () => (await page.says(last)) && (await open()) === 1)
+    await page.press(opens, 'it’s closed, and no other one is open', async () => !(await page.says(last)) && (await open()) === 0)
   })
   for (const way of ['send', 'receive'])
     await check(`Send clipboard is there during a ${way}, too, and the copy arrives meanwhile`, async () => {
@@ -226,7 +226,7 @@ export async function clipboard(t) {
     await asks()
     await page.press({ name: 'Put on Shelf', place }, 'it’s on the Shelf, as private', async () => {
       const it = (await page.snap()).shelf.find((i) => i.private)
-      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && !(await page.note())
+      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && page.notes('Kept on the Shelf, private')
     })
     await asks()
     await page.press({ name: 'Send anyway', place }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)

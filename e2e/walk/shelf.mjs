@@ -44,13 +44,14 @@ export async function shelf(t) {
   const made = (name, role) => ({ name, role, place: '“New note”' })
   const edit = (name, role) => ({ name, role, place: '“Edit note”' })
   const [newText, text] = [made('Note', 'field'), edit('Note', 'field')]
-  const closed = async () => !(await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
-  const question = 'Leave without saving?'
-  const asks = () => page.says(question)
+  /** Where the box has its arrows out (Mission 12, item 26) */
+  const SMALL = 'Make it small'
+  const closed = async () => !(await page.has({ name: SMALL, place: /^“(New|Edit) note”$/ }))
+  const NOT_YET = 'Not saved yet'
   /** Whatever a check left open */
   const shut = () =>
     until('no page is open over the Shelf', async () => {
-      const key = (await page.has({ name: 'Leave', place: /^“/ })) ?? (await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
+      const key = await page.has({ name: SMALL, place: /^“(New|Edit) note”$/ })
       if (!key) return true
       await page.tidy(key)
       return false
@@ -71,7 +72,7 @@ export async function shelf(t) {
     return (await kept())[0].id
   }
   const opens = (secret, more = async () => true) =>
-    page.press(on(secret ? 'Open this private item' : 'Open this item'), secret ? 'its page opens, without its text' : 'its page opens, with the whole text', async () => (await page.has(edit('Close'))) && more())
+    page.press(on(secret ? 'Open this private item' : 'Open this item'), secret ? 'its page opens, without its text' : 'its page opens, with the whole text', async () => (await page.has(edit(SMALL))) && more())
   /** Is this text anywhere in the window, on screen or not? */
   const anywhere = (words) => page.exec('return document.documentElement.outerHTML.includes(arguments[0]) || [...document.querySelectorAll("textarea, input")].some((f) => f.value.includes(arguments[0]))', [words])
 
@@ -202,12 +203,19 @@ export async function shelf(t) {
   }
 
   // ---- A new note on its page ----
-  await check('The Shelf: Open as a page: the same note; Cancel and Close leave it in the box', async () => {
+  await check('The Shelf: Open as a page, and small again, by its key and by Esc: the same note, typed on', async () => {
     await with_()
-    await types(box, 'Plan for Sunday')
-    for (const out of ['Cancel', 'Close']) {
-      await page.press(on('Open as a page'), 'its page opens, with what was typed and the keyboard in it', async () => (await page.has(newText)) && holds('Plan for Sunday')())
-      await page.press(made(out), 'the page goes, and what was typed is in the box', async () => (await closed()) && (await inBox()).text === 'Plan for Sunday')
+    let note = 'Plan for Sunday'
+    await types(box, note)
+    for (const out of ['its key', 'Esc']) {
+      await page.press(on('Open as a page'), 'its page opens, with what was typed and the keyboard in it', async () => (await page.has(newText)) && holds(note)())
+      note += `, ${out}`
+      await types(newText, note)
+      const small = async () => (await closed()) && (await inBox()).text === note && holds(note)()
+      if (out === 'Esc') {
+        await page.key('Escape')
+        await until('Esc makes it small, and the keyboard is in the box, with all that was typed', small)
+      } else await page.press(made(SMALL), 'the page goes, and the keyboard is in the box, with all that was typed', small)
     }
     if (!(await nothing())) throw new Error('something was kept')
   })
@@ -243,7 +251,7 @@ export async function shelf(t) {
     await page.press(key, 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
       const now = await system.clipboard()
       if (now.text !== words) throw new Error(`the clipboard holds ${JSON.stringify(now.text)}`)
-      return now.secret === secret && page.says(secret ? 'Copied. Clipboard history leaves it out.' : 'Copied. Paste it anywhere.')
+      return now.secret === secret && page.notes('Copied', secret ? 'Clipboard history leaves it out.' : 'Paste it anywhere.')
     })
   }
   await check('The Shelf: Copy', async () => {
@@ -290,30 +298,25 @@ export async function shelf(t) {
   })
 
   // ---- A kept item on its page ----
-  await check('An item’s page: Cancel asks before a change is lost: Keep editing, Leave', async () => {
+  const untouched = async (id, words) => (await whole(id)) === words && only((a, b) => a.preview === words && b.preview === words)
+  await check('An item’s page: only read, there’s nothing to undo or to save; changed: Undo changes', async () => {
     const id = await with_('Milk, eggs')
     await opens(false, holds('Milk, eggs'))
+    for (const name of ['Undo changes', 'Save']) if (await page.has(edit(name))) throw new Error(`nothing was changed, and there’s a ${name}`)
     await types(text, 'Something else')
     await page.greyed(edit('Copy'), 'what’s typed isn’t kept yet')
-    await page.press(edit('Cancel'), 'it asks', asks)
-    await page.press(edit('Keep editing'), 'the question goes, and what was typed is there', async () => !(await asks()) && holds('Something else')())
-    await page.press(edit('Cancel'), 'it asks', asks)
-    await page.press(edit('Leave'), 'the page goes, and the item is as it was, here and there', async () => (await closed()) && (await whole(id)) === 'Milk, eggs' && only((a, b) => a.preview === 'Milk, eggs' && b.preview === a.preview))
+    await page.press(edit('Undo changes'), 'what’s kept is on the page again, with the keyboard in it, and there’s nothing to save', async () => (await holds('Milk, eggs')()) && !(await page.has(edit('Save'))))
+    await page.press(edit(SMALL), 'it’s small at once, and the item is as it was, here and there', async () => (await closed()) && !(await page.says(NOT_YET)) && untouched(id, 'Milk, eggs'))
   })
-  await check('An item’s page: with nothing changed Close and Esc close it; with a change Esc asks', async () => {
-    await with_('Milk, eggs')
-    await opens(false, holds('Milk, eggs'))
-    await page.press(edit('Close'), 'it closes at once', closed)
-    await opens(false, holds('Milk, eggs'))
-    await page.key('Escape')
-    await until('Esc closes it at once', closed)
+  await check('An item’s page: made small in the middle of a change: nobody is asked, its row says so, and it goes on', async () => {
+    const id = await with_('Milk, eggs')
     await opens(false, holds('Milk, eggs'))
     await types(text, 'Milk')
     await page.key('Escape')
-    await until('Esc asks', asks)
-    await page.key('Escape')
-    await until('Esc again: what was typed is there', async () => !(await asks()) && holds('Milk')())
-    await page.press(edit('Close'), 'it asks', asks)
+    await until('Esc makes it small, and its row says that it isn’t saved', async () => (await closed()) && page.says(NOT_YET))
+    if (!(await untouched(id, 'Milk, eggs'))) throw new Error('something was saved')
+    await opens(false, holds('Milk'))
+    await page.press(edit('Save'), 'it’s saved, here and there, and its row says nothing more', async () => (await closed()) && !(await page.says(NOT_YET)) && untouched(id, 'Milk'))
   })
   await check('An item’s page: a new text and the lock, Save', async () => {
     const id = await with_('Milk, eggs')
@@ -359,7 +362,7 @@ export async function shelf(t) {
     await studio.order('shelf-edit Meet at 6')
     await until('the page says what it is now', holds('Meet at 6'))
     if (await page.says('This was changed on another computer')) throw new Error('it warns, although nothing was typed here')
-    await page.press(edit('Close'), 'it closes at once', closed)
+    await page.press(edit(SMALL), 'it’s small at once', closed)
   })
   await check('An item’s page: changed on the other computer while something is typed here: Save keeps both', async () => {
     const id = await with_('Meet at 5')

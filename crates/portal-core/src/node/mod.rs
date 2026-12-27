@@ -5,6 +5,7 @@ mod attempts;
 mod before;
 mod cands;
 mod clip;
+mod cloud;
 mod connect;
 mod door;
 mod effort;
@@ -114,8 +115,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
-    /// Fault injection for tests: this file of a send is only in the cloud.
-    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
+    /// Fault injection for tests: these files are only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::cloud::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -305,12 +306,12 @@ enum Cmd {
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
+    SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
-    HistoryUndo(oneshot::Sender<Result<(), String>>),
     ClearHistory,
     Pause(TransferId),
     Resume(TransferId),
@@ -617,10 +618,15 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
+        self.shutdown_within(why, QUIT_WITHIN).await;
+    }
+
+    /// …in this time: a computer that's being shut down gives nobody longer.
+    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
         // (at the same time: what's typed is written down, whatever the rest of it waits for)
         let drafts = self.drafts.clone();
-        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
+        let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -636,17 +642,12 @@ impl Core {
     }
 
     /// History's ✕ (one entry) or Clear all (`None`): off the list, the
-    /// files stay; Clear all can be undone for a few seconds.
+    /// files stay.
     pub async fn history_remove(&self, ids: Option<Vec<HistoryId>>) {
         let _ = self.tx.send(Cmd::HistoryRemove(ids)).await;
     }
 
-    /// Undo, a few seconds after History's ✕ or Clear all.
-    pub async fn history_undo(&self) -> Result<(), String> {
-        self.call(Cmd::HistoryUndo).await.map_err(|e| e.to_string())?
-    }
-
-    /// Settings → Advanced → Clear transfer history (no Undo there).
+    /// Settings → Advanced → Clear transfer history.
     pub async fn clear_history(&self) {
         let _ = self.tx.send(Cmd::ClearHistory).await;
     }
@@ -655,6 +656,11 @@ impl Core {
     /// An error is for the person: what's gone still is.
     pub async fn continue_transfer(&self, tid: TransferId) -> Result<(), String> {
         self.call(|tx| Cmd::Continue(tid, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Send the rest, pressed on a send whose files didn't all come from the cloud (`Asks::Cloud`).
+    pub async fn send_the_rest(&self, tid: TransferId) -> Result<(), String> {
+        self.call(|tx| Cmd::SendTheRest(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
@@ -919,7 +925,12 @@ enum Internal {
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     /// What was added for a device with a send under way, listed (`join`).
-    Listed(DeviceId, Vec<NextId>, Result<crate::transfer::plan::Planned, String>),
+    Listed(
+        DeviceId,
+        Vec<NextId>,
+        Result<crate::transfer::plan::Planned, String>,
+        Option<crate::transfer::cloud::Fetching>,
+    ),
     /// A send has put out everything it had.
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
@@ -1062,10 +1073,10 @@ struct Node {
     saves: crate::desk::Saves,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
-    /// What History's last ✕ or Clear all took off, for Undo
-    history_undo: Option<(Instant, Vec<crate::history::Entry>)>,
     /// Test fault: (cut after this many bytes, already cut).
     cut: Option<(u64, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Files that are only in the cloud, being fetched (Mission 12 §36).
+    cloud: crate::transfer::cloud::Cloud,
     clip: clip::ClipState,
     facts: DoctorFacts,
     doctor: Vec<crate::doctor::Check>,
@@ -1141,7 +1152,8 @@ impl Node {
             can: if cfg.fault_cannot_move {
                 Vec::new()
             } else {
-                [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
+                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE};
+                [CAN_MOVE, CAN_GROW, CAN_CLOUD].map(str::to_owned).to_vec()
             },
             now: None, // (said by the handshake)
         }));
@@ -1194,6 +1206,7 @@ impl Node {
         let mut history = crate::history::History::open(&cfg.data_dir);
         history.save_with(saves.clone());
         store.save_with(saves.clone());
+        let cloud = crate::transfer::cloud::Cloud::new(cfg.fault_cloud.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
         let shut: Arc<AtomicBool> = Default::default();
@@ -1270,8 +1283,8 @@ impl Node {
             journal,
             saves,
             history,
-            history_undo: None,
             cut,
+            cloud,
             clip: Default::default(),
             facts: DoctorFacts::default(),
             doctor: Vec::new(),
@@ -1323,8 +1336,8 @@ impl Node {
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
-                    Some(Cmd::Shutdown(why, done)) => {
-                        let by = Instant::now() + QUIT_WITHIN;
+                    Some(Cmd::Shutdown(why, limit, done)) => {
+                        let by = Instant::now() + limit;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();
@@ -1902,6 +1915,9 @@ impl Node {
             }
             Cmd::Shutdown(..) => unreachable!("handled in run"),
             Cmd::Continue(tid, heard) => self.answer_asks(tid, Some(heard)),
+            Cmd::SendTheRest(tid, heard) => {
+                let _ = heard.send(self.send_the_rest(tid));
+            }
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -1910,22 +1926,10 @@ impl Node {
             }
             Cmd::HistoryRemove(ids) => {
                 // Ids the window had; one that isn't there any more changes nothing
-                match self.history.remove(ids.as_deref()) {
-                    Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
-                    Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
+                if let Err(e) = self.history.remove(ids.as_deref()) {
+                    self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn));
                 }
                 self.dirty = true;
-            }
-            Cmd::HistoryUndo(reply) => {
-                let back = match self.history_undo.take() {
-                    None => Err("Nothing to undo.".to_owned()),
-                    Some((at, _)) if at.elapsed() > shelf::UNDO_FOR => Err("Too late to undo.".to_owned()),
-                    Some((_, entries)) => {
-                        self.history.restore(entries).map_err(|e| format!("Couldn’t bring them back: {e}"))
-                    }
-                };
-                self.dirty = true;
-                let _ = reply.send(back);
             }
             Cmd::ClearHistory => {
                 if let Err(e) = self.history.clear() {
@@ -2076,7 +2080,7 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
-            Internal::Listed(peer, ids, plan) => self.on_listed(peer, ids, plan),
+            Internal::Listed(peer, ids, plan, coming) => self.on_listed(peer, ids, plan, coming),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
@@ -2394,6 +2398,10 @@ impl Node {
             Msg::Kept { tid, bytes } => self.on_kept(&link, tid, bytes),
             Msg::More { tid, items, files, bytes } => {
                 self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
+            }
+            Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
+                let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
+                self.on_from_cloud(&link, tid, on, now)
             }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)

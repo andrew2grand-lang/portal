@@ -1,10 +1,10 @@
 import { ArrowDownLeftIcon, ArrowUpRightIcon, FileIcon, XIcon } from '@phosphor-icons/react'
-import { Key } from '../../components/Key/Key'
 import { useContextMenu } from '../../components/More/useContextMenu'
 import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
 import { FileGlyph, Head, Pane } from './parts'
+import { TwiceKey } from './TwiceKey'
 import { ago } from './where'
 import s from './Stage.module.css'
 
@@ -93,7 +93,8 @@ export function Recent({ rows = 2 }: { rows?: number }) {
 
 /** History (board 5): plain rows, the newest first. The age turns into a
     small × on hover or focus, right-click has "Remove from history"; only
-    the list changes, the files stay. Clear all (Undo for a few seconds). */
+    the list changes, the files stay. Clear all asks for a second press
+    (Mission 12, item 41). */
 export function HistoryView() {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
@@ -106,20 +107,10 @@ export function HistoryView() {
         sub={list === undefined ? undefined : list.length ? 'Sent and received, newest first.' : 'Nothing in History.'}
         aside={
           list?.length ? (
-            <Key size="sm" variant="danger" className={s.historyClear} onClick={() => dispatch({ type: 'historyRemove', ids: null })}>
-              Clear all
-            </Key>
+            <TwiceKey label="Clear all" className={s.historyClear} onSure={() => dispatch({ type: 'historyRemove', ids: null })} />
           ) : undefined
         }
       />
-      {world.historyUndoUntil && (
-        <div className={s.undoBar} role="status">
-          <p>Cleared.</p>
-          <Key size="sm" onClick={() => dispatch({ type: 'historyUndo' })}>
-            Undo
-          </Key>
-        </div>
-      )}
       {list && list.length > 0 && (
         <ul className={s.historyList} aria-label="History">
           {list.map((e) => (

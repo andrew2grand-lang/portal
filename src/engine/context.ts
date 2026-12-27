@@ -2,7 +2,7 @@ import { createContext, use } from 'react'
 import type { Dispatch } from 'react'
 import { useReducedMotion } from 'motion/react'
 import type { MotionValue } from 'motion/react'
-import { deviceId } from './ids'
+import { deviceId, transferId } from './ids'
 import type { DeviceId, TransferId } from './ids'
 import type { Action, Peer, World } from './types'
 
@@ -36,6 +36,9 @@ export function usePortal(): Portal {
   if (!portal) throw new Error('usePortal must be used inside a Portal provider')
   return portal
 }
+
+/** What comes from the cloud before a transfer begins is counted apart from it */
+export const cloudNumbers = (id: TransferId): TransferId => transferId(`${id}:cloud`)
 
 export function useLive(id: TransferId): Live {
   return usePortal().live(id)

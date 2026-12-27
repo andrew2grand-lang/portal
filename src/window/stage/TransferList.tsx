@@ -8,9 +8,9 @@ import { motion, useTransform } from 'motion/react'
 import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, PlayIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { askWords } from '../../engine/asks'
-import { useLive, usePeer, usePortal } from '../../engine/context'
+import { cloudNumbers, useLive, usePeer, usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
-import { transferState } from '../../engine/transferState'
+import { cloudFirst, transferState } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
 import { listTitle, underWay } from '../../engine/views'
@@ -97,7 +97,7 @@ function TransferRow({ session: x }: { session: Session }) {
       </div>
       {asking ? (
         <div className={s.rowKeys}>
-          <Key size="sm" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
+          <Key size="sm" variant="remove" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
             Stop
           </Key>
           <Key ref={stop.keepKey} size="sm" variant="ink" onClick={stop.keep}>
@@ -124,9 +124,16 @@ function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Se
   let main: ReactNode = null
   if (words) {
     main = (
-      <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
-        {words.key}
-      </Key>
+      <>
+        {x.asks?.why === 'cloud' && (
+          <Key size="sm" onClick={() => dispatch({ type: 'sendTheRest', id: x.id })}>
+            Send the rest
+          </Key>
+        )}
+        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
+          {words.key}
+        </Key>
+      </>
     )
   } else if (state.key === 'resume') {
     main = <Key size="sm" variant="ink" icon={<PlayIcon weight="fill" />} aria-label={`Resume ${doing}`} title="Resume" onClick={() => dispatch({ type: 'resume', id: x.id })} />
@@ -182,7 +189,8 @@ function OverKeys({ session: x }: { session: Session }) {
 
 /** The bar across the row, then "52% · About 1 min left", or how it goes when it doesn't */
 function RowProgress({ session: x, state, name }: { session: Session; state: TransferState; name: string }) {
-  const { progress, eta } = useLive(x.id)
+  // (what comes from the cloud first has numbers of its own: Mission 12 §36)
+  const { progress, eta } = useLive(cloudFirst(x) && x.direction === 'out' ? cloudNumbers(x.id) : x.id)
   const known = x.percentKnown !== false
   const width = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
   const numbers = useTransform(() => {

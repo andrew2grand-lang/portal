@@ -259,6 +259,29 @@ pub fn close_accept(app: &AppHandle) -> bool {
     app.get_webview_window(ACCEPT).is_some_and(|w| w.destroy().is_ok())
 }
 
+/// So long Ithmo may take when the computer is being shut down.
+const SESSION_ENDS_WITHIN: std::time::Duration = std::time::Duration::from_millis(900);
+
+/// The computer is being shut down or started again, or its person logs out; an installer that wants
+/// Ithmo out of the way asks the same way. Nobody pressed Quit, and nobody is asked: the other computers
+/// hear that Ithmo closes here, and what's under way is saved as with Quit. (Up to beta.5 only Quit did
+/// that, and the other side spent over a minute on "Reconnecting".) On the window thread: when this
+/// returns, the system ends the program.
+pub fn session_ends(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return; // it was quitting, or it's done
+    }
+    let began = std::time::Instant::now();
+    crate::instance::ending();
+    if let Some(core) = app.try_state::<crate::bridge::Bridge>().map(|bridge| bridge.core.clone()) {
+        let why = portal_core::transfer::journal::Stopped::Quit;
+        let done = core.shutdown_within(why, SESSION_ENDS_WITHIN);
+        // (a core that's stuck holds nothing up either)
+        tauri::async_runtime::block_on(portal_core::in_time::within(SESSION_ENDS_WITHIN, done));
+    }
+    tracing::info!(target: "launch", "the session is ending: goodbye said in {} ms", began.elapsed().as_millis());
+}
+
 /// Opens what the person most likely wants: the offer if one waits, else the
 /// app. `why` is for the log.
 pub fn open_for_attention(app: &AppHandle, why: &'static str) {
