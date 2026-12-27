@@ -41,6 +41,10 @@ export const MESSAGES: Record<string, CoreMessage> = {
   wants_to_send: message('wants_to_send', 'laptop', ['Anna’s laptop', 'wants to send'], '3 files, 24 MB', [key('decline'), key('accept', true)], answer),
   wants_to_pair: message('wants_to_pair', 'laptop', ['Anna’s laptop', 'wants to pair'], 'Open Ithmo to show the code', [key('ignore'), key('open', true)], answer),
   stopped: message('stopped', 'warn', 'Transfer stopped', 'Desk PC ran out of space', [key('open')], closes),
+  // Mission 12 §37: not all of it came, and none of it went
+  arrived_part: message('arrived', 'folder', '25 of 27 files arrived', '2 didn’t come: IMG_2042.heic and 1 more', copyShow),
+  nothing_sent: message('stopped', 'warn', 'Nothing was sent', 'OneDrive isn’t running on this PC', [key('open')], closes),
+  nothing_arrived: message('stopped', 'warn', 'Nothing arrived', 'OneDrive isn’t running on Desk PC', [key('open')], closes),
   not_synced: message('not_synced', 'warn', 'Not synced', 'Too big for the clipboard', [key('send_as_file')], closes),
   not_synced_busy: message('not_synced', 'warn', 'Not synced', 'Couldn’t read that copy', [key('send_clipboard')], closes),
   shelf_full: message('shelf_full', 'warn', 'Shelf full', 'Items from Desk PC weren’t kept', [key('open')], closes),
@@ -62,6 +66,7 @@ export const LONG: Record<string, CoreMessage> = {
   long_sent: message('clipboard_sent', 'ok', 'Clipboard sent', `To Marketing-Department-Laptop-03 and ${COMPUTER}`, [], { stays: 2500 }),
   long_away: message('clipboard_not_sent', 'warn', 'Clipboard not sent', `${COMPUTER} isn’t connected right now`, [key('put_on_shelf')], closes),
   long_file: message('arrived', 'file', [FILE, 'arrived'], `From ${COMPUTER} · in Files_from_other_computers`, copyShow),
+  long_part: message('arrived', 'file', '1,204 of 1,212 files arrived', `8 didn’t come: ${FILE} and 7 more`, copyShow),
   long_ask: message('wants_to_send', 'laptop', ['Marketing-Department-Laptop-03', 'wants to send'], '1,204 files and 3 folders, 48.2 GB', [key('decline'), key('accept', true)], answer),
   long_pair: message('wants_to_pair', 'desktop', [COMPUTER, 'wants to pair'], 'Open Ithmo to show the code', [key('ignore'), key('open', true)], answer),
   // The longest that a transfer ends with (node/xfer.rs, failure_text), as news.rs cuts it to one line

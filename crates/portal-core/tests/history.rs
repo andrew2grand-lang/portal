@@ -147,6 +147,7 @@ fn at_most_200_entries_newest_first() {
             items: vec![Item { name: format!("{n}.txt"), folder: false, path: dir.path().join(format!("{n}.txt")) }],
             files: 1,
             bytes: 1,
+            missed: 0,
         })
         .unwrap();
     }

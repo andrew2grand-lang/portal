@@ -40,6 +40,8 @@ pub enum News {
         what: Arrived,
         place: String,
         asks: bool,
+        /// Not all of it came (Mission 12 §37).
+        part: Option<Part>,
     },
     WantsToSend {
         transfer: TransferId,
@@ -53,6 +55,15 @@ pub enum News {
         laptop: bool,
     },
     Stopped {
+        transfer: TransferId,
+        why: String,
+    },
+    /// It's over, and none of it went: said on the computer that sent, and on the other one.
+    NothingSent {
+        transfer: TransferId,
+        why: String,
+    },
+    NothingArrived {
         transfer: TransferId,
         why: String,
     },
@@ -74,6 +85,27 @@ pub enum News {
         what: String,
         why: String,
     },
+}
+
+/// So many files of so many came; the first that didn't, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub came: u64,
+    pub of: u64,
+    pub first: String,
+}
+
+impl Part {
+    fn title(&self) -> Title {
+        Title::of(format!("{} of {} files arrived", self.came, self.of))
+    }
+
+    /// "2 didn’t come: IMG_2042.heic and 1 more"
+    fn line(&self) -> String {
+        let missed = self.of.saturating_sub(self.came);
+        let more = if missed > 1 { format!(" and {} more", missed - 1) } else { String::new() };
+        format!("{missed} didn’t come: {}{more}", self.first)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,7 +335,7 @@ impl News {
             News::Arrived { .. } => Kind::Arrived,
             News::WantsToSend { .. } => Kind::WantsToSend,
             News::WantsToPair { .. } => Kind::WantsToPair,
-            News::Stopped { .. } => Kind::Stopped,
+            News::Stopped { .. } | News::NothingSent { .. } | News::NothingArrived { .. } => Kind::Stopped,
             News::NotSynced { .. } => Kind::NotSynced,
             News::ShelfFull { .. } => Kind::ShelfFull,
             News::PairingLocked { .. } => Kind::PairingLocked,
@@ -339,13 +371,18 @@ impl News {
                 });
                 (Icon::Warn, Title::of("Clipboard not sent"), one_line(why), vec![help], true, Some(8000))
             }
-            News::Arrived { what, asks: true, .. } => {
+            News::Arrived { what, asks: true, part, .. } => {
                 let keys = vec![key(Does::LeaveThem), main_key(Does::OneFolder)];
-                (what.icon(), what.title(), "Keep them together in one folder?".into(), keys, false, Some(20_000))
+                let title = part.as_ref().map_or_else(|| what.title(), Part::title);
+                (what.icon(), title, "Keep them together in one folder?".into(), keys, false, Some(20_000))
             }
-            News::Arrived { from, what, place, .. } => {
+            News::Arrived { from, what, place, part, .. } => {
                 let keys = vec![key(Does::Copy), main_key(Does::Show)];
-                (what.icon(), what.title(), format!("From {from} · in {place}"), keys, false, Some(8000))
+                let (title, line) = match part {
+                    None => (what.title(), format!("From {from} · in {place}")),
+                    Some(part) => (part.title(), part.line()),
+                };
+                (what.icon(), title, line, keys, false, Some(8000))
             }
             News::WantsToSend { from, laptop, what, .. } => {
                 let keys = vec![key(Does::Decline), main_key(Does::Accept)];
@@ -358,6 +395,12 @@ impl News {
             }
             News::Stopped { why, .. } => {
                 (Icon::Warn, Title::of("Transfer stopped"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::NothingSent { why, .. } => {
+                (Icon::Warn, Title::of("Nothing was sent"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::NothingArrived { why, .. } => {
+                (Icon::Warn, Title::of("Nothing arrived"), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
             News::NotSynced { why, file } => {
                 let help = key(if *file { Does::SendAsFile } else { Does::SendClipboard });
@@ -392,6 +435,7 @@ mod tests {
             what,
             place: "Downloads".into(),
             asks,
+            part: None,
         }
     }
 
@@ -445,6 +489,28 @@ mod tests {
             (
                 News::Stopped { transfer: tid, why: "Desk PC ran out of space. Nothing was saved there.".into() },
                 ("Transfer stopped", "Desk PC ran out of space", "Open", Some(8000)),
+            ),
+            (
+                News::Arrived {
+                    transfer: tid,
+                    from: "Desk PC".into(),
+                    what: Arrived::One { name: "Trip".into(), folder: true },
+                    place: "Downloads".into(),
+                    asks: false,
+                    part: Some(Part { came: 25, of: 27, first: "IMG_2042.heic".into() }),
+                },
+                ("25 of 27 files arrived", "2 didn’t come: IMG_2042.heic and 1 more", "Copy, Show", Some(8000)),
+            ),
+            (
+                News::NothingSent {
+                    transfer: tid,
+                    why: "OneDrive isn’t running on this PC. Open it, then try again.".into(),
+                },
+                ("Nothing was sent", "OneDrive isn’t running on this PC", "Open", Some(8000)),
+            ),
+            (
+                News::NothingArrived { transfer: tid, why: "OneDrive isn’t running on Desk PC.".into() },
+                ("Nothing arrived", "OneDrive isn’t running on Desk PC", "Open", Some(8000)),
             ),
             (
                 News::NotSynced { why: "Too big".into(), file: true },

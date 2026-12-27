@@ -142,12 +142,14 @@ verify Every file checked ✓
 verify Every file checked on {computer} ✓
 verify Every other file checked ✓
 verify Every other file checked on {computer} ✓
-file {n} <file|files> went missing before <it|they> could be saved: {said}.
-file {n} <file|files> went missing on {computer} before <it|they> could be saved: {said}.
 file “{file}” was still changing while it was sent. Send it again when it’s finished.
 file {said} were still changing while they were sent. Send them again when they’re finished.
 sent Sent {what} ({size}) to {computer}
+sent Sent {n} of {what} ({size}) to {computer}
+stop Nothing was sent to {computer}
+stop Nothing arrived from {computer}
 saved Saved {what} in {place} ({size}, {place})
+saved Saved {n} of {what} in {place} ({size}, {place})
 saved Putting the rest of what came from {computer} in its place
 saved Moved {what} of a delivery to {place}
 saved Finished moving {what} of a delivery
@@ -393,6 +395,9 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
+# (why a file didn't go, Mission 12 §37)
++ iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
++ another has them they were moved or deleted couldn’t be read none of went could saved
 # (numbers' units)
 + bytes KB MB GB TB KB/s MB/s GB/s s ms h min px
 # (what a copy holds, how a computer is reached, what it is)
