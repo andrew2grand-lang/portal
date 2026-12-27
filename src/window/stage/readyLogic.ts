@@ -102,7 +102,7 @@ export function readySub(s: ReadyState): string {
   return `${size}, choose a computer to send to`
 }
 
-/** What will happen with these, in a line each, under "ready to send" (Mission 12): files that are only in the
+/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop: files that are only in the
     cloud are downloaded first (§36). `self`: "this Mac" or "this PC" */
 export function readyNotes(items: Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>[], self: string): string[] {
   const usable = items.filter((i) => !i.unusable)

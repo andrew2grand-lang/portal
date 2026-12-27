@@ -417,9 +417,7 @@ export function ReadyGrid() {
     if (items.length === 1) wide = { cols: 1, scrolls: false, frame: pictureFrame(room.height, room.head + room.notes + sizes.headGap + sizes.keysGap + sizes.keys + 2 * sizes.pad) }
     else wide = wideGrid(items.length + 1, room, sizes)
   }
-  // What will happen with them: it goes on in the wide window's one line, and has lines of its own in a smaller one
-  const next = readyNotes(items, world.me.self)
-  const under = wide ? lineOf(wideSub(state), next) : readySub(state)
+  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self))
   const first = to[0] ?? busy[0]
   const Computer = first && isLaptop(first) ? LaptopIcon : DesktopIcon
   const notes = (
@@ -469,12 +467,6 @@ export function ReadyGrid() {
           </div>
           {wide?.frame && <FileName className={g.oneName} name={items[0].name} title={items[0].path} />}
           <p className={g.sub}>{under}</p>
-          {!wide &&
-            next.map((note) => (
-              <p key={note} className={g.sub}>
-                {note}
-              </p>
-            ))}
         </div>
       </div>
       <div className={g.body} data-over={!wide && world.dragOver ? '' : undefined}>

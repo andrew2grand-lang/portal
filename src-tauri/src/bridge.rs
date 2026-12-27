@@ -221,6 +221,23 @@ pub async fn portal_send(
     Ok(results.into_iter().map(|(peer_id, r)| SendResult { peer_id, error: r.err() }).collect())
 }
 
+/// Something on the send list, and what of it is only in the cloud (Mission 12 §36).
+#[derive(Serialize)]
+pub struct Described {
+    #[serde(flatten)]
+    item: ItemView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloud: Option<UpThereView>,
+}
+
+#[derive(Serialize)]
+pub struct UpThereView {
+    place: portal_core::proto::CloudPlace,
+    files: u64,
+    bytes: u64,
+    room: Option<u64>,
+}
+
 /// What somebody picked in Windows' own dialog (`portal_sys::pick`).
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,23 +269,6 @@ pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
         let _ = app;
         Err("Only Windows needs this.".into())
     }
-}
-
-/// Something on the send list, and what of it is only in the cloud (Mission 12 §36).
-#[derive(Serialize)]
-pub struct Described {
-    #[serde(flatten)]
-    item: ItemView,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cloud: Option<UpThereView>,
-}
-
-#[derive(Serialize)]
-pub struct UpThereView {
-    place: portal_core::proto::CloudPlace,
-    files: u64,
-    bytes: u64,
-    room: Option<u64>,
 }
 
 /// Name, kind, size and file count of each path, for the send list (None:
