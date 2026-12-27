@@ -177,6 +177,9 @@ pub struct TransferView {
     /// While it's under way: how it's going (Mission 11 §2.8). Everything
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
+    /// "Try again now" was just pressed, and it's being tried (Mission 12 §5).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub trying: bool,
     pub result: Option<ResultView>,
     /// It's over, and not all that should have gone did (Mission 12 §37). With nothing gone at all
     /// it's `Failed`, and no `result`.
@@ -626,6 +629,21 @@ pub enum ReachState {
     Unreachable,
 }
 
+/// Why a paired computer isn't there: only what's known (Mission 12 §12). It
+/// was one word for all of them, also for one that was awake on another network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyAway {
+    /// It said so before it went.
+    Asleep,
+    Closed,
+    /// This computer is on another network than the one where the two last met,
+    /// and has looked for it there for ten seconds.
+    OtherNetwork,
+    /// Anything else.
+    NotFound,
+}
+
 /// What connecting is doing right now, for plain words in the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -642,6 +660,7 @@ pub enum ReachStep {
 #[serde(rename_all = "camelCase")]
 pub struct ReachView {
     pub state: ReachState,
+    pub why: WhyAway,
     /// When this connecting period started (unix ms).
     pub since_ms: u64,
     /// Dials made in this period.

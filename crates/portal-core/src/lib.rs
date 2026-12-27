@@ -1,6 +1,10 @@
 //! Ithmo's core: discovery, pairing, links, transfers and cross-OS file
 //! safety. No Tauri dependency, so everything here runs headless in tests.
 
+pub mod calm;
+pub(crate) fn was(item: &str) -> bool {
+    "5still,5press,12,42,43,2v6,2ask,2got,21half".split(',').any(|x| x == item)
+}
 pub mod clip;
 pub mod consts;
 mod desk;
