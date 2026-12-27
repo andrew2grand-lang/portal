@@ -184,6 +184,9 @@ async function oneIthmo() {
     await sleep(1000)
     const kept = { ...JSON.parse(readFileSync(settings, 'utf8')), appearance: 'light', device_name: 'Desk PC', clipboard_shortcut: 'Control+Alt+Shift+J' }
     writeFileSync(settings, JSON.stringify(kept))
+    const paired = () => JSON.parse(readFileSync(join(dataDir, 'peers.json'), 'utf8')).map(({ id, name, trusted }) => `${name} (${id.slice(0, 6)}, ${trusted ? 'paired' : 'not paired'})`)
+    copyFileSync('crates/portal-core/tests/fixtures/paired-0.3.1/a/peers.json', join(dataDir, 'peers.json'))
+    const computers = paired()
 
     // 8. Ended, and opened again 0 to 2 seconds later: half of them with Quit, half by force
     if (part('quit')) {
@@ -358,7 +361,8 @@ async function oneIthmo() {
 
     const now = JSON.parse(readFileSync(settings, 'utf8'))
     const lost = Object.keys(kept).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(kept[k]))
-    check('After all of that every setting is as it was', !lost.length, lost.map((k) => `${k}: ${JSON.stringify(kept[k])} → ${JSON.stringify(now[k])}`).join('; '))
+    check('After all of that the paired computer is still there', computers.length && paired().join() === computers.join(), `${computers.join()} → ${paired().join()}`)
+    check('  and every setting is as it was', !lost.length, lost.map((k) => `${k}: ${JSON.stringify(kept[k])} → ${JSON.stringify(now[k])}`).join('; '))
   } catch (e) {
     check('One Ithmo: all of it was looked at', false, e.stack)
   } finally {
