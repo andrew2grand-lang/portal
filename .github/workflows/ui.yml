@@ -203,8 +203,6 @@ jobs:
           cache: npm
       - run: npm ci
         id: ready
-      - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs --engine=msedge --os=win --themes=light,dark
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
@@ -235,6 +233,24 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+
+  # Ready to send, its tiles and its keys. (Beside the job above: alone it takes 10 minutes, and together
+  # they no longer got to the end of their 25.)
+  grid-win:
+    name: Ready to send, its tiles and its keys (Edge on Windows)
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        id: ready
+      - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs --engine=msedge --os=win --themes=light,dark
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # What its keys do: every one shows something within a tenth of a second, and one press is one press. (Beside the
