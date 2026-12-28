@@ -9,24 +9,34 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**Going on since 01:40 on 28 Dec with the lanes' last points.** The owner (22:55): finish the five lanes' current points, save everything, then stop **before the review of the whole**, and go on only when he says so. The lanes' points are **not** finished: that comes first.
+**PAUSED on 28 Dec, 06:35, as the owner asked: the five lanes have finished their points, everything is saved, and the review of the whole hasn't begun. Go on when he says so.** Nothing runs on this Mac, no helper is at work, no run on GitHub is open or unread.
 
 **The way back in:**
 
-1. **Lanes: all five have finished their last points** (28 Dec, 02:30 to 03:34), and everything is merged into `mission-12-all`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point, what isn't proved, and how to carry on: `docs/progress-12/`.
-2. **`mission-12-all`** (worktree `m12-merge`): **on Windows and Linux everything is green**, with every item of the brief in it: the core 52210334767 (10 of 10 jobs, with both long outages), the walk through the real app 52210337703 (Windows 372 of 372, Linux 256 of 256, no key unpressed), the window 52210637945 (22 of 22).
-   **GitHub's Macs, second run (52210645271):** the walk 351 right and 3 not (326 and 25 the first time); the long outages and the whole window green; the core 1,154 tests green, then it ran into its limit of 40 minutes, now 60. The browsers' copies: Chrome and Edge right, Firefox and Safari can't be told there (see "To know").
-   What the walk still found is mended (lane 4, 28 Dec, 05:30): Send clipboard pressed within half a second of an ordinary copy called it "maybe a password"; "two pictures went by themselves" was the walk's own script.
-   **Running since 05:33 on the last state, `b3a2de3d`** (its core, Windows and Linux, on `35b97f94`, which differs only in a Mac test and one time limit): core 52224956380, walk 52224929917; on Macs the core 52225067641, the clipboard's part of the walk 52225070937, the browsers' copies 52225074533.
-   **Item 2 stays open:** whether Ithmo's own tries make a Mac silent for 20 s. GitHub's Mac didn't let the test ask at all ("no route to host" from the first try on), so that was no answer. The change built for it stays out (local branch `mission-12-asks-first`).
-3. **What was open and serious at the pause:**
+1. **Everything is on `mission-12-all`** (`56c68b2d`, pushed; worktree `m12-merge`). It is **not on `main`**: the rule is "only when everything is green", and the last whole core check wasn't quite (below). The lanes' lists with every decision: `docs/design-refs-12/work/reviews/` (git-ignored, this Mac); what became of each point, what isn't proved, how to carry on: `docs/progress-12/`. Decisions 718 to 771 are written.
+2. **What was green, and where:**
+
+   | What | State | Result |
+   |---|---|---|
+   | Core, Windows and Linux | `20b540e8` | 52210334767: 10 of 10 jobs, with the long outages against the real beta.4 and beta.5 |
+   | …once more | `35b97f94` | 52224956380: 8 of 10. Red: outage case 9b, and `addresses.rs`, one_that_was_quit… (both in the table of rare failures: neither is new) |
+   | The walk through the real app | `35b97f94` | 52224929917: Windows and Linux, all of it, no key unpressed |
+   | The window, Edge, Chromium, WebKit | `15fe949c` | 52210637945: 22 of 22 |
+   | Mac: the walk | `15fe949c`, the clipboard part `b3a2de3d` | 52210645271: 351 right, 3 not; those three green since (52225070937, 39 of 39) |
+   | Mac: start and end, macOS 26 and 15 | `15fe949c` | green |
+   | Mac: the window, and the browsers' copies | `15fe949c`, `b3a2de3d` | green (52210645271; 52225074533: 65 ways tried, none wrong) |
+   | Mac: the core, newest macOS and 15 | `b3a2de3d` | 52225067641: 1,245 and 1,203 tests green, one red: the table of the core's answers. Mended in `56c68b2d`, **not seen green yet**, and the app's tests that come after it didn't run |
+
+3. **First things after the pause:** (a) a core check on `56c68b2d`, and `check.yml -f mac=true` for the answers' table; (b) green: `mission-12-all` goes to `main`; (c) outage case 9b says "Reconnecting" after 3.1 to 3.3 s of silence, 3 s are allowed: move the test's limit or leave it, it was so in beta.5.
+4. **Then the end of the brief (§6):** the review of the whole by fresh helpers (lane 3's seven last repairs and lane 5's two haven't had a second look), the contact sheets beside the refs, light and dark, the table of every *Do* and *Prove*, the version in all four files, the last full round with the third Mac run (`mac.yml -f build=true -f scan=true -f phones=true`) and the update from the real beta.4 and beta.5, and then his question. `CHANGELOG.md` and `docs/MANUAL-TESTS.md` are written on `mission-12-all`.
+5. **Item 2 stays open:** whether Ithmo's own tries make a Mac silent for 20 s. GitHub's Mac didn't let the test ask at all ("no route to host" from the first try on), so that was no answer. The change built for it stays out (local branch `mission-12-asks-first`).
+
+**What was open and serious at the first pause (27 Dec, 23:22), and what it was:**
    - **Case 15: mended** (`1cd34241`): a file changed at the sender during a gap; "Done" came a minute late, the file itself was right. New in this mission, with `09bcf068`; the owner never had it (0 of 20 on beta.5's state).
    - **Case 17: mended** (`node/resume.rs`): 0 of 40 on Linux, 0 of 20 on Windows since (52175717612, 52175732315).
    - **Case 14b: the test's.** I had written "new with lane 2's repairs"; that was wrong. Measured crosswise: today's core on the test's old line 21 to 31 ms (52198190872), the core from before on the new, faster line just as slow (52198203130): GitHub's drive was still writing. It runs at 50 MB/s now.
    - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Most are the walk's own; **one was Ithmo's, and serious:** while sharing was paused or off, every ordinary copy counted as "maybe a password"; mended (lane 4). **Not known yet:** why "Sent" was gone from the screen once although nobody had pressed Done (lane 2 found no cause in the code). The second Mac run has to show both.
    - **The whole core check is green** on `e093d0a5` (52201558645), for the first time with every item in it.
-4. **Then** green runs, `main`, the second Mac run. **There is the pause he asked for.**
-5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, the version, the last round, and his question.
 **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
@@ -61,6 +71,7 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | 1 | all five started |
 | 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
 | 5½ | Every item of the brief is built and together on `mission-12-all`, all five reviews done, GitHub's Macs started. (50 minutes of pause in it.) **Not as the brief has it for hour 6:** Stage 1 isn't on `main` yet, it waits for its green runs |
+| 13½ | All five lanes closed, both looks done, everything together; Windows, Linux and most of the Mac green. (3 hours and 10 minutes of pause in it.) **Not as the brief has it for hour 12:** not on `main` yet. The owner's pause |
 
 ## Checks that failed once (Mission 12): none is forgotten
 
@@ -75,7 +86,9 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
 | `wifi.rs`, a_slow_link_with_latency…, Windows | 13.9 of 16 MB/s, 14.4 wanted (52167536735); 12.8 (52179050680) | measured alone: 0 of 30 red on beta.5's state, 0 of 30 on today's (52203163783, 52203166874, 52203170050, 52203173003). Only slow while other tests share the computer |
 | `outages.rs` case 17, lane 2's branch | 3 of 40 red with item 35, 0 of 40 before it (52169421760, 52169442723) | **Ithmo's own, new in this mission:** open, lane 2 has it |
-| `launch.rs`, Windows (52207524654, 52220943280) | 1 of 34 starts connected after 7.1 s, 5 allowed; twice the same number | being measured, the whole file 8 times each on beta.5's state (52225081744) and on today's (52225085217) |
+| `launch.rs`, Windows (52207524654, 52220943280) | 1 of 34 starts connected after 7.1 s, 5 allowed; twice the same number | alone 0 of 272 starts on beta.5's state (52225081744) and 0 of 272 on today's (52225085217). Not explained: twice the same number is odd. Watch it |
+| `outages.rs` case 9b, Windows (a50e5ef4, 35b97f94) | "Reconnecting" for a moment on a poor network | **not new:** 3 of 18 rounds red on beta.5's state (52226107237, 52226110198), 1 of 18 on today's (52226112897, 52226115680); silent for 3.1 to 3.3 s each time, 3 allowed |
+| `addresses.rs`, one_that_was_quit_is_closed_there, Windows (35b97f94) | 2.04 s, 2 allowed; the goodbye itself was heard at once, ending took its whole limit | alone 0 of 30 (52226886926, 52226889704): once, watched |
 | `join.rs`, closed_and_opened_again…, Windows (52217851650) | stood still at 3 of 25 MB for 10 s | alone 5 of 5 green (52220475172); watched |
 | `resume.rs`, a_dropped_connection_pauses…, Linux (52201346337) | both sides were connected again after 2 ms, before the receiver had counted a loss; everything arrived | the test's, as lane 3 reads it; once; watched |
 | The walk, stuck on History, Linux, lane 4's branch | once; the next walk went through | not looked into; watched in the common walks |
