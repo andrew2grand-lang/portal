@@ -294,18 +294,18 @@ struct Seen {
     came: Option<u64>,
     /// …or this one, while sharing was paused, with this app in front.
     noticed: Option<(u64, Option<String>)>,
-    /// The number at its last look. It looks all the time: one that's newer is half a second old at most.
+    /// The number at its last look. It looks all the time: one that's newer is half a second old at most, and never
+    /// from before Ithmo looked.
     looked: u64,
 }
 
 impl Seen {
     fn made<'a>(&'a self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
-        let other_app = app.is_some_and(|a| a != crate::consts::BUNDLE_ID);
         match &self.noticed {
             _ if io.knows_whose() => Made::In(app),
             _ if self.came == Some(count) => Made::Near(app),
             Some((at, whose)) if *at == count => Made::Near(whose.as_deref()),
-            _ if self.looked != count && other_app => Made::Near(app),
+            _ if self.looked != count => Made::Near(app),
             _ => Made::Before,
         }
     }

@@ -1118,6 +1118,15 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
         tokio::time::sleep(Duration::from_millis(1100)).await;
         mac_clip.set_front(ithmo, None);
     };
+    // Pressed at once, sooner than Ithmo looks by itself: it's no older than the last look (the second walk on a Mac)
+    let at_once = async |mac: &TestNode, words: &str| {
+        mac_clip.copy_from_page(text(words), None);
+        let sent = mac.core.send_clipboard(None).await.unwrap();
+        assert_eq!(sent.to, ["Desk PC"], "{words}: {sent:?}");
+        arrives(&pc_clip, holds(&text(words))).await;
+    };
+    mac_clip.set_front(ithmo, None);
+    at_once(&mac, "ls, at once").await;
     // Copied while it's shared, and only then is the switch pressed: Ithmo saw it come
     copied_in(terminal, "ls 1").await;
     arrives(&pc_clip, holds(&text("ls 1"))).await;
@@ -1136,6 +1145,11 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
             assert_eq!(sent.to, ["Desk PC"], "{app:?}, {time}: {sent:?}");
             arrives(&pc_clip, holds(&text(&format!("{words}, {time}")))).await;
         }
+        at_once(&mac, &format!("ls, at once, {time}")).await;
+        // (by the shortcut, with the browser still in front)
+        mac_clip.set_front(chrome, None);
+        mac_clip.copy_from_page(text("hunter21"), None);
+        assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
         copied_in(chrome, "hunter22").await;
         let asks = mac.core.send_clipboard(None).await.unwrap();
         assert!(asks.private.is_some_and(|p| p.guessed && p.app.is_some()), "a password from Chrome's own window");
