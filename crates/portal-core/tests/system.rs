@@ -379,6 +379,13 @@ async fn five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds() {
         let Ok(Some((at, took, number))) = tokio::time::timeout(5 * S, said.recv()).await else { continue };
         let at = at - began;
         eprintln!("the try at {:4.1} s: {number:?} after {took:?}", at.as_secs_f32());
+        // (65, "no route to host", in the same moment and from the first try on: this Mac doesn't let the program ask at
+        // all, as macOS does with one that may not look into the local network. GitHub's did, 28 Dec: no answer to this)
+        if number == Some(65) && took < Duration::from_millis(50) && at < S / 2 {
+            trying.abort();
+            eprintln!("it can’t be asked on this Mac: the question stays open");
+            return;
+        }
         if number == Some(64) && took < Duration::from_millis(200) {
             at_once.push(at);
         }
