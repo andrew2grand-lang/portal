@@ -238,11 +238,11 @@ pub struct UpThereView {
     room: Option<u64>,
 }
 
-/// What somebody picked in Windows' own dialog (`portal_sys::pick`).
+/// What there is to say about what somebody picked in Windows' own dialog (`portal_sys::pick`). The things
+/// themselves wait for `portal_take_staged`: the page that asked may be gone by now.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PickedView {
-    pub paths: Vec<std::path::PathBuf>,
     /// So many more were marked and have no place on a disk: that's said, never left out in silence.
     pub left_out: usize,
     /// So many folders were marked and aren't among them. None: some may have been, Windows didn't say.
@@ -277,10 +277,12 @@ pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-        if picked.as_ref().is_some_and(|p| p.folders.is_none()) {
+        let Some(picked) = picked else { return Ok(None) };
+        if picked.folders.is_none() {
             tracing::warn!(target: "window", "the file dialog didn’t say what’s marked: folders may be missing");
         }
-        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out, folders: p.folders }))
+        crate::send_with::leave(&app, picked.paths);
+        Ok(Some(PickedView { left_out: picked.left_out, folders: picked.folders }))
     }
     #[cfg(not(windows))]
     {

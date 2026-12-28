@@ -6,7 +6,7 @@ import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, cancels, closesNote, coming, incoming, list, MB, moving, offer, picks, waits } from './common.mjs'
+import { arrived, cancels, closesNote, coming, incoming, list, listOf, MB, moving, offer, picks, waits } from './common.mjs'
 import { roomy } from './window.mjs'
 
 const LOST = 'Connection lost. Reconnecting…'
@@ -83,9 +83,12 @@ export async function away(t) {
       await until('it says so', rests, 20_000)
       await page.press({ name: 'Try again now', place: way }, 'it says that it tries', says(`Trying to reach ${studio.name}…`), { ms: 2000 })
       await until('nobody was there: at rest again', rests, 20_000)
-      line.rate = Infinity
+      // (pressed first, and then the line is back: Ithmo also tries by itself every second, so afterwards the key can be
+      // gone before the mouse gets there, as on Windows)
+      await page.press({ name: 'Try again now', place: way }, 'it says that it tries', says(`Trying to reach ${studio.name}…`), { ms: 2000 })
       line.heal()
-      await page.press({ name: 'Try again now', place: way }, 'it goes on', async () => (await page.on(out ? 'Sent' : 'Received')) || (await shown()) === 'moving' || (await phase()) === 'running', { ms: 10_000 })
+      await until('it goes on', async () => (await shown()) === 'moving' || (await phase()) === 'done', 10_000)
+      line.rate = Infinity
       await all(id)
     })
     await afterwards()
@@ -145,9 +148,9 @@ export async function away(t) {
     await picks(t, { name: 'Add files', place: none }, false)
     await picks(t, { name: 'Add folder', place: none }, true)
     await list(t, files.file('for later.txt'))
-    await page.greyed({ name: 'Send', place: '1 item' }, 'nobody can take it')
+    await page.greyed({ name: 'Send', place: listOf(1) }, 'nobody can take it')
     line.heal()
-    await until('Send lights up once the other computer is back', async () => (await page.find({ name: `Send to ${studio.name}`, place: '1 item' })).off === false, 60_000)
+    await until('Send lights up once the other computer is back', async () => (await page.find({ name: `Send to ${studio.name}`, place: listOf(1) })).off === false, 60_000)
   })
   await roomy(t, nobody)
   await afterwards()

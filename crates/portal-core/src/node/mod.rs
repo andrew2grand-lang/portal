@@ -33,7 +33,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::{mpsc, oneshot};
 
@@ -135,6 +135,9 @@ pub struct Config {
     pub reach_grace: Duration,
     /// The clipboard to share (tests use one in memory).
     pub clipboard: Arc<dyn crate::clip::ClipboardIo>,
+    /// Where the system asks somebody before an app reads their Desktop or Downloads
+    /// (`clip::Places`; tests: any folder). None: it never does.
+    pub guarded_home: Option<PathBuf>,
     /// Fault injection for tests: start listening this long after starting
     /// (needs a fixed `port`), like an app whose listener comes up late.
     pub fault_listen_after: Option<Duration>,
@@ -238,6 +241,7 @@ impl Config {
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
             clipboard: Arc::new(crate::clip::SystemClipboard),
+            guarded_home: crate::clip::guarded_home(),
             fault_listen_after: None,
             fault_proto: None,
             form_factor: None,
@@ -1167,6 +1171,8 @@ struct Node {
     shut: door::Shut,
     /// How long this computer had slept in all when it was last looked at (`clock`).
     slept: Duration,
+    /// Both clocks at the last tick (`netwatch::stood_still`).
+    last_tick: (SystemTime, Instant),
 }
 
 /// What the node has noticed, for the connection doctor.
@@ -1302,6 +1308,7 @@ impl Node {
         };
 
         let cfg_grace = cfg.reach_grace;
+        let clip = clip::ClipState::new(&cfg);
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1357,7 +1364,7 @@ impl Node {
             history,
             cut,
             cloud,
-            clip: Default::default(),
+            clip,
             facts: DoctorFacts::default(),
             doctor: Vec::new(),
             last_doctor: None,
@@ -1367,6 +1374,7 @@ impl Node {
             turned_away,
             shut,
             slept: portal_sys::clock::asleep_so_far(),
+            last_tick: (SystemTime::now(), Instant::now()),
         };
         let now = Instant::now();
         let known = node.store.peers().iter().filter(|t| t.trusted && !t.disconnected);
@@ -1453,9 +1461,8 @@ impl Node {
                         clip_tick.reset_after(wait);
                     }
                 }
-                // Only while automatic clipboard sync is on and someone's there.
-                _ = clip_tick.tick(), if self.clip_watching() => {
-                    self.clip_watch();
+                _ = clip_tick.tick(), if self.clip_watching() || self.clip_noticing() => {
+                    if self.clip_watching() { self.clip_watch() } else { self.clip_notice() }
                     clip_tick.reset_after(self.clip_next_look());
                 }
             }

@@ -275,7 +275,7 @@ mod imp {
             })
             .await;
             let Some((accept, was)) = was else { return UNDER_WAY.store(false, Ordering::SeqCst) };
-            let mut why_not = String::new();
+            let (mut why_not, mut failed) = (String::new(), 0);
             for _ in 0..500 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 after_the_session().await;
@@ -312,13 +312,18 @@ mod imp {
                     }
                     Some(Some(Err(e))) => {
                         why_not = e;
+                        failed += 1;
+                        // (after a minute it won't come by itself. It's tried again when somebody opens it)
+                        if failed == 60 {
+                            break;
+                        }
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                     None => break,
                 }
             }
             UNDER_WAY.store(false, Ordering::SeqCst);
-            // (else Ithmo is just ending. It's tried again when somebody opens the window)
+            // (else Ithmo is just ending)
             if !why_not.is_empty() {
                 tracing::error!(target: "launch", "the window couldn’t be made anew: {why_not}");
             }

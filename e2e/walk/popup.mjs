@@ -2,7 +2,7 @@
    real, while somebody types in another program. It's pointed at and pressed with the real mouse, where
    Ithmo says it stands. All along, what's typed has to arrive in the other program,
    and Ithmo mustn't come forward unless a key that says so is pressed. */
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { desk, middle } from '../lib/desk.mjs'
@@ -223,7 +223,9 @@ export async function popup(t) {
     for (const p of paths) rmSync(here(basename(p)), { force: true, recursive: true })
     await studio.send(...paths)
     await studio.event('transfer', (x) => x.direction === 'out' && x.phase === 'done', 30_000)
-    return Math.max(...paths.map((p) => statSync(here(basename(p))).ctimeMs))
+    // (more than fifty are in a folder of their own: Mission 12, item 15)
+    const inside = (name) => [here(name), ...readdirSync(arrivals).map((folder) => join(arrivals, folder, name))]
+    return Math.max(...paths.map((p) => statSync(inside(basename(p)).find((at) => existsSync(at)) ?? here(basename(p))).ctimeMs))
   }
   const asked = async (path) => {
     const at = Date.now()
@@ -393,6 +395,21 @@ export async function popup(t) {
       const not = await o.opens(await d.pop(), `It isn’t in ${basename(arrivals)} any more`, ['Open', 'Close'])
       await forward(not, 'Open', 'the Send screen', () => page.on('Received'))
     },
+  })
+  // "Arrived" waits until the bar in the window is full. Whoever has put the delivery away by then isn't told of it: it
+  // came up all the same, and was gone after 0.16 s, in three walks out of three (27 December)
+  await t.check('Put away before its bar is full: no pop-up comes for it any more', async () => {
+    try {
+      await o.gone()
+      await d.works()
+      await studio.send(files.file('put away at once.txt', 2000))
+      await studio.event('transfer', (x) => x.direction === 'out' && x.phase === 'done', 30_000)
+      await t.clear()
+      for (const since = Date.now(); Date.now() - since < 3500; await sleep(30))
+        if (await d.window()) throw new Error(`a pop-up came ${Date.now() - since} ms after it was put away: ${JSON.stringify(await d.whatever())}`)
+    } finally {
+      await d.rests()
+    }
   })
 
   // ---- What was sent, and both ways at once (Mission 12, items 11 and 39) ----------------

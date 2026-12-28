@@ -26,7 +26,7 @@ export const RECEIVE_WAYS: PlaceOption<SettingsState['receiveMode']>[] = [
   { value: 'numbered', title: 'New folder each time', sub: 'One per delivery' },
 ]
 
-export { targets } from '../../engine/views'
+export { shownTargets, targets } from '../../engine/views'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 /** "14:05", local time */

@@ -15,10 +15,14 @@ export const SHOW = win ? 'Show in File Explorer' : 'Show in Finder'
 /** Slow enough to press a few keys while it moves */
 export const SLOW = 3 * MB
 
+/** What the send list's screen is called with so many on it: once somebody can take them, a large window says
+    that they're ready (`wideTitle` in readyLogic.ts), and the walk fills a Mac's small screen for some checks (`roomy`) */
+export const listOf = (n) => (n === 1 ? /^(1 item|Ready to send)$/ : new RegExp(`^${n} items( ready to send)?$`))
+
 /** The files are on the send list, handed over as "Send with Ithmo" does */
 export async function list(t, ...paths) {
   await t.handOver(...paths)
-  await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(paths.length === 1 ? '1 item' : `${paths.length} items`)) && !(await t.page.says('Counting')), 15_000)
+  await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(listOf(paths.length))) && !(await t.page.says('Counting')), 15_000)
 }
 
 /** Cancelled means that nothing is kept (§3.8). This looks before files go anywhere; what comes back

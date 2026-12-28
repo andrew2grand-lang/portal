@@ -1050,9 +1050,12 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     assert!(asks.to.is_empty() && asks.private.as_ref().is_some_and(|p| p.guessed && p.app.is_none()), "{asks:?}");
     assert!(asks.said.starts_with("This may be a password"), "{asks:?}");
     assert_eq!(pc_clip.current(), Read::Empty);
-    // While it's paused nobody looks either; and back on, it's still what it was
+    // While it's paused it isn't read either, but which app was in front is known; back on, it's still what it was
     mac.core.pause_clip_sync(None).await;
+    mac_clip.set_front(Some("com.google.Chrome"), Some("Google Chrome"));
     mac_clip.copy_from_page(text("hunter23"), None);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    mac_clip.set_front(ithmo, None);
     assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
     mac.core.resume_clip_sync().await;
     tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -1091,6 +1094,101 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
         mac_clip.set_front(ithmo, None);
         assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "dictated: {dictates}");
     }
+}
+
+/// The first walk on a Mac: with sharing paused, or its switch off for good, every copy was "from before Ithmo
+/// looked", and Send clipboard called an ordinary app's plain words a password from the browser. Nothing has to
+/// be read to know which app was in front when the clipboard changed.
+#[tokio::test]
+async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_on_a_mac() {
+    let ithmo = Some("com.ithmo.desktop");
+    let (terminal, chrome) = (Some("com.googlecode.iterm2"), Some("com.google.Chrome"));
+    let mac_clip = Arc::new(MemoryClipboard::default());
+    let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+    let (theirs, again) = (pc_clip.clone(), mac_clip.clone());
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+    let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+    pair(&mut mac, &mut pc).await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let copied_in = async |app: Option<&str>, words: &str| {
+        mac_clip.set_front(app, None);
+        mac_clip.copy_from_page(text(words), None);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        mac_clip.set_front(ithmo, None);
+    };
+    // Copied while it's shared, and only then is the switch pressed: Ithmo saw it come
+    copied_in(terminal, "ls 1").await;
+    arrives(&pc_clip, holds(&text("ls 1"))).await;
+    mac.core.pause_clip_sync(None).await;
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"]);
+    mac.core.resume_clip_sync().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "nothing has changed since");
+    // While it's off, and after a restart with the switch still off
+    mac.core.pause_clip_sync(None).await;
+    for time in 1..=2 {
+        for (app, words) in [(terminal, "ls 2"), (ithmo, "ls 3")] {
+            copied_in(app, &format!("{words}, {time}")).await;
+            assert!(!holds(&text(&format!("{words}, {time}")))(&pc_clip.current()), "it went by itself");
+            let sent = mac.core.send_clipboard(None).await.unwrap();
+            assert_eq!(sent.to, ["Desk PC"], "{app:?}, {time}: {sent:?}");
+            arrives(&pc_clip, holds(&text(&format!("{words}, {time}")))).await;
+        }
+        copied_in(chrome, "hunter22").await;
+        let asks = mac.core.send_clipboard(None).await.unwrap();
+        assert!(asks.private.is_some_and(|p| p.guessed && p.app.is_some()), "a password from Chrome's own window");
+        assert!(mac.core.snapshot().await.unwrap().clips.iter().all(|c| !c.preview.contains("hunter")));
+        if time == 1 {
+            let clip = again.clone();
+            mac = opened_as(mac, "test", move |c| c.clipboard = clip).await;
+            mac.wait_for("connected", common::paired_online).await;
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            // (this one is from before it was opened)
+            assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
+        }
+    }
+    // Back on: the terminal's is still the terminal's, and doesn't go by itself
+    copied_in(terminal, "ls 4").await;
+    mac.core.resume_clip_sync().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!holds(&text("ls 4"))(&pc_clip.current()));
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"]);
+}
+
+/// Second look: those words stay "maybe a password" however a dictation puts them back. But somebody who copies
+/// them again, now that Ithmo looks, has made a copy like any other.
+#[tokio::test]
+async fn words_from_before_ithmo_looked_are_judged_anew_when_somebody_copies_them_again() {
+    let mac_clip = Arc::new(MemoryClipboard::default());
+    mac_clip.set_front(Some("com.ithmo.desktop"), None);
+    mac_clip.copy_from_page(text("ls -la"), None);
+    let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+    let theirs = pc_clip.clone();
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+    let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+    pair(&mut mac, &mut pc).await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    mac_clip.set_front(Some("com.apple.Terminal"), Some("Terminal"));
+    // One that's seen, one that's too quick for that, and one that takes longer than any we've seen
+    for back_after in [700, 200, 3700] {
+        mac_clip.copy_private_from("org.nspasteboard.TransientType", None);
+        tokio::time::sleep(Duration::from_millis(back_after)).await;
+        mac_clip.copy_from_page(text("ls -la"), None);
+        tokio::time::sleep(Duration::from_millis(3900)).await;
+        assert_eq!(pc_clip.current(), Read::Empty, "a dictation put them back after {back_after} ms");
+    }
+    // Copied again right there, and after something else
+    mac_clip.copy_from_page(text("ls -la"), None);
+    arrives(&pc_clip, holds(&text("ls -la"))).await;
+    mac_clip.copy(text("something else"));
+    arrives(&pc_clip, holds(&text("something else"))).await;
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    mac_clip.copy_from_page(text("ls -la"), None);
+    arrives(&pc_clip, holds(&text("ls -la"))).await;
 }
 
 /// …and Windows knows whose a copy is, however old it is.
@@ -1152,6 +1250,46 @@ async fn quick_private_copies_are_said_too_and_send_anyway_means_the_newest() {
                 }
                 assert!(last.is_empty(), "the newest one didn't arrive: {which}");
             }
+        }
+    }
+}
+
+/// Second look at item 23: a password from a password manager is on a Mac's clipboard, and somebody dictates into
+/// another app, once and again. The words, and the password that comes back after them, are found while that app
+/// is in front: nobody copied anything there. The next password from the manager is said.
+#[tokio::test]
+async fn dictating_over_a_password_never_says_not_shared() {
+    let (mut mac, mac_clip, pc, _pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let _ = mac.drain_logs_keeping(|_| true);
+    let mut news = async || {
+        tokio::time::sleep(Duration::from_millis(2300)).await;
+        said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1)
+    };
+    let (manager, chat) =
+        ((Some("com.bitwarden.desktop"), Some("Bitwarden")), (Some("com.example.chat"), Some("Chat")));
+    let dictates = async |back: &dyn Fn(), back_after: u64| {
+        mac_clip.set_front(chat.0, chat.1);
+        mac_clip.copy_private_from("org.nspasteboard.TransientType", None);
+        tokio::time::sleep(Duration::from_millis(back_after)).await;
+        back();
+    };
+    // (into the same app over an ordinary copy, before any of it)
+    mac_clip.copy(text("a shopping list"));
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    dictates(&|| mac_clip.copy(text("a shopping list")), 700).await;
+    assert!(news().await.is_empty());
+    for n in 1..=2 {
+        mac_clip.set_front(manager.0, manager.1);
+        mac_clip.copy_private_text(&format!("secret {n}"));
+        let told = news().await;
+        assert!(matches!(&told[..], [News::NotShared { app: Some(a), .. }] if a == "Bitwarden"), "{n}: {told:?}");
+        for back_after in [700, 600, 200, 900] {
+            dictates(&|| mac_clip.copy_private_text(&format!("secret {n}")), back_after).await;
+            let told = news().await;
+            assert!(told.is_empty(), "password {n}, dictated over for {back_after} ms: {told:?}");
         }
     }
 }
@@ -1283,6 +1421,77 @@ async fn one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipbo
     let sent = mac.core.send_clipboard(None).await.unwrap();
     assert!(sent.files.is_empty() && sent.said.starts_with("Sent to Desk PC (image"), "{sent:?}");
     arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(40)))).await;
+}
+
+/// Closed and opened again, as this version of Ithmo.
+async fn opened_as(node: TestNode, version: &str, tweak: impl FnOnce(&mut portal_core::node::Config)) -> TestNode {
+    node.core.shutdown_for(portal_core::transfer::journal::Stopped::Quit).await;
+    let TestNode { dir, name, port, .. } = node;
+    common::start_in(&name, dir, |c| {
+        (c.port, c.app_version) = (port, version.into());
+        tweak(c);
+    })
+    .await
+}
+
+/// Second look at item 19: the owner's own case, a screenshot on a Mac's Desktop. macOS asks before Ithmo may read
+/// there, so the first one waits for Send clipboard. From then on they go by themselves, also after a restart; a
+/// new version has to be allowed anew. Where things arrive that's so once something has.
+#[tokio::test]
+async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_after_a_restart() {
+    let home = tempfile::tempdir().unwrap();
+    let shot = |place: &str, n: u32| {
+        std::fs::create_dir_all(home.path().join(place)).unwrap();
+        let path = home.path().join(place).join(format!("Screenshot {n}.png"));
+        std::fs::write(&path, png_of(n)).unwrap();
+        path
+    };
+    let (mac_clip, pc_clip) = (Arc::new(MemoryClipboard::default()), Arc::new(MemoryClipboard::default()));
+    let on_mac = |c: &mut portal_core::node::Config| {
+        (c.clipboard, c.guarded_home) = (mac_clip.clone(), Some(home.path().into()));
+        c.receive_dir = Some(home.path().join("Downloads"));
+    };
+    let theirs = pc_clip.clone();
+    let mut mac = start("MacBook Pro", |c| {
+        on_mac(c);
+        c.app_version = "0.6.0-beta.6".into();
+    })
+    .await;
+    let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+    pair(&mut mac, &mut pc).await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let waits = async |path| {
+        pc_clip.copy(text("what the PC has now"));
+        mac_clip.copy_files(vec![path]);
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        holds(&text("what the PC has now"))(&pc_clip.current())
+    };
+    let comes = async |n: u32| {
+        arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(n)))).await;
+    };
+    assert!(waits(shot("Desktop", 41)).await, "macOS would ask because of a copy in Finder");
+    assert!(mac.core.send_clipboard(None).await.unwrap().files.is_empty());
+    comes(41).await;
+    for (version, n, goes) in [("0.6.0-beta.6", 42, true), ("0.6.0-beta.6", 43, true), ("0.6.0-beta.7", 44, false)] {
+        mac = opened_as(mac, version, on_mac).await;
+        mac.wait_for("connected", common::paired_online).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert_eq!(waits(shot("Desktop", n)).await, !goes, "{version}, picture {n}");
+    }
+    // Something arrives in Downloads: Ithmo has put it there itself, and the folder can be read
+    assert!(waits(shot("Downloads", 45)).await);
+    let plan = pc.dir.path().join("plan.pdf");
+    std::fs::write(&plan, "%PDF").unwrap();
+    pc.core.send(&mac.id().await, vec![plan]).await.unwrap();
+    mac.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+    mac.accept(false).await;
+    mac.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!waits(shot("Downloads", 46)).await);
+    comes(46).await;
+    assert!(waits(shot("Desktop", 47)).await, "and no other place with it");
 }
 
 /// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.

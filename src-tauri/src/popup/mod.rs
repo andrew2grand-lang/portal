@@ -67,7 +67,7 @@ const NOTES_KEPT: usize = 16;
 
 /// Settings → General → Show pop-ups, kept current by the bridge.
 pub static ON: AtomicBool = AtomicBool::new(true);
-/// Something shows or waits, so each new state of the core is compared with it.
+/// Something shows or waits, also for its bar, so each new state of the core is compared with it.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// What the page is told.
@@ -234,10 +234,16 @@ fn route(app: &AppHandle, news: News) {
     }
     if let Some(left) = bar_left(&news, seen).filter(|_| !in_front) {
         let app = app.clone();
+        let id = with(|p| p.stage.waits(news));
+        BUSY.store(true, Ordering::SeqCst);
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(left).await;
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || said(&handle, news));
+            let _ = app.run_on_main_thread(move || {
+                let news = with(|p| p.stage.waited(id));
+                BUSY.store(with(|p| p.stage.listens()), Ordering::SeqCst);
+                news.into_iter().for_each(|news| said(&handle, news));
+            });
         });
         return;
     }
@@ -369,7 +375,7 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
             Act::Catch(on) => with(|p| p.window.iter().for_each(|w| w.catch_clicks(on))),
         }
     }
-    BUSY.store(with(|p| p.stage.busy()), Ordering::SeqCst);
+    BUSY.store(with(|p| p.stage.listens()), Ordering::SeqCst);
     look_after(app);
 }
 

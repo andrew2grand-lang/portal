@@ -624,11 +624,16 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           // Windows lets people mark folders among files, and its dialog then hands over the files alone,
           // without a word: so it's asked in the core, for everything that's marked (Mission 12, item 31)
           if (hostSide === 'win' && !a.folders) {
-            core.pick().then((picked) => {
-              if (picked?.paths.length) takePaths(picked.paths)
-              if (picked && picked.folders !== 0) note(foldersNotAdded(picked.folders))
-              else if (picked?.leftOut) note(notAdded(picked.leftOut))
-            }, report)
+            core
+              .pick()
+              .then(async (picked) => {
+                if (!picked) return
+                const paths = await core.takeStaged()
+                if (paths.length) takePaths(paths)
+                if (picked.folders !== 0) note(foldersNotAdded(picked.folders))
+                else if (picked.leftOut) note(notAdded(picked.leftOut))
+              })
+              .catch(report)
             return
           }
           void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)

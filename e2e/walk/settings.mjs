@@ -28,13 +28,24 @@ async function taking(t, fn) {
   }
 }
 
+/** What arrives while Settings is open shows over it (Mission 12, item 10): it's put away again, so that what follows
+    finds the page as it was */
+async function putsAway(t, at) {
+  const { page, studio } = t
+  if (!['Settings', 'Advanced'].includes(at)) return
+  await until('Received comes over it', () => page.on('Received'), 8000)
+  await page.press({ name: 'Done', place: 'Received' }, `${at} is there again`, async () => (await page.on(at)) && !(await t.transfer(studio)))
+}
+
 /** One file from there, without a question: where it's saved here */
 async function arrives(t, path) {
+  const at = await t.page.heading()
   await t.studio.send(path)
   const { result } = await until('it arrives', async () => {
     const x = await t.transfer(t.studio)
     return x?.direction === 'in' && x.phase === 'done' && x.items[0].name === basename(path) && x
   }, 20_000)
+  await putsAway(t, at)
   return join(result.savedTo, basename(path))
 }
 
@@ -253,6 +264,8 @@ export async function settings(t) {
     await t.settings('Devices')
     await choose('Ask', 'ask')
   })
+  // (whatever became of that: the parts after this one count on being asked)
+  await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
   await check('Devices: Someone else’s stops sharing the Shelf; Your computer shares it again', async () => {
     await t.settings('Devices')
     const is = (yours) => async () => {
@@ -337,6 +350,7 @@ export async function settings(t) {
           return x?.direction === 'in' && x.phase === 'done' && x.items.length === pages.length && x.id !== last && x
         }, 30_000)
         last = got.id
+        await putsAway(t, 'Settings')
         const { savedTo } = got.result
         if (own ? dirname(savedTo) !== t.received || !basename(savedTo).startsWith(`From ${studio.name}, `) : savedTo !== t.received) throw new Error(`${name}: they went to ${savedTo}`)
         if (!got.putAway?.many || got.putAway.answered) throw new Error(`${name}: Received doesn’t offer the other way`)

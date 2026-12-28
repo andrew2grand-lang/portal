@@ -293,19 +293,40 @@ async fn copy_on_a_delivery_never_sends_it_back_however_long_the_clipboard_takes
 }
 
 /// Review of item 3: an app that changes the clipboard twice for one copy, a few milliseconds apart. Somebody
-/// copies the same words in it once more, since the other computer has something else by now.
+/// copies the same words in it once more, since the other computer has something else by now. (On a Mac nothing
+/// tells that from a dictation between two looks: see the next one. There it isn't sent once more.)
 #[tokio::test]
 async fn copied_once_more_in_an_app_that_changes_the_clipboard_twice_goes_again() {
+    let t = two_with(MemoryClipboard::that_tells()).await;
+    for n in 1..=3 {
+        t.on_mac.copy(text("what the Mac has now"));
+        tokio::time::sleep(ms(1700)).await;
+        t.on_pc.copy(text("the same words"));
+        tokio::time::sleep(ms(5)).await;
+        t.on_pc.copy(text("the same words"));
+        tokio::time::sleep(ms(1700)).await;
+        assert!(holds(&t.on_mac, &text("the same words")), "time {n}: {:?}", t.on_pc);
+    }
+}
+
+/// Second look at item 3: the copy that's there took two changes, and so does a dictation that nobody saw. It
+/// counted as the same app copying once more, and the old copy went again by itself.
+#[tokio::test]
+async fn a_copy_that_took_two_changes_never_goes_again_because_somebody_dictates() {
     for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
         let t = two_with(clip).await;
-        for n in 1..=3 {
-            t.on_mac.copy(text("what the Mac has now"));
-            tokio::time::sleep(ms(1700)).await;
-            t.on_pc.copy(text("the same words"));
-            tokio::time::sleep(ms(5)).await;
-            t.on_pc.copy(text("the same words"));
-            tokio::time::sleep(ms(1700)).await;
-            assert!(holds(&t.on_mac, &text("the same words")), "time {n}: {:?}", t.on_pc);
+        let old = text("copied a while ago");
+        t.on_pc.copy(old.clone());
+        tokio::time::sleep(ms(5)).await;
+        t.on_pc.copy(old.clone());
+        t.mac_gets(&old).await;
+        t.on_mac.copy(text("what the Mac has now"));
+        tokio::time::sleep(ms(1100)).await;
+        // (wherever between two looks it falls)
+        for nth in 0..12 {
+            t.dictate(&old, ms(250 + 50 * (nth % 4))).await;
+            tokio::time::sleep(ms(1050 + 170 * nth)).await;
+            assert!(holds(&t.on_mac, &text("what the Mac has now")), "dictation {nth}: {:?}", t.on_pc);
         }
     }
 }
