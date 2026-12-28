@@ -26,7 +26,7 @@ use super::plan::{Behind, Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress, left_out};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, CloudPlace, Msg, Mtime, NotSent, SkipReason, Summary, TransferId};
+use crate::proto::{B32, CancelReason, CloudPlace, Msg, Mtime, NotSent, SkipNote, SkipReason, Summary, TransferId};
 
 enum ReadItem {
     Start {
@@ -699,6 +699,7 @@ async fn pump(
                 }
                 of = Some((idx, from));
                 progress.set_current(rel.last().map(String::as_str).unwrap_or_default());
+                progress.note_stayed(idx, None);
                 link.send_ordered(Msg::File { tid, idx, path: rel, size, mtime, from, bundle }).await.map_err(lost)?;
             }
             ReadItem::Chunk(bytes) => {
@@ -727,6 +728,7 @@ async fn pump(
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
                     progress.set(progress.bytes().saturating_sub(went));
                 }
+                progress.note_stayed(idx, Some(SkipNote { path: rel.clone(), reason, why, cloud }));
                 link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why, cloud }).await.map_err(lost)?;
                 progress.add(size);
             }

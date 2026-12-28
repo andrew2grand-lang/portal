@@ -69,9 +69,11 @@ jobs:
           for i in $(seq "$TIMES"); do
             for f in $ONLY; do
               name=${f%%:*}; which=(); [ "$f" = "$name" ] || which=("${f#*:}")
+              # (a name with a + at its end: also one that's marked for GitHub's computers only)
+              [[ "$f" != *+ ]] || which=("${which[0]%+}" --include-ignored)
               if [ "$name" = lib ]; then file=(--lib); else file=(--test "$name"); fi
               cargo test -q -p portal-core --locked "${file[@]}" -- --nocapture "${which[@]}" > out.txt 2>&1 || { bad=$((bad+1)); echo "== $f failed, time $i"; tail -120 out.txt; }
-              grep -E "test result| MB/s \(" out.txt | cut -c1-200 | tail -4 || true
+              grep -E "test result| MB/s \(|to the first new byte" out.txt | cut -c1-200 | tail -4 || true
             done
           done
           echo "failed: $bad"

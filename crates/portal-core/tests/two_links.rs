@@ -312,6 +312,7 @@ async fn a_question_on_another_connection_doesnt_close_the_one_in_use() {
         dir_count: 0,
         skipped: vec![],
         sender_role: Role::Both,
+        chosen: vec![],
     };
     used.link.send(Msg::Offer(offer)).await.unwrap();
     assert!(used.hears(|m| matches!(m, Msg::Accept { .. })).await, "accepted");
@@ -349,6 +350,7 @@ fn offer_of(tid: TransferId, len: u64) -> Msg {
         dir_count: 0,
         skipped: vec![],
         sender_role: Role::Both,
+        chosen: vec![],
     })
 }
 

@@ -4,7 +4,7 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { AddedThing, CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
+import type { AddedThing, CopyAnswer, DevState, Device, DeviceStatus, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, TransferId, UpdateInfo, World } from '../engine/types'
 import type { CoreAddedThing, CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -18,6 +18,7 @@ export interface CoreUi {
   helpTopic?: string
   /** The page that Received came over */
   back?: Panel | 'send'
+  asked?: readonly TransferId[]
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
@@ -339,6 +340,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
     back: ui.back,
+    asked: ui.asked,
     report: ui.report,
     helpTopic: ui.helpTopic,
     topicAt: ui.topicAt,

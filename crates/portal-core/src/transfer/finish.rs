@@ -550,6 +550,7 @@ mod tests {
             dir_count: 1,
             skipped: Vec::new(),
             sender_role: Role::Both,
+            chosen: vec![],
         };
         let state = InState {
             tid,

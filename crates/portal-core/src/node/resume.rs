@@ -162,6 +162,7 @@ impl Node {
                 tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
             }),
             off: t.off.clone(),
+            older: self.cfg.fault_cannot_move || self.cfg.fault_cannot_take_off,
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {

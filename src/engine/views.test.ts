@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { transferId } from './ids'
 import type { Panel, Peer, Session, World } from './types'
-import { isAsked, looksForComputers, receivedIds, receivedWaits, showsReceived, shownSessions, viewFor } from './views'
+import { askedNow, looksForComputers, receivedIds, receivedWaits, showsReceived, shownSessions, viewFor } from './views'
 
 const peer = (status: Peer['status'], paired: boolean) => ({ id: 'a', name: 'Desk PC', paired, status, yours: true }) as Peer
 const world = (w: Partial<World>) => ({ ready: true, sessions: [], queue: [], peers: [], ownerSkipped: [], ...w }) as unknown as World
@@ -40,10 +40,12 @@ describe('a delivery that’s done, with a page open', () => {
     expect(receivedWaits(at(panel, [done, going]))).toBe(true)
     const over = at(null, [done, going], { back: panel })
     expect([viewFor(over), shownSessions(over)]).toEqual(['session', [done]])
-    // …but for somebody who asks something: that first
+    // …but for somebody who asks something meanwhile: that first. (Who asked before that waits where it was: behind the
+    // page. The second look: it kept what had arrived from being shown at all)
     const asks = one('3', { phase: 'offer' })
     expect(shownSessions(at(null, [done, going, asks], { back: panel }))).toContain(asks)
-    expect([isAsked(at(panel, [done, going, asks])), isAsked(at(panel, [done, going]))]).toEqual([true, false])
+    expect(shownSessions(at(null, [done, going, asks], { back: panel, asked: [asks.id] }))).toEqual([done])
+    expect([askedNow(at(panel, [done, going, asks])), askedNow(at(panel, [done, going]))]).toEqual([[asks.id], []])
     // On the Send page the other one keeps the screen
     expect([viewFor(at(null, [done, going])), showsReceived(at(null, [done, going]))]).toEqual(['session', false])
     expect(shownSessions(at(null, [done, going]))).toEqual([going])

@@ -2,6 +2,7 @@
 //! once across devices, at most one active (preparing, offered, running or
 //! paused) per device (Mission 04 §3). Every command names its transfer.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,7 +22,7 @@ use crate::proto::{self, CancelReason, DeclineReason, ItemKind, Msg, Offer, Summ
 use crate::transfer::cover::{self, Cover};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
-use crate::transfer::left_out::{self, Missed, Seen};
+use crate::transfer::left_out::{self, Left, Missed, Seen};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, changing_words, recv};
@@ -498,12 +499,23 @@ impl Transfer {
         )
     }
 
+    /// Sender: all that stayed here, with the reasons this side knows, whatever the other one's report says of it: that
+    /// names the first ones only, and an older version hands no reason back.
+    fn stayed(&self, s: &Summary) -> Left {
+        let mut own = self.planned.as_ref().map(|p| p.behind()).unwrap_or_default();
+        own.extend(self.progress.stayed());
+        let known: HashSet<&[String]> = own.values().map(|n| &*n.path).collect();
+        let theirs: Vec<_> = s.skips.iter().filter(|n| !known.contains(&*n.path)).cloned().collect();
+        let notes = own.into_values().chain(theirs).collect();
+        Left { notes, gone: s.missing.paths.clone(), off: self.off.things() }
+    }
+
     /// What was left out of it on purpose, before it was offered and while it went. (What should have gone
     /// is in `missed`.)
-    fn skips_with(&self, summary: &Summary) -> Vec<proto::SkipNote> {
+    fn skips_with(&self, left: &Left) -> Vec<proto::SkipNote> {
         let offered = self.offer.iter().flat_map(|o| &o.skipped);
         let here = |n: &&proto::SkipNote| !left_out::wanted(n) && n.why != Some(proto::NotSent::TakenOff);
-        offered.chain(&summary.skips).filter(here).cloned().collect()
+        offered.chain(&left.notes).filter(here).cloned().collect()
     }
 
     /// "27 files", or "25 of 27 files": what went, for the log.
@@ -827,6 +839,13 @@ impl Node {
         };
         // (nothing in it but what can't be read, or is gone: an empty folder isn't worth a word then)
         let missed = Missed::before(&planned.skipped);
+        // …and when it was added to a send that's there: not all of that went, which is no failure of it
+        if planned.files.is_empty() && !missed.is_empty() && t.earlier.is_some() {
+            let (name, notes) = (t.peer_name.clone(), planned.skipped.clone());
+            (t.offer, t.planned) = (Some(planned.offer.clone()), Some(Arc::new(planned)));
+            self.say_left_out(&notes, &name);
+            return self.on_sent(tid, Ok(Summary::default()));
+        }
         if planned.files.is_empty() && !missed.is_empty() {
             return self.nothing_went(tid, missed, Direction::Out);
         }
@@ -881,18 +900,26 @@ impl Node {
         // Every skip is listed in Details (brief §6.5), up to a sensible cap.
         let notes =
             find(&self.transfers, tid).and_then(|t| t.planned.as_ref()).map(|p| p.skipped.clone()).unwrap_or_default();
-        for n in notes.iter().take(LISTED) {
-            self.say(
-                "skip",
-                format!("Left out {}", n.path.join("/")),
-                Some(skip_reason(n.reason).into()),
-                Some(Tone::Dim),
-            );
-        }
+        self.say_left_out(&notes, &name);
         if skipped > LISTED as u64 {
             self.say("skip", format!("…and {} more left out", skipped - LISTED as u64), None, Some(Tone::Dim));
         }
         self.dirty = true;
+    }
+
+    /// Sender: what stays here, by name, for Details. (What somebody took off was said when it was.)
+    pub(super) fn say_left_out(&self, notes: &[proto::SkipNote], to: &str) {
+        let here = self.this_computer();
+        for n in notes.iter().filter(|n| n.why != Some(proto::NotSent::TakenOff)).take(LISTED) {
+            let path = n.path.join("/");
+            if left_out::wanted(n) {
+                let why = left_out::reason(n, Seen::There { here, to });
+                let what = format!("Couldn’t read {path} on {here}, so it was left out");
+                self.say("skip", what, Some(why), Some(Tone::Warn));
+            } else {
+                self.say("skip", format!("Left out {path}"), Some(skip_reason(n.reason).into()), Some(Tone::Dim));
+            }
+        }
     }
 
     /// Nothing of it can be sent, and here's why. (It isn't in what's next any more either.)
@@ -1712,22 +1739,14 @@ impl Node {
         match outcome {
             Ok(summary) => {
                 // Left out while sending (Mission 08 §1.3): said by name.
-                let here = self.this_computer();
-                for n in &summary.skips {
-                    let why = left_out::reason(n, Seen::There { here, to: &name });
-                    self.say(
-                        "skip",
-                        format!("Couldn’t read {} on {here}, so it was left out", n.path.join("/")),
-                        Some(why),
-                        Some(Tone::Warn),
-                    );
-                }
+                let left = t.stayed(&summary);
+                self.say_left_out(&left.notes, &name);
                 let Some(t) = find_mut(&mut self.transfers, tid) else { return };
                 self.journal.remove(tid);
-                let all_skips = t.skips_with(&summary);
+                let all_skips = t.skips_with(&left);
                 let offer = t.offer.as_ref();
-                let missed =
-                    offer.map(|o| Missed::of(o, t.planned.as_ref().map_or(&o.skipped, |p| &p.skipped), &summary));
+                let before = t.planned.as_ref().map(|p| &p.skipped).or(offer.map(|o| &o.skipped));
+                let missed = offer.zip(before).map(|(o, before)| Missed::of(o, before, &summary, &left));
                 let missed = missed.unwrap_or_default();
                 // None of it went (Mission 12 §37). (Unless a part before this one did: then not all of it.)
                 if summary.files == 0 && !missed.is_empty() && t.earlier.is_none() {
@@ -1735,8 +1754,7 @@ impl Node {
                     return self.after_sent(tid, &peer_id);
                 }
                 // What was left out on purpose, before the offer and while it was sent
-                let skipped = offer.map_or(0, |o| o.skipped.len() as u64).max(summary.skipped);
-                let skipped = left_out::on_purpose(skipped, &missed, &summary);
+                let skipped = missed.on_purpose;
                 let mut notes = t.notes.clone();
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(
@@ -1762,14 +1780,13 @@ impl Node {
                 let renamed_list = renamed_items(&summary.renames);
                 // (both computers show the same one of them: Mission 12 §20)
                 let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
-                let went = sources.into_iter().filter(|(name, _)| !missed.has(name));
-                let things: Vec<_> = went.map(|(name, at)| (name.to_owned(), at.to_owned())).collect();
+                let things = cover::things(offer, |name| sources.get(name).copied().filter(|_| !missed.has(name)));
                 t.result = Some(ResultView {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
-                    cover: cover::first(&things).map(|(name, _)| name.clone()),
-                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    cover: things.first().map(|(name, _)| name.clone()),
+                    first: things.first().map(|(_, at)| at.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -2005,13 +2022,13 @@ impl Node {
                 self.journal.end(tid, &t.peer, Ending::Done { summary: r.summary.clone() });
                 self.facts.write_denied = false;
                 let s = &r.summary;
-                let missed = t.offer.as_ref().map(|o| Missed::of(o, &o.skipped, s)).unwrap_or_default();
+                let missed = t.offer.as_ref().map(|o| Missed::of(o, &o.skipped, s, &r.left)).unwrap_or_default();
                 if s.files == 0 && !missed.is_empty() && t.earlier.is_none() {
                     self.nothing_went(tid, missed, Direction::In);
                     return self.after_received(tid, &peer_id);
                 }
-                let all_skips = t.skips_with(s);
-                let skipped = left_out::on_purpose(s.skipped, &missed, s);
+                let all_skips = t.skips_with(&r.left);
+                let skipped = missed.on_purpose;
                 let mut notes = Vec::new();
                 if s.renamed > 0 {
                     notes.push(format!("{} on {rules_os}.", renamed_words(s.renamed)));
@@ -2048,17 +2065,16 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
-                let things: Vec<_> = {
-                    let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
-                    let came = items.filter(|i| !missed.has(&i.name));
-                    came.filter_map(|i| Some((i.name.clone(), places.of(&i.name)?.to_owned()))).collect()
+                let things = {
+                    let places = r.places();
+                    cover::things(t.offer.as_ref(), |name| places.of(name).filter(|_| !missed.has(name)))
                 };
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: (r.own_folder.as_ref().or(cover::first(&things).map(|(_, at)| at)))
+                    reveal: (r.own_folder.as_ref().or(things.first().map(|(_, at)| at)))
                         .map(|p| p.display().to_string()),
-                    cover: cover::first(&things).map(|(name, _)| name.clone()),
-                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    cover: things.first().map(|(name, _)| name.clone()),
+                    first: things.first().map(|(_, at)| at.display().to_string()),
                     picture: false, // (`look_for_cover`)
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
@@ -2809,6 +2825,7 @@ mod tests {
             dir_count: 0,
             skipped: Vec::new(),
             sender_role: crate::model::Role::Both,
+            chosen: vec![],
         };
         let there = |t: &Transfer| (t.there().bytes, t.there().files);
         let mut out = Transfer::new(tid, Direction::Out, DeviceId::random(), "Desk PC".into());
