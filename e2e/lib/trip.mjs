@@ -265,17 +265,27 @@ export class Trip {
     await page.look()
   }
 
-  /** What the screen looked like, the words on it and its keys, and what the other computers said
-      last, for whoever looks for the reason */
+  /** What the screen looked like, the words on it and its keys, what Ithmo's core has and said last, and what the
+      other computers said last, for whoever looks for the reason */
   async picture(title) {
     if (!this.page) return
     const file = join(this.pictures, `${String(++this.#pictures).padStart(2, '0')} ${title.replace(/[^\p{L}\p{N} ,-]+/gu, '').slice(0, 90)}`)
     const words = await this.page.text().catch((e) => `the page didn’t answer: ${e.message}`)
     const keys = await this.page.keys().catch(() => [])
-    writeFileSync(`${file}.txt`, `${words}\n\n---- keys\n${keys.map((k) => `${this.ledger.id(k)}${k.off ? '  greyed out' : ''}${k.by ? `  under ${k.by}` : ''}`).join('\n')}\n`)
+    const core = await this.core().catch((e) => `the core didn’t answer: ${e.message}`)
+    writeFileSync(`${file}.txt`, `${words}\n\n---- keys\n${keys.map((k) => `${this.ledger.id(k)}${k.off ? '  greyed out' : ''}${k.by ? `  under ${k.by}` : ''}`).join('\n')}\n\n---- the core\n${core}\n`)
     for (const { name, said } of this.#peers) writeFileSync(`${file}, ${name}.txt`, `${said.slice(-120).join('\n')}\n`)
     if (this.page.driver.picture) await this.page.driver.picture().then((png) => writeFileSync(`${file}.png`, png), () => {})
     if (this.system.picture) await this.system.picture(`${file}, screen.png`).catch((e) => console.log(`    (no picture of the screen: ${e.message.split('\n')[0]})`))
+  }
+
+  /** What's under way or on the screen, as the core has it, and the last lines of its story */
+  async core() {
+    const [{ transfers }, lines] = [await this.page.snap(), await this.page.invoke('portal_logs')]
+    return [
+      ...transfers.map((x) => `${x.id} ${x.direction} ${x.phase} ${x.shown ?? ''} ${x.bytes} of ${x.totalBytes}`),
+      ...lines.slice(-60).map(({ type: _, ...line }) => Object.values(line).join('  ')),
+    ].join('\n')
   }
 
   async end() {
