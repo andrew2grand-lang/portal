@@ -330,7 +330,7 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
     its reason and can't be chosen; if it was chosen it's chosen again when
     it's back. One with a transfer under way stays as it is while it's away:
     what's added now goes there too, once it's back (Mission 11 §3.2). The tiles scroll sideways when they don't fit; + pairs another. */
-function DevicePicker({ paired }: { paired: Peer[] }) {
+export function DevicePicker({ paired }: { paired: Peer[] }) {
   const { world, dispatch } = usePortal()
   const row = useRef<HTMLDivElement>(null)
   const [fade, setFade] = useState<{ start: boolean; end: boolean }>({ start: false, end: false })
@@ -351,11 +351,14 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
     for (const child of el.children) ro.observe(child)
     return () => ro.disconnect()
   }, [measure, paired.length])
-  const canGet = (p: Peer) => canGetNow(p) || !!busyWith(world, p.id)
+  // As it's shown (item 21: a computer that has just come back is grey until it has stayed, and can be ticked)
+  const canGet = (p: Peer) => p.status === 'connected' || !!busyWith(world, p.id)
   const chosen = paired.filter((p) => canGet(p) && world.target.includes(p.id))
   const toggle = (p: Peer) => {
-    if (!canGet(p)) return
-    const on = world.target.includes(p.id)
+    if (!canGet(p) && !canGetNow(p)) return
+    // (without its tick on the screen, a press gives it one)
+    const on = canGet(p) && world.target.includes(p.id)
+    if (!on && world.target.includes(p.id)) return
     // One always stays chosen
     if (on && chosen.length === 1 && chosen[0].id === p.id) return
     dispatch({ type: 'setTarget', ids: on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id] })
@@ -383,7 +386,7 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                aria-disabled={can ? undefined : true}
+                aria-disabled={can || canGetNow(p) ? undefined : true}
                 aria-label={`${p.name}, ${word}`}
                 title={p.name}
                 className={s.pick}

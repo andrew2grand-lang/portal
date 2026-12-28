@@ -33,7 +33,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::{mpsc, oneshot};
 
@@ -1164,6 +1164,8 @@ struct Node {
     shut: door::Shut,
     /// How long this computer had slept in all when it was last looked at (`clock`).
     slept: Duration,
+    /// Both clocks at the last tick (`netwatch::stood_still`).
+    last_tick: (SystemTime, Instant),
 }
 
 /// What the node has noticed, for the connection doctor.
@@ -1364,6 +1366,7 @@ impl Node {
             turned_away,
             shut,
             slept: portal_sys::clock::asleep_so_far(),
+            last_tick: (SystemTime::now(), Instant::now()),
         };
         let now = Instant::now();
         let known = node.store.peers().iter().filter(|t| t.trusted && !t.disconnected);

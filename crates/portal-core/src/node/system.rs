@@ -217,6 +217,7 @@ impl Node {
         let so_far = self.asleep_so_far();
         let gap = netwatch::slept(self.slept, so_far);
         self.slept = so_far;
+        self.last_tick = self.clocks(); // (a wake that the system told of isn't seen once more at the next tick)
         let half = self.system.half.take().is_some();
         let slept = self.system.asleep.take().is_some() || gap.is_some() || half;
         self.shut.set(None);

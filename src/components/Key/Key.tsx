@@ -21,6 +21,9 @@ export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
       (Mission 09 §8.1) */
   row?: boolean
   size?: KeySize
+  /** Looks as if it couldn't be pressed, and can be: for a computer that has just come back, and isn't shown
+      as there before it has stayed (Mission 12, item 21) */
+  grey?: boolean
   icon?: ReactNode
   children?: ReactNode
 }
@@ -41,7 +44,7 @@ const dropVariants: Variants = {
   pressed: { opacity: 0.35, transition: spring.press },
 }
 
-export function Key({ variant = 'plain', lit = false, row = false, size = 'md', icon, children, className, type = 'button', disabled, ...rest }: KeyProps) {
+export function Key({ variant = 'plain', lit = false, row = false, size = 'md', grey = false, icon, children, className, type = 'button', disabled, ...rest }: KeyProps) {
   // Reduced motion (the OS, or the dev panel): no travel; the face darkens instead
   const reduced = useReducedMotionConfig()
   const capVariants: Variants = {
@@ -58,6 +61,7 @@ export function Key({ variant = 'plain', lit = false, row = false, size = 'md', 
       data-size={size}
       data-icon-only={children ? undefined : ''}
       data-still={reduced ? '' : undefined}
+      data-grey={grey && !disabled ? '' : undefined}
       disabled={disabled}
       // (Motion gives it a place on Tab's way only when it moves, and a web view may pass over a button without one)
       tabIndex={0}
