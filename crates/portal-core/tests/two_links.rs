@@ -98,6 +98,19 @@ impl Script {
         self.connect_as(&[CAN_MOVE]).await
     }
 
+    /// Files from the real one are always accepted there, and can join a send that runs: only then does the real one
+    /// look at the end of a send how much of it is there.
+    async fn connect_and_take_by_itself(&self) -> Conn {
+        let c = self.connect_as(&[CAN_MOVE, CAN_GROW]).await;
+        let (role, name) = (Role::Both, "Script".to_owned());
+        let always = Some(Incoming::Always);
+        c.link
+            .send(Msg::Status { role, name, accepts: always, kind: None, system: None, one_folder: None })
+            .await
+            .unwrap();
+        c
+    }
+
     /// As 0.6.0-beta.4 and older ones do: they can't move to another connection.
     async fn connect_older(&self) -> Conn {
         self.connect_as(&[]).await
@@ -795,14 +808,12 @@ impl Holds {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_changed_meanwhile_comes_whole_even_when_the_connection_changes_too() {
     const SIZE: usize = 24 << 20;
-    // (files can join it while it runs: only then does the sender look at its end how much of it is there)
-    const CAN: &[&str] = &[CAN_MOVE, CAN_GROW];
     // After how long the second one takes over: none does; at once; while it's under way
     for over in [None, Some(ms(0)), Some(ms(4)), Some(ms(60)), Some(ms(350))] {
         let s = Script::with(true, |c| c.fault_rate = Some(24 << 20)).await;
         let film = s.node.dir.path().join("film.mov");
         write_marked(&film, SIZE as u64);
-        let mut c = s.connect_as(CAN).await;
+        let mut c = s.connect_and_take_by_itself().await;
         s.node.core.send(&s.me.device_id, vec![film.clone()]).await.unwrap();
         let tid = s.until_one_is(TransferPhase::Offered).await;
         c.link.send(Msg::Accept { tid }).await.unwrap();
@@ -815,12 +826,12 @@ async fn a_file_that_changed_meanwhile_comes_whole_even_when_the_connection_chan
         std::fs::write(&film, &now).unwrap();
 
         let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
-        let mut c = s.connect_as(CAN).await;
+        let mut c = s.connect_and_take_by_itself().await;
         assert!(c.hears(asks).await, "{over:?}: it asks what's here");
         c.link.send(has.goes_on_from(tid)).await.unwrap();
         if let Some(after) = over {
             sleep(after).await;
-            let mut second = s.connect_as(CAN).await;
+            let mut second = s.connect_and_take_by_itself().await;
             second.says_quiet(&c, ms(3000));
             assert!(second.hears(is_use).await, "{over:?}: it moves over to the second");
             c.link.close();
