@@ -106,6 +106,8 @@ pub struct Config {
     pub fault_free_space: Option<u64>,
     /// Fault injection for tests: writing past this many bytes fails as "disk full".
     pub fault_write_limit: Option<u64>,
+    /// …and after so many bytes the drive stands still once, for so long.
+    pub fault_write_pause: Option<(u64, Duration)>,
     /// Apply another OS's naming rules to received files (tests; default: this OS).
     pub name_rules: Option<crate::fsafe::Target>,
     /// How long a paused transfer waits for the other computer.
@@ -227,6 +229,7 @@ impl Config {
             receive_dir: None,
             fault_free_space: None,
             fault_write_limit: None,
+            fault_write_pause: None,
             name_rules: None,
             resume_for: crate::transfer::journal::RESUME_FOR,
             fault_cut_at: None,

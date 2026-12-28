@@ -50,6 +50,8 @@ pub struct RecvCtx {
     pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
     pub write_limit: Option<u64>,
+    /// …and after so many bytes the drive stands still once, for so long.
+    pub write_pause: Option<(u64, std::time::Duration)>,
     /// Hearing nothing from the sender for this long pauses the transfer.
     pub stall: std::time::Duration,
     /// Fault injection for tests: the last check takes this much longer, and
@@ -222,9 +224,9 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     let (wtx, wrx) = mpsc::channel::<WriteCmd>(16);
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
     let writer = {
-        let (abort, limit, journal) = (abort.clone(), ctx.write_limit, journal.clone());
+        let (abort, faults, journal) = (abort.clone(), (ctx.write_limit, ctx.write_pause), journal.clone());
         let base = ctx.from.state.base().to_owned();
-        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort, &base, tid))
+        std::thread::spawn(move || writer(wrx, etx, faults, &journal, &abort, &base, tid))
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
@@ -935,7 +937,7 @@ fn make_folder(dir: &Path, base: &Path) -> Result<(), Failure> {
 fn writer(
     mut rx: mpsc::Receiver<WriteCmd>,
     tx: mpsc::Sender<WriteEvent>,
-    limit: Option<u64>,
+    (limit, mut pause): (Option<u64>, Option<(u64, std::time::Duration)>),
     journal: &Journal,
     abort: &AtomicBool,
     base: &Path,
@@ -1010,6 +1012,9 @@ fn writer(
             }
             WriteCmd::Data(chunk) => {
                 let f = open.as_mut().ok_or_else(|| Failure::Protocol("data without a file".into()))?;
+                if let Some((_, how_long)) = pause.take_if(|(after, _)| written >= *after) {
+                    std::thread::sleep(how_long);
+                }
                 if limit.is_some_and(|l| written + chunk.len() as u64 > l) {
                     return Err(Failure::DiskFull);
                 }
@@ -1203,7 +1208,7 @@ mod tests {
         let (commands, todo) = mpsc::channel(1);
         let (events, mut said) = mpsc::channel(1);
         commands.try_send(WriteCmd::Finish).ok().unwrap();
-        writer(todo, events, None, journal, &AtomicBool::new(false), dir, TID);
+        writer(todo, events, (None, None), journal, &AtomicBool::new(false), dir, TID);
         said.try_recv().ok()
     }
 
@@ -1262,7 +1267,7 @@ mod tests {
             let (journal, (commands, todo), (events, mut said)) =
                 (Journal::new(dir.path(), None), mpsc::channel(1), mpsc::channel(1));
             commands.try_send(cmd).ok().unwrap();
-            writer(todo, events, None, &journal, &AtomicBool::new(false), &base, TID);
+            writer(todo, events, (None, None), &journal, &AtomicBool::new(false), &base, TID);
             assert!(matches!(said.try_recv(), Ok(WriteEvent::Failed(Failure::Away(name))) if name == "Stick"));
             assert!(!dir.path().join("Stick").exists());
         }
@@ -1288,7 +1293,7 @@ mod tests {
             }
         }
         commands.try_send(WriteCmd::Finish).ok().unwrap();
-        writer(todo, events, None, &journal, &AtomicBool::new(false), dir.path(), TID);
+        writer(todo, events, (None, None), &journal, &AtomicBool::new(false), dir.path(), TID);
         assert!(matches!(said.try_recv(), Ok(WriteEvent::Finished)));
         assert_eq!(FLUSHED.take(), paths);
     }

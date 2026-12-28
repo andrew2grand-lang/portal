@@ -106,7 +106,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   takeStaged: [[]],
   historySendAgain: [[historyId('00000000000000ab')]],
   copyReceived: [[TID]],
-  putAway: [[TID, 'loose'], [TID, 'together'], [TID, 'app_folder'], [TID, 'numbered']],
+  putAway: [[TID, 'loose'], [TID, 'together'], [TID, 'app_folder'], [TID, 'numbered'], [TID, 'apart']],
   clipNotNow: [[ID]],
   historyRemove: [[[historyId('00000000000000ab')]], [null]],
   clearHistory: [[]],

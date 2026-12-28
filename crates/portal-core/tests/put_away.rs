@@ -119,6 +119,13 @@ impl Two {
         view(&self.pc.wait_for_within(LONG, "settled", |s| asked(s).is_some_and(|p| !p.moving)).await)
     }
 
+    /// Presses the key in the line about so many at once, with the first question.
+    async fn these(&mut self, id: TransferId, place: Place) -> PutAwayView {
+        self.pc.core.put_away(id, place).await.unwrap();
+        let there = |s: &Snapshot| asked(s).is_some_and(|p| p.together == Some(place == Place::Together) && !p.moving);
+        view(&self.pc.wait_for_within(LONG, "moved", there).await).put_away.unwrap()
+    }
+
     async fn both_parts(&mut self) -> TransferView {
         let all = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done && t.earlier.is_some());
         view(&self.pc.wait_for_within(LONG, "both parts", all).await)
@@ -1078,24 +1085,55 @@ async fn a_big_first_delivery_is_in_one_folder_and_brings_the_first_question() {
     let many = two.files(0..51);
     let got = two.send(many).await;
     let p = got.put_away.clone().expect("asked");
-    assert_eq!((p.many, p.chosen, p.together, p.answered), (false, Place::Together, Some(true), false));
+    assert_eq!((p.many, p.chosen, p.together, p.answered), (false, Place::Loose, Some(true), false));
     assert!(is_the_folder(&p.folder), "{p:?}");
     assert_eq!(names(&two.pc.received().join(&p.folder)).len(), 51, "never loose");
 
-    let loose = two.choose(got.id, Place::Loose).await.put_away.unwrap();
+    let loose = two.these(got.id, Place::Apart).await;
     assert_eq!((loose.together, loose.answered, two.there().len()), (Some(false), false, 51));
-    let back = two.choose(got.id, Place::Together).await.put_away.unwrap();
+    let back = two.these(got.id, Place::Together).await;
     assert_eq!((back.together, back.answered, two.there()), (Some(true), false, vec![back.folder.clone()]));
 
-    // One of the pictures: from now on, and these go along
-    let apart = two.choose(got.id, Place::AppFolder).await.put_away.unwrap();
-    assert_eq!((apart.together, apart.answered, two.mode().await), (None, true, ReceiveMode::AppFolder));
-    assert_eq!((names(&two.pc.received().join("Ithmo")).len(), two.there()), (51, vec!["Ithmo".to_owned()]));
-    // Back to Loose: so many are in one folder then
-    two.pc.core.put_away(got.id, Place::Loose).await.unwrap();
-    let there = |s: &Snapshot| asked(s).is_some_and(|p| p.together == Some(true) && !p.moving);
-    let folder = view(&two.pc.wait_for_within(LONG, "together again", there).await).put_away.unwrap().folder;
-    assert_eq!((two.mode().await, two.there()), (ReceiveMode::Loose, vec![folder]));
+    // One of the pictures: from now on. These stay as they are, and the key is still about them, in the folder it names
+    two.pc.core.put_away(got.id, Place::AppFolder).await.unwrap();
+    let p = two.settled().await.put_away.unwrap();
+    assert_eq!((p.chosen, p.together, p.answered), (Place::AppFolder, Some(true), true));
+    assert_eq!((two.mode().await, two.there()), (ReceiveMode::AppFolder, vec![p.folder.clone()]));
+    let loose = two.these(got.id, Place::Apart).await;
+    assert_eq!((loose.chosen, two.there().len(), two.mode().await), (Place::AppFolder, 51, ReceiveMode::AppFolder));
+    two.pc.core.put_away(got.id, Place::Numbered).await.unwrap();
+    let p = two.settled().await.put_away.unwrap();
+    assert_eq!((p.chosen, p.together, two.there().len()), (Place::Numbered, Some(false), 51));
+    two.pc.core.dismiss(got.id).await;
+    let one = two.files(60..61);
+    assert_eq!(two.send(one).await.put_away, None, "it's answered");
+}
+
+/// …and none of the pictures ever moves so many out of their folder, not the one that's ticked already either: a
+/// picture is the answer to where files go from now on, and nothing else.
+#[tokio::test]
+async fn a_picture_never_moves_so_many_out_of_their_folder() {
+    let mut two = Two::as_it_comes().await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
+    let many = two.files(0..51);
+    let got = two.send(many).await;
+    let folder = got.put_away.clone().expect("asked").folder;
+    for (place, mode) in [
+        (Place::Loose, ReceiveMode::Loose),
+        (Place::AppFolder, ReceiveMode::AppFolder),
+        (Place::Numbered, ReceiveMode::Numbered),
+        (Place::Loose, ReceiveMode::Loose),
+    ] {
+        two.pc.core.put_away(got.id, place).await.unwrap();
+        let p = two.settled().await.put_away.unwrap();
+        assert_eq!(
+            (two.there(), names(&two.pc.received().join(&folder)).len()),
+            (vec![folder.clone()], 51),
+            "{place:?}"
+        );
+        assert_eq!((p.chosen, p.together, p.answered), (place, Some(true), true), "{place:?}");
+        assert_eq!(two.mode().await, mode);
+    }
     two.pc.core.dismiss(got.id).await;
     let one = two.files(60..61);
     assert_eq!(two.send(one).await.put_away, None, "it's answered");

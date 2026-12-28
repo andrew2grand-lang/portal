@@ -841,10 +841,15 @@ impl Node {
         let missed = Missed::before(&planned.skipped);
         // …and when it was added to a send that's there: not all of that went, which is no failure of it
         if planned.files.is_empty() && !missed.is_empty() && t.earlier.is_some() {
-            let (name, notes) = (t.peer_name.clone(), planned.skipped.clone());
+            let (name, notes, from_next) = (t.peer_name.clone(), planned.skipped.clone(), t.from_next.is_some());
             (t.offer, t.planned) = (Some(planned.offer.clone()), Some(Arc::new(planned)));
             self.say_left_out(&notes, &name);
-            return self.on_sent(tid, Ok(Summary::default()));
+            self.on_sent(tid, Ok(Summary::default()));
+            // (it isn't in what's next any more: after a restart it would come up again)
+            if from_next {
+                self.save_next(None);
+            }
+            return;
         }
         if planned.files.is_empty() && !missed.is_empty() {
             return self.nothing_went(tid, missed, Direction::Out);
@@ -1753,6 +1758,8 @@ impl Node {
                     self.nothing_went(tid, missed, Direction::Out);
                     return self.after_sent(tid, &peer_id);
                 }
+                // (of a later part none did: what stayed is named, and "Sent 0 of 1" is said nowhere)
+                let none = summary.files == 0 && !missed.is_empty();
                 // What was left out on purpose, before the offer and while it was sent
                 let skipped = missed.on_purpose;
                 let mut notes = t.notes.clone();
@@ -1816,19 +1823,23 @@ impl Node {
                     );
                 }
                 self.look_for_cover(tid, things);
-                self.record_history(tid, None);
+                if !none {
+                    self.record_history(tid, None);
+                }
                 let checked = checked_words(summary.files, all, &changing, Some(&name));
                 let sent = find(&self.transfers, tid).map(|t| t.count_words(summary.files)).unwrap_or_default();
                 self.say_apart(changing);
                 if let Some(words) = checked {
                     self.say("verify", words, Some("BLAKE3".into()), None);
                 }
-                self.say(
-                    "sent",
-                    format!("Sent {sent} ({}) to {name}", size(summary.bytes)),
-                    Some(moved_words(summary.bytes, kept, secs)),
-                    None,
-                );
+                if !none {
+                    self.say(
+                        "sent",
+                        format!("Sent {sent} ({}) to {name}", size(summary.bytes)),
+                        Some(moved_words(summary.bytes, kept, secs)),
+                        None,
+                    );
+                }
             }
             Err(why) if t.cancelled_here => {
                 self.journal.end(tid, &t.peer, Ending::Cancelled);
@@ -2034,6 +2045,8 @@ impl Node {
                     self.nothing_went(tid, missed, Direction::In);
                     return self.after_received(tid, &peer_id);
                 }
+                // (as in `on_sent`: of a later part none came)
+                let none = s.files == 0 && !missed.is_empty();
                 let all_skips = t.skips_with(&r.left);
                 let skipped = missed.on_purpose;
                 let mut notes = Vec::new();
@@ -2112,7 +2125,7 @@ impl Node {
                     t.unsaved = items.filter(|i| places.of(&i.name).is_none()).map(|i| i.name.clone()).collect();
                 }
                 self.look_for_cover(tid, things);
-                let line = self.record_history(tid, Some(&r));
+                let line = (!none).then(|| self.record_history(tid, Some(&r))).flatten();
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.line = line;
                 let (files, bytes) = (s.files, s.bytes);
@@ -2147,12 +2160,14 @@ impl Node {
                 if let Some(words) = checked {
                     self.say("verify", words, Some(format!("BLAKE3, {}", plural(files, "file", "files"))), None);
                 }
-                self.say(
-                    "saved",
-                    format!("Saved {what} in {}", short_dir(&r.saved_in)),
-                    Some(format!("{}, {receive_dir}", size(bytes))),
-                    None,
-                );
+                if !none {
+                    self.say(
+                        "saved",
+                        format!("Saved {what} in {}", short_dir(&r.saved_in)),
+                        Some(format!("{}, {receive_dir}", size(bytes))),
+                        None,
+                    );
+                }
             }
             Err(why) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took

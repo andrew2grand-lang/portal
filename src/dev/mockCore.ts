@@ -3,7 +3,7 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReach, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CorePressed, CoreReach, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { installMockHandle } from './mockHandle'
 import { noteSamples } from './noteSamples'
 import type { NoteSample } from './noteSamples'
@@ -304,6 +304,9 @@ function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: 
   return { base, dir: own ? base + sep + own : base }
 }
 
+/** With the first delivery ever, more than fifty at once: where they are is said in a line of its own */
+const soMany = (t: CoreTransfer) => typeof t.putAway?.together === 'boolean'
+
 /** It's there: everything that says where it is follows */
 function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): CoreTransfer {
   if (!t.putAway || !t.result) return t
@@ -311,7 +314,8 @@ function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): Cor
   const at = dir + (os === 'mac' ? '/' : '\\') + t.items[0].name
   return {
     ...t,
-    putAway: { ...t.putAway, chosen: place, moving: false, note },
+    // (so many at once, with the first question: that has an answer of its own)
+    putAway: { ...t.putAway, chosen: soMany(t) ? t.putAway.chosen : place, moving: false, note },
     result: { ...t.result, savedTo: dir, reveal: place === 'together' ? dir : at, first: at, open: t.result.open ? at : null },
   }
 }
@@ -1478,23 +1482,23 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         case 'portal_put_away': {
           const t = snap.transfers.find((x) => x.id === tid)
-          const pressed = a.place as CorePlace
+          const pressed = a.place as CorePressed
           if (!t?.putAway) throw 'That isn’t here any more.'
-          // (the first delivery ever, and so many: the key in the line under the question is about these only)
-          const both = t.putAway.together !== undefined
-          const these = both && (pressed === 'together' || (pressed === 'loose' && t.putAway.chosen === 'together'))
-          // (one of the pictures: with Loose so many are in one folder)
-          const place = both && !these && pressed === 'loose' ? 'together' : pressed
-          if (t.putAway.many ? pressed !== 'loose' && pressed !== 'together' : pressed === 'together' && !these) throw 'That can’t be chosen here.'
+          // (the first delivery ever, and so many: the key in the line under the question is about these only, and the
+          // pictures never are)
+          const both = soMany(t)
+          const these = both && (pressed === 'together' || pressed === 'apart')
+          if (!these && (t.putAway.many ? pressed !== 'loose' && pressed !== 'together' : pressed === 'together' || pressed === 'apart')) throw 'That can’t be chosen here.'
+          const place: CorePlace = pressed === 'apart' ? 'loose' : both && !these ? (t.putAway.together ? 'together' : 'loose') : pressed
           // With the first delivery ever it's the setting too
-          const { base, dir } = putWhere(place, os, t.peerName)
+          const { base, dir } = putWhere(pressed === 'apart' ? 'loose' : pressed, os, t.peerName)
           // ("every time" goes along only if it was ticked here)
           const always = t.putAway.ticked ? everyTime(place) : snap.me.many
           const me = these ? snap.me : t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: pressed as CoreReceiveMode, receiveDir: pressed === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
-          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: these ? x.putAway!.answered : true, moving: true, note: undefined, together: !both ? undefined : place === 'together' ? true : place === 'loose' ? false : null } })) })
+          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: these ? x.putAway!.chosen : (pressed as CorePlace), answered: these ? x.putAway!.answered : true, moving: these || !both, note: undefined, together: both ? place === 'together' : undefined } })) })
           // `&moving=1`: it never gets there
-          if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => (x.putAway?.chosen === place ? putThere(x, place, os) : x)) }), 120)
+          if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => ((both ? x.putAway?.together === (place === 'together') : x.putAway?.chosen === place) ? putThere(x, place, os) : x)) }), 120)
           return null
         }
         case 'portal_clip_sync_off':
@@ -1771,7 +1775,7 @@ export function installMockCore(scenario: string, os: Os) {
           push({
             ...snap,
             me: { ...snap.me, receiveDir: putWhere(mode === 'app_folder' ? mode : 'loose', os, '').dir, receiveChosen: true },
-            transfers: snap.transfers.map((x) => (moves(x) ? putThere({ ...x, putAway: { ...x.putAway!, answered: true, loose: lastPart(dir) } }, x.putAway!.chosen, os) : x)),
+            transfers: snap.transfers.map((x) => (moves(x) ? putThere({ ...x, putAway: { ...x.putAway!, answered: true, loose: lastPart(dir) } }, soMany(x) ? (x.putAway!.together ? 'together' : 'loose') : x.putAway!.chosen, os) : x)),
           })
           return null
         }
@@ -1797,8 +1801,9 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         }
         case 'portal_send_the_rest': {
-          if (snap.transfers.find((t) => t.id === tid)?.asks?.why !== 'cloud') throw 'It isn’t waiting for that any more.'
-          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
+          const t = snap.transfers.find((t) => t.id === tid)
+          if (t?.asks?.why !== 'cloud' && !t?.fromCloud?.slow) throw 'It isn’t waiting for that any more.'
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null, fromCloud: null } : t)))
           return null
         }
         // Windows' own dialog, asked in the core: the same things, and `&pick=left-out` two more without a path
