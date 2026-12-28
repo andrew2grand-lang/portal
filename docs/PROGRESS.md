@@ -14,7 +14,9 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 **The way back in:**
 
 1. **Lanes: all five have finished their last points** (28 Dec, 02:30 to 03:34), and everything is merged into `mission-12-all`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point, what isn't proved, and how to carry on: `docs/progress-12/`.
-2. **`mission-12-all`** (worktree `m12-merge`) is being judged: core 52210334767 and walk 52210337703 on `20b540e8`; the whole window and the second Mac run (branch `mission-12-macs-2`) on the state after it, which differs only in the wide grid's rows and two checks.
+2. **`mission-12-all`** (worktree `m12-merge`): **on Windows and Linux everything is green**, with every item of the brief in it: the core 52210334767 (10 of 10 jobs, with both long outages), the walk through the real app 52210337703 (Windows 372 of 372, Linux 256 of 256, no key unpressed), the window 52210637945 (22 of 22).
+   **GitHub's Macs, second run (52210645271):** the walk 351 right and 3 not (326 and 25 the first time); the long outages green; the window green but for the browsers' copies. Three jobs never got a Mac (GitHub had none free) and are being repeated: `mac-core`, start and end on the newest macOS, the core on macOS 15.
+   **Open, both on a Mac only (lane 4 has them):** during a send or a receive an ordinary copy is still "maybe a password" when Send clipboard is pressed; two pictures copied together went across by themselves.
 3. **What was open and serious at the pause:**
    - **Case 15: mended** (`1cd34241`): a file changed at the sender during a gap; "Done" came a minute late, the file itself was right. New in this mission, with `09bcf068`; the owner never had it (0 of 20 on beta.5's state).
    - **Case 17: mended** (`node/resume.rs`): 0 of 40 on Linux, 0 of 20 on Windows since (52175717612, 52175732315).
@@ -132,6 +134,7 @@ Nothing here holds the beta up: the safest choice is built each time.
 - **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
 
 **To know:**
+- **On a Mac, Ithmo can tell a password from Chrome's and Edge's own pages, but not one from Firefox or Safari:** measured on GitHub's Mac, those two say nothing about where a copy was made, so a password copied there looks like any other word and goes. Help will say so. (On Windows, Firefox can be told, too.)
 - With Settings or Help open and Ithmo in front, somebody's offer shows only as the red number on the icon. It was so in beta.5; nothing was changed.
 - Picked with "Add folder", or on a Mac, in the very moment in which Ithmo's page crashes: that's lost, as before. ("Add files" on Windows is mended.)
 - A private copy that another tool puts back as plain text can't be told from any other text.
