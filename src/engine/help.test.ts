@@ -53,11 +53,15 @@ describe('no more than there was, and shorter', () => {
 // Mission 12, item 24: "What can't be told, Help and the clipboard question say honestly"
 describe('what isn’t sent', () => {
   it('doesn’t promise more than Ithmo can tell', () => {
-    for (const side of SIDES) {
-      const x = about(side, /^What isn’t sent/)
-      expect(x.a).toMatch(/passwords Ithmo can tell/)
-      expect(x.why).toMatch(/A password on a web page looks like any text, and goes/)
-    }
+    const x = about('win', /^What isn’t sent/)
+    expect(x.a).toMatch(/passwords Ithmo can tell/)
+    expect(x.why).toMatch(/A password on a web page looks like any text, and goes/)
+  })
+  // (28 December 2026, with the browsers of a real Mac)
+  it('says of a Mac which browsers’ passwords stay there, and which go', () => {
+    const x = about('mac', /^What isn’t sent/)
+    expect(x.a).toMatch(/passwords saved in Chrome or Edge/)
+    expect(x.why).toMatch(/Passwords from web pages, Safari and Firefox go\./)
   })
 })
 
