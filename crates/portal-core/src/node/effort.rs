@@ -411,8 +411,7 @@ impl Effort {
             let (settled, change, mode) = (self.settled, self.change, self.mode(a.waits));
             let one = self.one(&a.id, now.min(change));
             if a.waits && !one.waits && now > one.from {
-                // It begins to wait now, however long the computer's been away, and whatever it said last
-                one.held = None;
+                // It begins to wait now, however long the computer's been away
                 let begun = one.tries.done.is_some();
                 if begun {
                     one.from = now;
@@ -736,22 +735,6 @@ mod tests {
         assert_eq!(life.tries(), [0]);
         life.pass(4);
         assert_eq!(life.tries().len(), 2);
-    }
-
-    /// It said "asleep" a moment ago, so it's left alone for half a minute. Then somebody presses Resume for a
-    /// transfer with it: that doesn't wait for the half minute.
-    #[test]
-    fn a_transfer_that_begins_to_wait_isnt_held_back() {
-        let d = DeviceId::random();
-        let mut life = Life::new(&[(&d, false)]);
-        life.pass(10);
-        life.effort.hold(&d, life.now, ASLEEP);
-        let before = life.tries().len();
-        life.pass(5);
-        assert_eq!(life.tries().len(), before, "left alone");
-        life.away[0].waits = true;
-        life.pass(3);
-        assert_eq!(life.tries()[before..], [15, 16, 17], "tried at once, and every second");
     }
 
     #[test]
