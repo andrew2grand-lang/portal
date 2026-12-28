@@ -43,12 +43,20 @@ const panels = (p) => p.windows().flatMap((w) => [...(w.subrole() === 'AXDialog'
 const can = {
   windows({ pid }) {
     const p = program(pid)
-    return {
-      windows: p.windows().map((w) => {
+    const all = () =>
+      p.windows().map((w) => {
         const [[x, y], [width, height]] = [w.position(), w.size()]
         return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), x, y, w: width, h: height }
-      }),
-    }
+      })
+    // (macOS counts them, first to last: one that goes while they're asked leaves a number that's no window
+    // any more, "Invalid index". Then they're counted anew)
+    for (let again = 4; ; again--)
+      try {
+        return { windows: all() }
+      } catch (e) {
+        if (!again || !/index|-1719|-1728/i.test(String(e))) throw e
+        delay(0.15)
+      }
   },
   /** One of the window's own three buttons: AXCloseButton, AXMinimizeButton, AXFullScreenButton (AXZoomButton) */
   light({ pid, title, which }) {

@@ -195,6 +195,8 @@ pub(super) struct ClipState {
     answered: Option<u64>,
     /// The last copy that Ithmo saw come, by its change count: whoever was in front then made it.
     came: Option<u64>,
+    /// The last one that came while sharing was paused, and the app in front then (`clip_notice`).
+    noticed: Option<(u64, Option<String>)>,
     /// Where a copied picture may be read without a question from macOS.
     places: std::sync::Arc<clip::Places>,
     pub(super) told: Told,
@@ -287,20 +289,23 @@ pub(super) enum Reader {
 }
 
 /// What Ithmo knows of who made the copy that's there, but for the app in front.
-#[derive(Clone, Copy)]
 struct Seen {
-    /// It saw this one come.
+    /// It saw this one come…
     came: Option<u64>,
-    /// It looks all the time: one that it hasn't seen yet is half a second old at most.
-    looking: bool,
+    /// …or this one, while sharing was paused, with this app in front.
+    noticed: Option<(u64, Option<String>)>,
+    /// The number at its last look. It looks all the time: one that's newer is half a second old at most.
+    looked: u64,
 }
 
 impl Seen {
-    fn made<'a>(self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
+    fn made<'a>(&'a self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
         let other_app = app.is_some_and(|a| a != crate::consts::BUNDLE_ID);
-        match () {
+        match &self.noticed {
             _ if io.knows_whose() => Made::In(app),
-            _ if self.came == Some(count) || (self.looking && other_app) => Made::Near(app),
+            _ if self.came == Some(count) => Made::Near(app),
+            Some((at, whose)) if *at == count => Made::Near(whose.as_deref()),
+            _ if self.looked != count && other_app => Made::Near(app),
             _ => Made::Before,
         }
     }
@@ -430,11 +435,11 @@ impl Node {
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         let (repeats, places) = (self.clip.repeats.clone(), self.clip.places.clone());
         let seen = match &who {
-            // (what's found when Ithmo begins to look was made at any time)
-            Reader::Watch(count, _) => {
-                Seen { came: Some(*count).filter(|c| self.clip.found.is_none_or(|(was, _)| was != *c)), looking: false }
+            // (what's found when Ithmo begins to look was made at any time, or it was seen before the pause)
+            Reader::Watch(count, _) if self.clip.found.is_none_or(|(was, _)| was != *count) => {
+                Seen { came: Some(*count), ..self.seen_of_it() }
             }
-            Reader::Button(..) => self.seen_of_it(),
+            _ => self.seen_of_it(),
         };
         // (by itself only while somebody's there it's shared with: a photo takes a moment to read)
         let goes = matches!(who, Reader::Button(..)) || self.clip_syncing();
@@ -778,7 +783,14 @@ impl Node {
 
     /// For a look that somebody asked for: what's known of the copy that's there.
     fn seen_of_it(&self) -> Seen {
-        Seen { came: self.clip.came, looking: self.clip_watching() }
+        Seen { came: self.clip.came, noticed: self.clip.noticed.clone(), looked: self.clip_number() }
+    }
+
+    /// The clipboard's change number at the last look, or when Ithmo began to look.
+    fn clip_number(&self) -> u64 {
+        let seen = Some(self.clip.last_seen).filter(|seen| *seen != u64::MAX);
+        let others = [seen, self.clip.found.map(|f| f.0), self.clip.noticed.as_ref().map(|n| n.0)];
+        others.into_iter().flatten().max().unwrap_or_default()
     }
 
     /// Is this text a private copy that's on the clipboard, or was there a
@@ -1363,8 +1375,9 @@ impl Node {
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {
         self.clip.stirred = Stirred { now: true, ..Default::default() };
-        self.clip.found = Some((self.cfg.clipboard.change_count(), false));
-        self.clip.came = None;
+        let count = self.cfg.clipboard.change_count();
+        self.clip.found = Some((count, false));
+        self.clip.came = self.clip.came.filter(|came| *came == count);
         self.clip.last_seen = u64::MAX;
     }
 
@@ -1373,6 +1386,20 @@ impl Node {
     /// the computers that share it.
     pub(super) fn clip_watching(&self) -> bool {
         !self.clip_paused()
+    }
+
+    /// While it's paused a Mac's clipboard isn't read, but its number is watched as ever: nothing there
+    /// says afterwards which app a copy is from, and Send clipboard has to know (`browser::Made`).
+    /// Windows says so itself.
+    pub(super) fn clip_noticing(&self) -> bool {
+        self.clip_paused() && !self.cfg.clipboard.knows_whose()
+    }
+
+    pub(super) fn clip_notice(&mut self) {
+        let count = self.cfg.clipboard.change_count();
+        if count != self.clip_number() {
+            self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
+        }
     }
 
     /// Copies go somewhere by themselves right now: a connected computer

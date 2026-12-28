@@ -230,7 +230,8 @@ describe('Send clipboard', () => {
     expect(n.line).toBe('You copied it in Google Chrome itself, not on a web page.')
     expect(labels(n)).toEqual(['Put on Shelf', 'Send anyway'])
     expect(does(n, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
-    expect(privateNote(undefined, 41, true).line).toBe('You copied it in the browser itself, not on a web page.')
+    // The first walk on a Mac: it said so of what a terminal had copied, and nobody knew
+    expect(privateNote(undefined, 41, true).line).toBe('Ithmo didn’t see where it was copied.')
   })
   it('a password manager isn’t compared with password managers', () => {
     for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)

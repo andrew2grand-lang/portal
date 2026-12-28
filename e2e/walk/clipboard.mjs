@@ -34,6 +34,16 @@ export async function clipboard(t) {
     if ((await theirs())?.text === text) throw new Error('what’s copied here went to the other computer')
   }
 
+  /** What goes wrong meanwhile doesn't leave it paused: on the first Mac every check after it failed, too */
+  const whilePaused = async (steps) => {
+    await page.invoke('portal_pause_clip_sync', { minutes: null })
+    try {
+      await steps()
+    } finally {
+      await page.invoke('portal_resume_clip_sync')
+    }
+  }
+
   await t.go('Clipboard', SCREEN)
   if (t.clipboard) await check('What’s copied here is on the other computer by itself', goes)
 
@@ -75,12 +85,12 @@ export async function clipboard(t) {
   }
 
   await check('Send clipboard sends it once, also while nothing goes by itself', async () => {
-    await page.invoke('portal_pause_clip_sync', { minutes: null })
-    const text = await copy()
-    await sleep(1500)
-    if ((await theirs())?.text === text) throw new Error('it went by itself')
-    await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text && page.says(`Sent to ${studio.name}`))
-    await page.invoke('portal_resume_clip_sync')
+    await whilePaused(async () => {
+      const text = await copy()
+      await sleep(1500)
+      if ((await theirs())?.text === text) throw new Error('it went by itself')
+      await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text && page.says(`Sent to ${studio.name}`))
+    })
   })
   await check('What’s copied there is on this computer’s clipboard; Recent: Copy brings an older one back', async () => {
     const holds = async () => (await system.clipboard()).text
@@ -113,27 +123,26 @@ export async function clipboard(t) {
   })
   for (const way of ['send', 'receive'])
     await check(`Send clipboard is there during a ${way}, too, and the copy arrives meanwhile`, async () => {
-      await page.invoke('portal_pause_clip_sync', { minutes: null })
-      studio.line.rate = SLOW
-      const path = t.files.file(`a long ${way}.mov`, 40 * MB)
-      if (way === 'send') {
-        studio.now()
-        await page.invoke('portal_send', { peerIds: [studio.id], paths: [path] })
-        await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
-        await studio.order('accept')
-      } else {
-        await studio.send(path)
-        await until('it asks', async () => (await t.transfer(studio))?.phase === 'offered')
-        await page.invoke('portal_accept', { transferId: (await t.transfer(studio)).id, always: false })
-      }
-      const goesOn = async () => (await t.transfer(studio))?.phase === 'running'
-      await until('it’s on its way', goesOn, 15_000)
-      await t.go('Clipboard', SCREEN)
-      const text = await copy()
-      await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
-      if (!(await goesOn())) throw new Error('the transfer was over before the copy was there')
-      studio.line.rate = Infinity
-      await page.invoke('portal_resume_clip_sync')
+      await whilePaused(async () => {
+        studio.line.rate = SLOW
+        const path = t.files.file(`a long ${way}.mov`, 40 * MB)
+        if (way === 'send') {
+          studio.now()
+          await page.invoke('portal_send', { peerIds: [studio.id], paths: [path] })
+          await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
+          await studio.order('accept')
+        } else {
+          await studio.send(path)
+          await until('it asks', async () => (await t.transfer(studio))?.phase === 'offered')
+          await page.invoke('portal_accept', { transferId: (await t.transfer(studio)).id, always: false })
+        }
+        const goesOn = async () => (await t.transfer(studio))?.phase === 'running'
+        await until('it’s on its way', goesOn, 15_000)
+        await t.go('Clipboard', SCREEN)
+        const text = await copy()
+        await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
+        if (!(await goesOn())) throw new Error('the transfer was over before the copy was there')
+      }).finally(() => (studio.line.rate = Infinity))
       await t.clear()
     })
   await t.home()
