@@ -735,7 +735,9 @@ const CASES = [
       await note.getByText('arrived').waitFor({ timeout: 4000 }).catch(() => no('nothing says that it arrived'))
       if (await received.count()) no('it takes the screen of what’s under way')
       if (!(await note.innerText()).replace(/\s/g, '').includes('Holidayvideo.mov')) no(`the note says “${await note.innerText()}”`)
+      await page.evaluate(() => document.addEventListener('click', () => { const t = (window.__t = { press: performance.now(), frames: 0 }), at = () => Math.round(performance.now() - t.press); const go = () => { t.frames++; const n = document.querySelector('[data-note-kind="note"]'); if (n && Number(getComputedStyle(n).opacity) < 1) t.fades ??= at(); if (!n) return void (t.gone = at()); requestAnimationFrame(go) }; requestAnimationFrame(go) }, { capture: true, once: true }))
       await note.getByRole('button', { name: 'Show', exact: true }).click()
+      page.waitForFunction(() => window.__t?.gone, null, { timeout: 5000 }).then(() => page.evaluate(() => JSON.stringify(window.__t))).then((t) => console.log('NOTE', t), () => console.log('NOTE never gone'))
       await received.waitFor({ timeout: 2000 }).catch(() => no('Show doesn’t bring it up'))
       // (it begins to fade with the frame in which Received comes, for 0.16 s; with few frames that takes longer)
       await note.waitFor({ state: 'detached', timeout: 2000 }).catch(() => no('the note is still there'))
@@ -835,6 +837,7 @@ const CASES = [
 
 // What stands where is looked at on both skins, light and dark; what a key does, once light and once dark
 const LOOKS = [['mac', 'light'], ['win', 'dark'], ['mac', 'dark'], ['win', 'light']]
+for (let i = 0; i < 9; i++) CASES.push(CASES.find((c) => c.name.startsWith('on the Send page, with another transfer there')))
 const queue = CASES.filter((c) => c.name.includes(wanted)).flatMap((c) => LOOKS.slice(0, c.everywhere ? 4 : 2).map((look) => ({ c, look })))
 // (four pages side by side)
 await Promise.all(

@@ -467,13 +467,26 @@ for (const os of oses) {
           // (the grid at rest: it learns its new size with the next frame, and GitHub's Linux may take longer for one than
           // two looks do. So it's frames that are waited for, not milliseconds)
           const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))))
+          await page.evaluate(() => { const f = (window.__f = { n: 0 }); const go = () => { f.n++; if (window.__f === f) requestAnimationFrame(go) }; requestAnimationFrame(go) })
+          const wrongly = (x) => x.strip < 16 || x.strip > x.cell - 22
+          const t0 = Date.now()
+          await page.waitForTimeout(70); await looks(); await page.waitForTimeout(70)
+          const old = await looks(), frames = await page.evaluate(() => window.__f.n), tOld = Date.now() - t0
+          await drawn(); const first = Date.now() - t0
           let [now, was] = [null, null]
           for (let n = 0; n < 12 && (n < 2 || JSON.stringify(now) !== JSON.stringify(was)); n++) {
             await drawn()
             ;[was, now] = [now, await looks()]
           }
+          // (and with the correction switched off: does this check see it?)
+          await page.addStyleTag({ content: '[data-wide] { --give: 0px !important }' }).then((t) => (globalThis.__tag = t)); await drawn()
+          const off = await looks(); await globalThis.__tag.evaluate((t) => t.remove()); await drawn()
+          ;(globalThis.__said ??= []).push({ h: `${w}×${h}`, old: wrongly(old) ? old.strip : 'ok', frames, tOld, twoMoreFrames: first, now: now.strip, off: wrongly(off) ? off.strip : 'ok' })
           if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 22 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
         }
+      const said = globalThis.__said.splice(0)
+      console.log(`STRIP ${JSON.stringify(at)}: ${said.length} sizes; the old way wrong at ${said.filter((x) => x.old !== 'ok').length}, now wrong at ${wrong.length}, with the correction off wrong at ${said.filter((x) => x.off !== 'ok').length}; fewest frames in the old wait ${Math.min(...said.map((x) => x.frames))}, two more frames after up to ${Math.max(...said.map((x) => x.twoMoreFrames))} ms`)
+      for (const x of said.filter((x) => x.old !== 'ok' || x.frames < 2)) console.log('   ' + JSON.stringify(x))
       check(at, `where the wide grid scrolls a strip of the next row shows, at every height`, !wrong.length, wrong.slice(0, 4).join('; '))
       await page.close()
     }
