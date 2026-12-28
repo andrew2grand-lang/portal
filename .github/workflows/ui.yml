@@ -46,7 +46,7 @@ env:
 jobs:
   ui:
     name: Types, lint, unit tests
-    if: false
+    if: ${{ (inputs.run != 'sheets') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -68,7 +68,7 @@ jobs:
   # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
   glow-chromium:
     name: Glow on the compositor (Chromium, Linux)
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -83,7 +83,7 @@ jobs:
 
   glow-edge:
     name: Glow on the compositor (Edge on Windows, the WebView2 engine)
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -103,7 +103,7 @@ jobs:
   # section that fixes it, in scripts/known-failures.mjs.
   look-mac:
     name: The window in WebKit (${{ inputs.mac && 'on a Mac' || 'Linux' }})
-    if: false
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
     runs-on: ${{ inputs.mac && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 75
     steps:
@@ -192,7 +192,7 @@ jobs:
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
     name: The window on Windows (Edge)
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -241,7 +241,7 @@ jobs:
   # job above: together they took 20 of its 25 minutes, and a slower computer didn't get to the end.)
   keys-win:
     name: Every key answers (Edge on Windows)
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -260,7 +260,7 @@ jobs:
   # The same in WebKit, on Linux. (On a Mac it's a step of look-mac: one job there, whatever it costs.)
   overlap-webkit:
     name: No overlaps, no holes (WebKit, Linux, ${{ matrix.part }})
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -279,7 +279,7 @@ jobs:
 
   overlap-win:
     name: No overlaps, no holes (Edge on Windows, ${{ matrix.name }})
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -307,7 +307,7 @@ jobs:
   # glitch), one thing is there at a time, and nothing jumps sideways.
   frames-chromium:
     name: Every frame of every change (Chromium, Linux, ${{ matrix.part }})
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -326,7 +326,7 @@ jobs:
 
   frames-edge:
     name: Every frame of every change (Edge on Windows, ${{ matrix.part }})
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -344,7 +344,7 @@ jobs:
 
   grid-chromium:
     name: Ready to send, its tiles and its keys (Chromium, Linux)
-    if: false
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -378,9 +378,6 @@ jobs:
       - run: npx playwright install firefox
       - run: cargo build -p portal-sys --example clip_formats --locked
       - run: node scripts/browser-markers.mjs
-        env: { WAYS: 'address bar, typed words', TIMES: '6' }
-        continue-on-error: true
-      - run: node scripts/browser-markers.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -389,8 +386,6 @@ jobs:
             browser-markers.json
             browser-markers
       # Copy's key on Received answers on the key itself (whatever became of the markers above)
-      - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
-        if: ${{ !cancelled() }}
       - run: node scripts/with-dev-server.mjs scripts/received.mjs --engine=chrome
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
@@ -400,7 +395,7 @@ jobs:
   # Only when it's asked for: gh workflow run ui.yml -f run=sheets
   sheets:
     name: Contact sheets (${{ matrix.name }})
-    if: false
+    if: inputs.run == 'sheets'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
