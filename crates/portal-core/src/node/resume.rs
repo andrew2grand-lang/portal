@@ -189,6 +189,7 @@ impl Node {
             link: link.clone(),
             planned,
             start,
+            had: bytes,
             inbound: sink_rx,
             cancel: cancel_rx,
             progress: t.progress.clone(),

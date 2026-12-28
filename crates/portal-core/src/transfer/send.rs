@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -163,6 +163,8 @@ pub struct SendCtx {
     pub link: Link,
     pub planned: Arc<Planned>,
     pub start: Start,
+    /// So many bytes the receiver had when this run began.
+    pub had: u64,
     pub inbound: mpsc::Receiver<Inbound>,
     pub cancel: watch::Receiver<bool>,
     pub progress: Progress,
@@ -316,13 +318,14 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
         taken.filter_map(|f| f.rel.first()).for_each(|thing| _ = off.thing(thing));
     }
     let tid = planned.offer.tid;
-    let link_now = link.clone();
+    let out = Out { progress: progress.clone(), bytes: Arc::new(AtomicU64::new(ctx.had)) };
     let mut run = Run {
-        link: link_now,
+        link: link.clone(),
         tid,
         inbound,
         cancel,
         progress,
+        out,
         stall,
         ask,
         cloud,
@@ -359,6 +362,7 @@ struct Run {
     inbound: mpsc::Receiver<Inbound>,
     cancel: watch::Receiver<bool>,
     progress: Progress,
+    out: Out,
     stall: Duration,
     ask: AskCore,
     cloud: Cloud,
@@ -423,7 +427,7 @@ impl Run {
             match self.core(Ask::More).await? {
                 More::These(planned) => return Ok(Some(planned)),
                 More::Never => return Ok(None),
-                More::None if self.progress.bytes().saturating_sub(self.progress.acked()) <= CHUNK as u64 => {
+                More::None if self.out.bytes().saturating_sub(self.progress.acked()) <= CHUNK as u64 => {
                     return Ok(None);
                 }
                 More::None => {}
@@ -433,8 +437,8 @@ impl Run {
             self.during(tokio::time::sleep(AT_THE_END)).await?;
             if self.progress.acked() != there {
                 (there, since) = (self.progress.acked(), Instant::now());
-            } else if since.elapsed() >= self.stall {
-                return Ok(None); // (the other side doesn't say how far it is: it hears that this was all)
+            } else if since.elapsed() >= SAYS_SO.min(self.stall) {
+                return Ok(None); // (nothing more comes there: it hears that this was all)
             }
         }
     }
@@ -539,7 +543,8 @@ impl Run {
             reader.all(&list.files, start)
         });
         let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
-        self.during(pump(link, tid, dirs, rx, self.progress.clone(), faults)).await?
+        let had = Some((start.file, start.offset)).filter(|(_, bytes)| *bytes > 0);
+        self.during(pump(link, tid, dirs, rx, self.out.clone(), faults, had)).await?
     }
 
     /// Asks the core. It may have to list files first: both sides hear
@@ -736,28 +741,56 @@ fn unexpected(msg: Msg) -> Failure {
     Failure::Protocol(format!("unexpected while sending: {msg:?}"))
 }
 
+/// How much is out: for whoever watches, and for this run alone. (One on a connection that's just going may still count
+/// into the first for a moment, and the end of a send has to know.)
+#[derive(Clone)]
+struct Out {
+    progress: Progress,
+    bytes: Arc<AtomicU64>,
+}
+
+impl Out {
+    fn bytes(&self) -> u64 {
+        self.bytes.load(Ordering::SeqCst)
+    }
+
+    fn add(&self, n: u64) {
+        self.bytes.fetch_add(n, Ordering::SeqCst);
+        self.progress.add(n);
+    }
+
+    /// So much that was counted doesn't count after all, and this does.
+    fn instead(&self, went: u64, now: u64) {
+        self.bytes.store(self.bytes().saturating_sub(went) + now, Ordering::SeqCst);
+        self.progress.set(self.progress.bytes().saturating_sub(went) + now);
+    }
+}
+
 async fn pump(
     link: Link,
     tid: TransferId,
     dirs: Vec<crate::proto::DirEntry>,
     mut rx: mpsc::Receiver<ReadItem>,
-    progress: Progress,
+    out: Out,
     faults: Faults,
+    had: Option<(u64, u64)>,
 ) -> Result<(), Failure> {
     let lost = |_| Failure::Lost;
+    let progress = out.progress.clone();
     for chunk in dirs.chunks(500) {
         link.send_ordered(Msg::Dirs { tid, entries: chunk.to_vec() }).await.map_err(lost)?;
     }
     let began = Instant::now();
     let mut sent = 0u64;
-    // The file that's going, and how much of it is out
-    let mut of: Option<(u64, u64)> = None;
+    // The file that's going, and how much of it is out. (`had`: so much of the first one was there before this run, and
+    // is counted: when it's sent from its start after all, or stays here, that's not to be counted twice)
+    let mut of = had;
     while let Some(item) = rx.recv().await {
         match item {
             ReadItem::Start { idx, rel, size, mtime, from, bundle } => {
                 // (the same one once more: what went of it doesn't count)
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
-                    progress.set(progress.bytes().saturating_sub(went));
+                    out.instead(went, from);
                 }
                 of = Some((idx, from));
                 progress.set_current(rel.last().map(String::as_str).unwrap_or_default());
@@ -767,7 +800,7 @@ async fn pump(
             ReadItem::Chunk(bytes) => {
                 let n = bytes.len() as u64;
                 link.send_data(bytes).await.map_err(lost)?;
-                progress.add(n);
+                out.add(n);
                 sent += n;
                 of = of.map(|(idx, went)| (idx, went + n));
                 if let Some(rate) = faults.rate.filter(|r| *r > 0) {
@@ -788,11 +821,11 @@ async fn pump(
             }
             ReadItem::Skip { idx, rel, size, reason, why: Behind { why, cloud } } => {
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
-                    progress.set(progress.bytes().saturating_sub(went));
+                    out.instead(went, 0);
                 }
                 progress.note_stayed(idx, Some(SkipNote { path: rel.clone(), reason, why, cloud }));
                 link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why, cloud }).await.map_err(lost)?;
-                progress.add(size);
+                out.add(size);
             }
             ReadItem::Checking(bytes) => {
                 link.send_ordered(Msg::Progress { tid, bytes }).await.map_err(lost)?;
