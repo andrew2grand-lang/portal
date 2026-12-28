@@ -139,6 +139,7 @@ cloud Getting one file from {words} first
 cloud Getting {n} files from {words} first
 cloud All {n} files are here from {words}
 cloud The file is here from {words}
+cloud Nothing has come from {words} for a while; it’s still waited for
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
 speed {computer}: begins, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})
 speed {computer}: from {n} to {n} MB/s, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})

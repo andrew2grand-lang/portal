@@ -18,7 +18,7 @@ use crate::transfer::cloud::Coming;
 use crate::transfer::journal::{Saved, Stopped};
 use crate::transfer::left_out::{self, Seen};
 use crate::transfer::plan::{Behind, Planned};
-use crate::transfer::send::Arrivals;
+use crate::transfer::send::{self, Arrivals};
 
 /// Each news of it draws the whole window again: no more often than this.
 const TOLD_EVERY: Duration = Duration::from_millis(500);
@@ -41,8 +41,8 @@ impl Shows {
 }
 
 fn view(c: Coming) -> FromCloudView {
-    let Coming { place, files, of, bytes, total, added } = c;
-    FromCloudView { place, files, of, bytes, total, added, over: false }
+    let Coming { place, files, of, bytes, total, added, slow, rest } = c;
+    FromCloudView { place, files, of, bytes, total, added, over: false, slow, rest }
 }
 
 impl Node {
@@ -60,7 +60,7 @@ impl Node {
         let Some(now) = now else {
             let Some(v) = was.view.filter(|v| !v.over) else { return false };
             // They're here, and the send begins: its speed and its time left count from this moment
-            t.from_cloud.view = Some(FromCloudView { over: true, files: v.of, bytes: v.total, ..v });
+            t.from_cloud.view = Some(FromCloudView { over: true, files: v.of, bytes: v.total, slow: false, ..v });
             t.goes_from_here(was.began.map(|at| at.elapsed()).unwrap_or_default());
             self.dirty = true;
             let from = v.place.name();
@@ -87,6 +87,10 @@ impl Node {
                 n => format!("Getting {n} files from {from} first"),
             };
             self.say("cloud", words, Some(size(now.total)), None);
+        }
+        if now.slow && !was.view.is_some_and(|v| v.slow) {
+            let from = now.place.name();
+            self.say("cloud", format!("Nothing has come from {from} for a while; it’s still waited for"), None, None);
         }
         true
     }
@@ -153,8 +157,13 @@ impl Node {
         }
     }
 
-    /// Send the rest: what didn't come stays behind, and is named at the end.
+    /// Send the rest: what didn't come stays behind, and is named at the end. (Also while it's still waited for, when that
+    /// takes long.)
     pub(super) fn send_the_rest(&mut self, tid: TransferId) -> Result<(), String> {
+        let slow = |t: &&Transfer| t.phase == TransferPhase::Running && t.from_cloud.view.is_some_and(|v| v.slow);
+        if find(&self.transfers, tid).filter(slow).is_some_and(|t| send::enough(&t.coming)) {
+            return Ok(());
+        }
         let asks = |t: &&mut Transfer| t.phase == TransferPhase::Paused && matches!(t.asks, Some(Asks::Cloud { .. }));
         let Some(t) = find_mut(&mut self.transfers, tid).filter(asks) else {
             return Err("It isn’t waiting for that any more.".into());

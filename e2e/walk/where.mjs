@@ -225,6 +225,23 @@ export async function many(t) {
       (await page.says(`They aren’t in ${basename(savedTo)} any more. They may have been moved or deleted.`)) && !(await page.has(on(LOOSE, 'radio'))) && !(await page.has(on(TOGETHER, 'radio'))))
   })
   await t.home()
+  await t.home()
+  // Mission 12 §5: a new computer's first delivery can have so many
+  await check('More than fifty at once, and asked where files go: one line says that they’re in one folder and has the way back; it answers nothing', async () => {
+    await page.invoke('portal_save_settings', { patch: { placeAsked: false } })
+    const first = [...Array(51).keys()].map((i) => files.file(`first slide ${String(i + 1).padStart(2, '0')}.txt`, 700 + i))
+    const side = first.map((p) => join(arrivals, basename(p)))
+    const { savedTo: own } = await received(t, studio, ...first)
+    await until('it asks', () => page.says(FIRST))
+    if (dirname(own) !== arrivals || !basename(own).startsWith(`From ${studio.name}, `)) throw new Error(`they’re in ${own}`)
+    await areIn(t, first, own, { gone: side })
+    await page.press(on(LOOSE, 'button'), 'they’re all loose, and it still asks', async () => (await areIn(t, first, arrivals, { gone: [own] })) && page.says(FIRST), { ms: 20_000 })
+    await page.press(on(TOGETHER, 'button'), 'they’re in one folder again', async () => {
+      const { savedTo } = (await t.transfer(studio)).result
+      return savedTo !== arrivals && areIn(t, first, savedTo, { gone: side })
+    }, { ms: 20_000 })
+    await page.press(on('Done'), 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
+  })
 }
 
 /** Names that are taken there, and what isn't there any more when it's opened or copied */

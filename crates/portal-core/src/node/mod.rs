@@ -120,6 +120,8 @@ pub struct Config {
     pub fault_hash_rate: Option<u64>,
     /// Fault injection for tests: these files are only in the cloud.
     pub fault_cloud: Option<Arc<crate::transfer::cloud::InCloud>>,
+    /// …and when none of them has come for this long, it says so (`cloud::PATIENCE`).
+    pub fault_cloud_slow: Option<Duration>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -228,6 +230,7 @@ impl Config {
             fault_rate: None,
             fault_hash_rate: None,
             fault_cloud: None,
+            fault_cloud_slow: None,
             fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
@@ -1561,7 +1564,7 @@ impl Node {
                 appearance: s.appearance,
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
-                receive_chosen: put_away::is_chosen(s.receive_mode.unwrap_or_default(), &s.receive_dir),
+                receive_chosen: put_away::is_chosen(s),
                 many: s.many,
                 keep_dates: s.keep_dates,
                 bring_forward: s.bring_forward,
@@ -2518,7 +2521,8 @@ impl Node {
             Msg::Added { tid, things, more } => self.on_added(&link, tid, things, more),
             Msg::TakeOff { tid, ids } => self.on_take_off(&link, tid, ids),
             Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
-                let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
+                let (slow, rest) = (false, 0); // (the computer that sends says that, and asks its own person)
+                let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added, slow, rest };
                 self.on_from_cloud(&link, tid, on, now)
             }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })

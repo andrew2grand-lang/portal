@@ -601,6 +601,32 @@ const CASES = [
       if ((await at()) !== 'Devices') no(`back in Settings, the keyboard is on “${await at()}”`)
     },
   },
+  // Mission 12 §5: the first delivery ever has more than fifty: the question, and one line with the way back
+  ...[552, 420].map((width) => ({
+    name: `the first delivery ever, and so many at once: loose and together again, ${width} wide, and it’s no answer to the question`,
+    query: '&items=427&still=1',
+    mock: 'done-first',
+    size: { width, height: width === 552 ? 780 : 560 },
+    run: async (page, no) => {
+      const key = (name) => page.getByRole('button', { name, exact: true })
+      const body = page.locator('[data-asks="first"]').last()
+      const shown = async (name) => (await key(name).count()) === 1 && key(name).isVisible()
+      if (!(await shown('Leave them loose')) || (await page.getByRole('radio', { checked: true }).getAttribute('value')) === 'together') no('the line isn’t there')
+      const fits = await body.evaluate((el) => { const pane = el.parentElement; return pane.scrollHeight <= pane.clientHeight + 1 })
+      if (!fits) no('something has to scroll')
+      await key('Leave them loose').click()
+      await key('Keep them together').waitFor({ timeout: 1500 }).catch(() => no('it doesn’t offer the way back'))
+      await page.locator('[data-many-line] span:visible', { hasText: 'loose in Downloads' }).waitFor({ timeout: 1500 }).catch(() => no('it doesn’t say where they are'))
+      await key('Keep them together').click()
+      await key('Leave them loose').waitFor({ timeout: 1500 }).catch(() => no('it isn’t together again'))
+      // One of the pictures is the answer: in the Ithmo folder they lie side by side, and the line has nothing to say
+      await page.getByRole('radio', { name: /^Ithmo folder/ }).click()
+      await page.waitForTimeout(400)
+      if (await key('Leave them loose').count()) no('in the Ithmo folder the line is still there')
+      await page.getByRole('radio', { name: /^Loose/ }).click()
+      await key('Leave them loose').waitFor({ timeout: 1500 }).catch(() => no('back to Loose they’re not in one folder'))
+    },
+  })),
   // Mission 12 §17, and its review: × on what was added to a send
   ...[552, 420].map((width) => ({
     name: `what was added: × turns red and nothing beside it moves, ${width} wide; the keyboard stays there until the last one, and is on the list’s own key then`,
