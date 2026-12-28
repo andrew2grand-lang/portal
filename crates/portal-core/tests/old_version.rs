@@ -281,36 +281,39 @@ async fn many_at_once_and_what_was_added_with_an_older_version() {
     mac.core.set_incoming(&id, Incoming::Always).await;
     let sparse = |path: &Path, mb: u64| std::fs::File::create(path).unwrap().set_len(mb * 1024 * 1024).unwrap();
 
-    let out = dir.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    sparse(&out.join("film.mov"), 600);
-    old.told(&format!("send {}", out.join("film.mov").display()));
-    // (held here while things are added: a fast computer has all of it after a second)
     let film_goes = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Running);
     let held = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Paused);
-    let tid = mac.wait_for("it comes", film_goes).await.transfers[0].id;
-    mac.core.pause(tid).await;
-    mac.wait_for("it's held", held).await;
-    for n in 0..60 {
-        let path = out.join(format!("{n}.txt"));
-        std::fs::write(&path, n.to_string()).unwrap();
-        old.told(&format!("add {}", path.display()));
-    }
     let film = |s: &Snapshot| s.transfers.iter().find_map(|t| t.added.clone());
-    let added = film(&mac.wait_for("they were added", |s| film(s).is_some_and(|a| a.items == 60)).await).unwrap();
-    assert!(added.things.is_empty() && added.joined.is_empty(), "nothing has a ×: {added:?}");
-    mac.core.resume(tid).await;
-    let there = mac.received();
-    let loose = |dir: &Path| std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).count();
-    let all = |s: &Snapshot| {
-        assert_eq!(loose(&there), 0, "never loose");
-        let done = s.transfers.iter().filter(|t| t.phase == TransferPhase::Done);
-        done.filter_map(|t| t.result.as_ref()).any(|r| r.files == 61)
-    };
-    mac.wait_for_within(LONG * 2, "all of it", all).await;
-    let folders: Vec<_> = std::fs::read_dir(&there).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
-    let folders: Vec<_> = folders.iter().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
-    assert_eq!((folders.len(), loose(&folders[0].path())), (1, 61), "{folders:?}");
+    // (beta.4 adds nothing to a send that's under way: what comes later is a delivery of its own there)
+    if common::before() != "beta.4" {
+        let out = dir.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        sparse(&out.join("film.mov"), 600);
+        old.told(&format!("send {}", out.join("film.mov").display()));
+        // (held here while things are added: a fast computer has all of it after a second)
+        let tid = mac.wait_for("it comes", film_goes).await.transfers[0].id;
+        mac.core.pause(tid).await;
+        mac.wait_for("it's held", held).await;
+        for n in 0..60 {
+            let path = out.join(format!("{n}.txt"));
+            std::fs::write(&path, n.to_string()).unwrap();
+            old.told(&format!("add {}", path.display()));
+        }
+        let added = film(&mac.wait_for("they were added", |s| film(s).is_some_and(|a| a.items == 60)).await).unwrap();
+        assert!(added.things.is_empty() && added.joined.is_empty(), "nothing has a ×: {added:?}");
+        mac.core.resume(tid).await;
+        let there = mac.received();
+        let loose = |dir: &Path| std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).count();
+        let all = |s: &Snapshot| {
+            assert_eq!(loose(&there), 0, "never loose");
+            let done = s.transfers.iter().filter(|t| t.phase == TransferPhase::Done);
+            done.filter_map(|t| t.result.as_ref()).any(|r| r.files == 61)
+        };
+        mac.wait_for_within(LONG * 2, "all of it", all).await;
+        let folders: Vec<_> = std::fs::read_dir(&there).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+        let folders: Vec<_> = folders.iter().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+        assert_eq!((folders.len(), loose(&folders[0].path())), (1, 61), "{folders:?}");
+    }
 
     let mine = mac.dir.path().join("mine");
     std::fs::create_dir(&mine).unwrap();
