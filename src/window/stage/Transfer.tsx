@@ -131,8 +131,8 @@ export function TransferView({ session }: { session: Session }) {
     doesn't. A short window has no room for the first. `folder`: many at once
     come into one folder here, said while they come (Mission 12 §15) */
 function WayHead({ state, what, folder, short }: { state: TransferState; what: string; folder?: string; short: boolean }) {
-  // Said even there: what's wrong, why there's no Resume, and that a cloud takes its time
-  const says = state.line && (!short || state.dot || !state.key || state.key === 'rest') ? state.line : undefined
+  // Said even there: what's wrong, and why there's no Resume
+  const says = state.line && (!short || state.dot || !state.key) ? state.line : undefined
   const line = says ?? folder ?? (short ? '' : what)
   return (
     <div className={t.head}>
@@ -180,10 +180,6 @@ function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { sess
       ) : words ? (
         <Key key="main" variant="ink" lit icon={words.key === 'Resume' ? <PlayIcon weight="fill" /> : <ArrowClockwiseIcon />} disabled={disabled} onClick={() => dispatch({ type: 'continue', id })}>
           {words.key}
-        </Key>
-      ) : state.key === 'rest' ? (
-        <Key key="main" disabled={disabled} onClick={() => dispatch({ type: 'sendTheRest', id })}>
-          Send the rest
         </Key>
       ) : (
         (state.key === 'pause' || offered) && (

@@ -121,12 +121,6 @@ function screen(title, ...keys) {
   return __e2e.keys().map(({ place, name }) => `${place} · ${name}`)
 }
 
-// (the first walk on a Mac: in full screen nothing that was on the send list was found)
-it('the send list has one name, in a wide window too', () => {
-  expect(screen('Ready to send', ['Clear'])).toEqual(['1 item · Clear'])
-  expect(screen('5 items ready to send', ['Clear'], ['Remove plan.pdf', '[aria-label="Send list"]'])).toEqual(['5 items · Clear', '5 items, the list · Remove plan.pdf'])
-})
-
 it('two keys that do the same are two all the same: the picture and the name of what came, + Add and the tile after the last one', () => {
   expect(screen('Received', ['Open plan.pdf', '[data-hero]'], ['Open plan.pdf'], ['Done'])).toEqual(['Received, the picture · Open plan.pdf', 'Received · Open plan.pdf', 'Received · Done'])
   expect(screen('2 items', ['Add more'], ['Remove plan.pdf', '[aria-label="Send list"]'], ['Add more', '[aria-label="Send list"]'])).toEqual(['2 items · Add more', '2 items, the list · Remove plan.pdf', '2 items, the list · Add more'])

@@ -240,9 +240,6 @@ const CASES = [
   ['done-many-stayed', 'done-many&put=together&stayed=1'],
   ['done-first', 'done-first'],
   ['done-first-photo', 'done-first&got=photo&put=numbered'],
-  // More than fifty at once, and the first delivery ever: the question, and one line with the way back
-  ['done-first-many', 'done-first&items=427'],
-  ['done-first-many-loose', 'done-first&items=427&put=loose&clip=request'],
   ['done-first-stayed', 'done-first&put=numbered&stayed=1'],
   // …in a folder of one's own with a name in one long word, from a computer with such a name
   ['done-first-long', 'done-first&dir=Files_from_other_computers&peer=DESKTOP-4F7K2Q_Marketing_Department'],
@@ -522,7 +519,6 @@ const CASES = [
   ['done-part-many', 'done-part&missed=12'],
   ['done-part-card', 'done-part-in&missed=60', (p) => pick(p, 'Show all 60 that didn’t come')],
   ['done-part-asks', 'done-first&missed=2'],
-  ['done-part-asks-many', 'done-first&items=427&missed=2'],
   ['nothing-sent-many', 'nothing-sent&missed=12'],
   ['done-which-names', 'done-in&got=three&taken=3', (p) => pick(p, 'Show the names that were taken')],
   ['done-which-sixty', 'done-in&got=three&taken=60', (p) => pick(p, 'Show the names that were taken')],
@@ -641,9 +637,7 @@ const CASES = [
   ['asks-twice', 'asks-twice'],
   ['asks-twice-in', 'asks-twice-in'],
   ['waiting-there', 'waiting-there'],
-  // Mission 12 §36: a cloud that hasn't answered for ten minutes: a line, and Send the rest beside Cancel
-  ['from-cloud-slow', 'from-cloud&slow=1'],
-  // …with a line for each under "ready to send", and a list of what didn’t come
+  // Mission 12 §36: with a line for each under "ready to send", and a list of what didn’t come
   ['ready-cloud', 'online&pick=few&cloud=1', async (p) => {
     await pick(p, 'Add files')
     await p.waitForTimeout(2600)

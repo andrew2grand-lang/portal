@@ -1428,9 +1428,6 @@ const CASES = [
     await its(page, 'Undo changes').click()
     await page.keyboard.press('Escape')
     await gone(page)
-    // (the next case has the same page)
-    await elsewhere(page, 0, { lock: false })
-    await key(page, 'Open this item').waitFor()
   }, { query: '&shelf=1&own=1' }],
   ['a password that’s pasted locks the note before a word of it is written down', async (page, no) => {
     await listen(page)

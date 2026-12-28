@@ -2322,39 +2322,9 @@ button.success:focus-visible {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.pillText b,
-.pillName {
+.pillText b {
   color: var(--text-1);
   font-weight: var(--weight-semibold);
-}
-/* What's missing, where a question stands there, too: its name, and under it the reason with the key */
-.pillText[data-missed-line] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  max-width: 100%;
-}
-.pillWho {
-  display: flex;
-  max-width: 100%;
-  white-space: pre;
-}
-.pillWho > :last-child:not(:first-child) {
-  flex: none;
-}
-.pillWhat {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  max-width: 100%;
-}
-.pillWhy {
-  min-width: 0;
-  text-wrap: pretty;
-}
-.pillWhat > .pillKey {
-  flex: none;
-  white-space: nowrap;
 }
 .pillKeys {
   display: flex;
@@ -2568,56 +2538,6 @@ button.success:focus-visible {
   color: var(--text-1);
   font-size: var(--text-sm);
   text-wrap: balance;
-}
-.whereMany {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-}
-.whereMany > .whereNote {
-  min-width: 0;
-}
-.manyShort,
-[data-room='tight'] .manyLong {
-  display: none;
-}
-[data-room='tight'] .manyShort {
-  display: inline;
-}
-/* (in the smallest window nothing has to scroll: "427 files, in one folder" stands where only the number would) */
-[data-room='tight'] > .where > .whereMany {
-  order: -1;
-}
-[data-room='tight']:has([data-many-line]) .successName,
-[data-room='tight']:has(> .where[data-asks='first']):has([data-missed-line]) .successName {
-  display: none;
-}
-[data-room='tight'] .folderBar {
-  min-height: 42px;
-  padding-block: 4px;
-}
-/* …and what's missing keeps to one line: its card has the whole reason */
-[data-room='tight'] > .pills .pillText[data-missed-line] {
-  flex-direction: row;
-  gap: 8px;
-}
-[data-room='tight'] > .pills .pillWho {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 52%;
-}
-[data-room='tight'] > .pills .pillWhat {
-  flex: 1 1 0;
-  min-width: 0;
-}
-[data-room='tight'] > .pills .pillWhy {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .whereNote svg {
   flex: none;

@@ -258,8 +258,6 @@ export interface CorePutAway {
   moving: boolean
   /** "2 files stayed in Downloads." */
   note?: string | null
-  /** With the first delivery ever, when that's more than fifty at once: they're in one folder, or loose */
-  together?: boolean | null
 }
 
 /** One thing that was added to a send that's under way. `ends`: where it ends, in bytes of the whole send, once it's a part of that */
@@ -329,9 +327,8 @@ export interface CoreTransfer {
   /** Sender, waiting: for this file, which is only in the cloud (§13.7) */
   cloud?: string | null
   /** Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
-      computer that sends. `over`, on the sender: they’re here, and now they’re sent; `slow`: none has come for ten
-      minutes, and `rest`: so many could go without them */
-  fromCloud?: { place: CoreCloudPlace; files: number; of: number; bytes: number; total: number; added: boolean; over: boolean; slow?: boolean; rest?: number } | null
+      computer that sends. `over`, on the sender: they’re here, and now they’re sent */
+  fromCloud?: { place: CoreCloudPlace; files: number; of: number; bytes: number; total: number; added: boolean; over: boolean } | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */

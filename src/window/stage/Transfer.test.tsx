@@ -228,12 +228,6 @@ describe('files from the cloud come first', () => {
     expect(html).toMatch(/role="progressbar" aria-label="Downloading from iCloud"/)
     expect(keys).toEqual(['Cancel'])
   })
-  it('that takes long: it says so, and the rest can go without it, if there is one', () => {
-    const { text, keys } = draw([session({ fromCloud: cloud({ slow: true, rest: 5 }) }, folder)], 6.5)
-    expect(plain(text)).toContain('iCloud is taking its time.')
-    expect(keys).toEqual(['Cancel', 'Send the rest'])
-    expect(draw([session({ fromCloud: cloud({ slow: true, rest: 0 }) }, folder)], 6.5).keys).toEqual(['Cancel'])
-  })
   it('then the send, on the same screen, with the first step behind it', () => {
     const { text, html, keys } = draw([session({ fromCloud: cloud({ files: 27, over: true }) }, folder)], 6)
     expect(text).toContain('Sending to Desk PC')

@@ -13,7 +13,7 @@ import s from './Stage.module.css'
 /** So many stand there by themselves */
 const SHOWN = 2
 
-/** `came`: said on the computer that receives. `line`: the first one and its reason in a line, where something else is asked.
+/** `came`: said on the computer that receives. `line`: only that there are some, where something else is asked.
     `said`: the reason stands over it, if it's the same for all of them */
 export function MissedList({ missed, came, line, said }: { missed: Missed; came: boolean; line?: boolean; said?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -29,20 +29,11 @@ export function MissedList({ missed, came, line, said }: { missed: Missed; came:
         <div className={s.pills}>
           <p className={s.pill}>
             <InfoIcon aria-hidden />
-            {/* (how many, the title says) */}
-            <span className={s.pillText} data-missed-line="">
-              <span className={s.pillWho}>
-                <FileName name={items[0].path.split('/').at(-1)!} title={items[0].path} className={s.pillName} />
-                {files > 1 && <span>{` and ${files - 1} more`}</span>}
-              </span>{' '}
-              <span className={s.pillWhat}>
-                <span className={s.pillWhy} data-ellipsis="">
-                  {items[0].why}
-                </span>{' '}
-                <button type="button" className={s.pillKey} aria-haspopup="dialog" aria-label={`Show the ${n} that ${didnt}`} onClick={show}>
-                  Show
-                </button>
-              </span>
+            <span className={s.pillText}>
+              {n} {didnt}.{' '}
+              <button type="button" className={s.pillKey} aria-haspopup="dialog" aria-label={`Show the ${n} that ${didnt}`} onClick={show}>
+                Show
+              </button>
             </span>
           </p>
         </div>

@@ -217,12 +217,11 @@ describe('a part of it went', () => {
     expect(text).not.toContain('IMG_12.jpg')
     expect(keys).toEqual(['Show all 12 that didn’t go', 'Done'])
   })
-  it('with a question under it, it’s the first one with its reason in one line, and a key', () => {
+  it('with a question under it, it’s one line and a key', () => {
     const { text, keys } = draw({ items: trip, missed: two, result: { files: 25 }, putAway: ask({ many: false }) })
-    expect(text.replace(/\s+/g, ' ')).toMatch(/IMG_ ?04 ?\.jpg and 1 more .+ Show/)
-    expect(text, 'its reason').toContain(two.items[0].why)
+    expect(text).toMatch(/2 files didn’t come\.\s+Show/)
     expect(keys).toContain('Show the 2 files that didn’t come')
-    expect(text).not.toContain('IMG_12')
+    expect(text).not.toContain('IMG_04.jpg')
   })
 })
 

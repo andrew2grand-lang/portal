@@ -316,11 +316,10 @@ function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): Cor
   }
 }
 
-/** Received with a question: 427 files at once, or the first delivery ever (`&items=427`: and that's so many) */
+/** Received with a question: 427 files at once, or the first delivery ever */
 function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
   const p = new URLSearchParams(window.location.search)
-  const both = !many && p.has('items')
-  const items = many || both ? manyItems(Number(p.get('items') ?? 427)) : GOT[p.get('got') ?? 'word']?.items ?? ITEMS
+  const items = many ? manyItems(Number(p.get('items') ?? 427)) : GOT[p.get('got') ?? 'word']?.items ?? ITEMS
   const totalBytes = items.reduce((n, i) => n + i.bytes, 0)
   const asked: CoreTransfer = {
     ...t,
@@ -329,10 +328,10 @@ function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
     bytes: totalBytes,
     fileCount: items.reduce((n, i) => n + i.files, 0),
     // (many are together already: the setting's default, Mission 12 §15)
-    putAway: { many, chosen: 'loose', answered: false, ticked: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false, together: both ? p.get('put') !== 'loose' : undefined },
-    result: t.result && { ...t.result, open: items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
+    putAway: { many, chosen: 'loose', answered: false, ticked: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
+    result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
   }
-  return putThere(asked, (p.get('put') ?? (many || both ? 'together' : 'loose')) as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
+  return putThere(asked, (p.get('put') ?? (many ? 'together' : 'loose')) as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
@@ -411,11 +410,11 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const moving = { ...base, bytes: 280_000_000 }
   /** Its connection is gone, or somebody paused it */
   const held = { ...moving, phase: 'paused' as const }
-  const p = new URLSearchParams(window.location.search)
   /** …and one whose files come from the cloud first */
   const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
-  const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false, slow: p.has('slow'), rest: 3 }
+  const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false }
   // (`&added=5000`: so many small ones; `&joined=1`: the first is on its way; `&took=1`: the person there took one off)
+  const p = new URLSearchParams(window.location.search)
   const many = Number(p.get('added') ?? 0)
   const each = many ? manyItems(many) : MORE
   const things = each.map((i, n) => ({ ...i, id: n + 1 }))
@@ -1476,21 +1475,16 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         case 'portal_put_away': {
           const t = snap.transfers.find((x) => x.id === tid)
-          const pressed = a.place as CorePlace
+          const place = a.place as CorePlace
           if (!t?.putAway) throw 'That isn’t here any more.'
-          // (the first delivery ever, and so many: the key in the line under the question is about these only)
-          const both = t.putAway.together !== undefined
-          const these = both && (pressed === 'together' || (pressed === 'loose' && t.putAway.chosen === 'together'))
-          // (one of the pictures: with Loose so many are in one folder)
-          const place = both && !these && pressed === 'loose' ? 'together' : pressed
-          if (t.putAway.many ? pressed !== 'loose' && pressed !== 'together' : pressed === 'together' && !these) throw 'That can’t be chosen here.'
+          if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
           // With the first delivery ever it's the setting too
           const { base, dir } = putWhere(place, os, t.peerName)
           // ("every time" goes along only if it was ticked here)
           const always = t.putAway.ticked ? everyTime(place) : snap.me.many
-          const me = these ? snap.me : t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: pressed as CoreReceiveMode, receiveDir: pressed === 'app_folder' ? dir : base }
+          const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
-          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: these ? x.putAway!.answered : true, moving: true, note: undefined, together: !both ? undefined : place === 'together' ? true : place === 'loose' ? false : null } })) })
+          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: true, moving: true, note: undefined } })) })
           // `&moving=1`: it never gets there
           if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => (x.putAway?.chosen === place ? putThere(x, place, os) : x)) }), 120)
           return null

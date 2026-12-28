@@ -32,7 +32,6 @@ export const exceptions = [
   ...['Settings, General', 'Update <this computer>'].flatMap((place) =>
     ['Restart Ithmo to update', 'Update and restart Ithmo'].map((name) => ({ key: `${place} · ${name}`, rare: true, why: 'only a newer release brings it up, and it would put that in the place of the Ithmo that’s walked through' })),
   ),
-  ...['iCloud', 'OneDrive'].map((cloud) => ({ key: `Downloading from ${cloud} · Send the rest`, rare: true, why: 'only a cloud that hasn’t answered for ten minutes brings it up' })),
   // Mission 12 §36: GitHub's computers have no cloud of their own; the core's tests play one (tests/cloud.rs, cloud_windows.rs)
   ...['Try again', 'Send the rest', 'Cancel', 'Show all N'].flatMap((name) =>
     ['file', 'files'].map((what) => ({ key: `N ${what} didn’t come from ${process.platform === 'win32' ? 'OneDrive' : 'iCloud'} · ${name}`, rare: true, why: 'only a file that’s in the cloud and doesn’t come brings it up' })),

@@ -455,7 +455,8 @@ for (const os of oses) {
       for (const [w, from, to] of [[1274, 760, 960], [1600, 860, 1080]])
         for (let h = from; h <= to; h += 7) {
           await page.setViewportSize({ width: w, height: h })
-          const looks = () => page.evaluate(() => {
+          await page.waitForTimeout(60)
+          const now = await page.evaluate(() => {
             const box = document.querySelector('[class*="scroller"]')
             const { bottom } = box.getBoundingClientRect()
             const cells = [...box.querySelectorAll('[data-cell]')].map((c) => c.getBoundingClientRect()).filter((c) => c.top < bottom)
@@ -464,12 +465,6 @@ for (const os of oses) {
             const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
             return { mode: document.querySelector('[data-wide]')?.dataset.wide, strip: Math.round(bottom - last), cell: Math.round(cells[0].height), under: Math.round(card.bottom - Math.max(...keys.map((k) => k.bottom))) }
           })
-          // (a slow computer draws the grid for the new size a few frames later)
-          let [now, was] = [null, null]
-          for (let n = 0; n < 12 && (n < 2 || JSON.stringify(now) !== JSON.stringify(was)); n++) {
-            await page.waitForTimeout(70)
-            ;[was, now] = [now, await looks()]
-          }
           if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 22 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
         }
       check(at, `where the wide grid scrolls a strip of the next row shows, at every height`, !wrong.length, wrong.slice(0, 4).join('; '))

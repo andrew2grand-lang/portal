@@ -241,7 +241,7 @@ export function DoneInView({ session }: { session: Session }) {
       </SuccessWords>
       {session.missed && <MissedList missed={session.missed} came line={!!ask} />}
       <DoneNotes result={r} said={copied?.said} />
-      {ask && <WhereAsk id={session.id} ask={ask} what={deliveredWhat(p)} />}
+      {ask && <WhereAsk id={session.id} ask={ask} />}
       <Actions>
         <ShowKey path={r?.revealPath ?? r?.savedTo} />
         <AnswerKey done={!!copied?.fresh} said="Copied" icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
