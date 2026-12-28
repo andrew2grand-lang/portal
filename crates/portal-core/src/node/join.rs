@@ -129,13 +129,12 @@ impl Node {
         let Some(listed) = self.next.listed.get_mut(&peer).filter(|l| l.things == things) else { return };
         let mut each = Vec::new();
         match plan {
-            // (when nothing of it can be sent it joins all the same: it's missed then, as if it had been in the send
-            // from the start: Mission 12 §37)
-            Ok(plan) if !plan.is_empty() || !plan.skipped.is_empty() => {
+            Ok(plan) if !plan.is_empty() => {
                 each = take_off::things_of(&things, &plan);
                 (listed.plan, listed._coming) = (Some(Arc::new(plan)), coming);
             }
             nothing => {
+                // Gone by now, or only links and system files
                 let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
                 let ids: Vec<NextId> = things.iter().map(|thing| NextUp::of(*thing)).collect();
                 self.next.items.retain(|n| !ids.contains(&n.id));
@@ -268,15 +267,8 @@ impl Node {
         let had = (planned.offer.items.len(), planned.offer.total_bytes);
         t.added.join(take_off::things_of(&things, &plan), &all.offer, had);
         let (name, asked, state) = (t.peer_name.clone(), t.asked_more.take(), t.to_save(&all));
-        match plan.offer.items.len() as u64 {
-            0 => self.say("next", format!("Nothing of what was added for {name} can be sent"), None, None),
-            n => {
-                let what = plural(n, "more item", "more items");
-                let much = Some(size(plan.offer.total_bytes));
-                self.say("next", format!("{what} joined what goes to {name}"), much, None);
-            }
-        }
-        self.say_left_out(&plan.skipped, &name);
+        let what = plural(plan.offer.items.len() as u64, "more item", "more items");
+        self.say("next", format!("{what} joined what goes to {name}"), Some(size(plan.offer.total_bytes)), None);
         self.dirty = true;
         // Saved with the send first, and only then not in what's next any more:
         // a crash in between leaves them in both (`load_next`), never in neither
@@ -491,11 +483,8 @@ impl Node {
                 t.offer = Some(offer);
                 t.set_more(t.added.still());
             }
-            // (none: something was added that can't be sent)
-            if items > 0 {
-                let what = plural(items as u64, "more item", "more items");
-                self.say("offer", format!("{name} added {what}"), Some(size(bytes)), None);
-            }
+            let what = plural(items as u64, "more item", "more items");
+            self.say("offer", format!("{name} added {what}"), Some(size(bytes)), None);
             self.dirty = true;
         }
         let _ = reply.send(always && room);

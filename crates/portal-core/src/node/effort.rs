@@ -40,6 +40,14 @@
 //!   was away, which looks like a port scanner, and may be what made a router
 //!   ignore the computer for two minutes after a drop.
 //!
+//! **A Mac asks around before it knocks** (Mission 12 §2): when nobody says which
+//! hardware address belongs to an IP address, macOS asks five times and then
+//! sends nothing there for 20 s ("host is down", 493 of 863 tries in the
+//! owner's log). So right after a change of network, when that is most likely,
+//! what needs no hardware address goes first (the broadcast and the mDNS
+//! question), and an address is tried on a sign of the computer, or after
+//! `ASK_FIRST`.
+//!
 //! **Quiet at night:** after a wake nothing goes out for `SETTLE`, so a
 //! computer that wakes for a moment and sleeps again sends nothing. Only a
 //! transfer that waits doesn't wait for that.
@@ -51,10 +59,8 @@ use crate::model::DeviceId;
 
 /// Nothing goes out this long after a wake.
 pub const SETTLE: Duration = Duration::from_secs(3);
-/// A computer that was back for a moment and says it's asleep isn't tried for this long: a shut Mac
-/// lets everybody in for the seconds it's awake (Mission 12 §21), and once it's opened it connects
-/// by itself.
-pub const ASLEEP: Duration = Duration::from_secs(30);
+/// A Mac tries no address this long after its network changed, without a sign.
+pub const ASK_FIRST: Duration = Duration::from_secs(3);
 /// Nobody found for this long: ask the addresses one by one.
 pub const SWEEP_AFTER: Duration = Duration::from_secs(5);
 /// Looked at once a second or so: what's due within this is due now, so that
@@ -203,13 +209,11 @@ struct One {
     held: Option<Instant>,
     /// Connected since then: the count is kept until that has lasted `BRIEF`.
     up: Option<Instant>,
-    /// "Try again now" was pressed for it then.
-    pressed: Option<Instant>,
 }
 
 impl One {
     fn new(now: Instant) -> Self {
-        Self { from: now, waits: false, tries: Series::default(), held: None, up: None, pressed: None }
+        Self { from: now, waits: false, tries: Series::default(), held: None, up: None }
     }
 
     /// Its connection is too new to count.
@@ -229,6 +233,9 @@ struct Look {
 #[derive(Debug)]
 pub struct Effort {
     showing: bool,
+    /// On a Mac: ask around first (`ASK_FIRST`), and until when.
+    careful: bool,
+    asks_first: Option<Instant>,
     change: Instant,
     /// After a wake: nothing before this.
     settled: Instant,
@@ -252,6 +259,8 @@ impl Effort {
     pub fn new(now: Instant) -> Self {
         Self {
             showing: true,
+            careful: false,
+            asks_first: None,
             change: now,
             settled: now,
             each: HashMap::new(),
@@ -266,9 +275,19 @@ impl Effort {
         }
     }
 
+    pub fn careful(self, careful: bool) -> Self {
+        Self { careful, ..self }
+    }
+
     /// The network changed or came back.
+    pub fn moved(&mut self, now: Instant) {
+        self.changed(now);
+        self.asks_first = self.careful.then_some(now + ASK_FIRST);
+    }
+
+    /// As good as that: somebody wants to know now, or it's clearer where this is.
     pub fn changed(&mut self, now: Instant) {
-        (self.change, self.ask_from) = (now, now);
+        (self.change, self.ask_from, self.asks_first) = (now, now, None);
     }
 
     /// The computer woke up.
@@ -319,13 +338,14 @@ impl Effort {
     /// "Try again now" for this one (Mission 12 §5): it's tried at once, and as after a
     /// change from here on. False: that had just been pressed.
     pub fn press(&mut self, id: &DeviceId, now: Instant) -> bool {
-        if self.one(id, now).pressed.is_some_and(|t| now.duration_since(t) < AGAIN) {
+        if self.again.is_some_and(|t| now.duration_since(t) < AGAIN) {
             return false;
         }
+        self.again = Some(now);
         self.changed(now);
         self.settled = now;
         let one = self.one(id, now);
-        (one.from, one.held, one.tries, one.pressed) = (now, None, Series::default(), Some(now));
+        (one.from, one.held, one.tries) = (now, None, Series::default());
         true
     }
 
@@ -407,19 +427,19 @@ impl Effort {
         }
 
         let waiting = away.iter().any(|a| a.waits);
+        let asks_first = self.asks_first;
         for a in away {
             let (settled, change, mode) = (self.settled, self.change, self.mode(a.waits));
             let one = self.one(&a.id, now.min(change));
             if a.waits && !one.waits && now > one.from {
-                // It begins to wait now, however long the computer's been away, and whatever it said last
-                one.held = None;
+                // It begins to wait now, however long the computer's been away
                 let begun = one.tries.done.is_some();
                 if begun {
                     one.from = now;
                 }
             }
             one.waits = a.waits;
-            if one.held.is_some_and(|t| now + EARLY < t) {
+            if one.held.max(asks_first).is_some_and(|t| now + EARLY < t) {
                 continue;
             }
             let from = one.from.max(change);
@@ -647,6 +667,35 @@ mod tests {
         }
     }
 
+    /// Mission 12 §2: tries at an address nobody answers for make macOS send nothing there for 20 s.
+    #[test]
+    fn after_a_change_of_network_a_mac_asks_around_before_it_tries_an_address() {
+        let d = DeviceId::random();
+        let mut life = Life::new(&[(&d, true)]);
+        life.effort = Effort::new(life.now).careful(true);
+        life.pass(3);
+        assert_eq!(life.tries(), [0, 1, 2], "at the start: at once, as ever");
+        life.effort.moved(life.now);
+        life.sent.clear();
+        life.pass(6);
+        assert_eq!(life.tries(), [6, 7, 8]);
+        assert_eq!(life.times(|o| *o == Out::Announce), [3, 4, 6]);
+        assert_eq!(life.times(|o| *o == Out::Ask), [3, 4, 6]);
+        // A sign of it is worth a try at once, and so is a person's press
+        life.effort.moved(life.now);
+        assert!(life.effort.sign(&d, life.now));
+        life.sent.clear();
+        assert!(life.effort.press(&d, life.now));
+        life.pass(1);
+        assert_eq!(life.tries(), [9]);
+        // Windows asks again each time: nothing to be careful about
+        let mut life = Life::new(&[(&d, true)]);
+        life.pass(3);
+        life.effort.moved(life.now);
+        life.pass(2);
+        assert_eq!(life.tries(), [0, 1, 2, 3, 4]);
+    }
+
     #[test]
     fn a_transfer_that_begins_to_wait_for_a_computer_long_gone_starts_the_count() {
         let d = DeviceId::random();
@@ -691,8 +740,6 @@ mod tests {
         // Pressed over and over it's one press
         let now = life.now;
         assert!(life.effort.press(&d, now) && !life.effort.press(&d, now + Duration::from_millis(900)));
-        // …but each computer has its own, and "Look again" too
-        assert!(life.effort.press(&other, now) && life.effort.again(now, 0) && life.effort.press(&d, now + s(1)));
     }
 
     // ---- signs of it -----------------------------------------------------
@@ -736,22 +783,6 @@ mod tests {
         assert_eq!(life.tries(), [0]);
         life.pass(4);
         assert_eq!(life.tries().len(), 2);
-    }
-
-    /// It said "asleep" a moment ago, so it's left alone for half a minute. Then somebody presses Resume for a
-    /// transfer with it: that doesn't wait for the half minute.
-    #[test]
-    fn a_transfer_that_begins_to_wait_isnt_held_back() {
-        let d = DeviceId::random();
-        let mut life = Life::new(&[(&d, false)]);
-        life.pass(10);
-        life.effort.hold(&d, life.now, ASLEEP);
-        let before = life.tries().len();
-        life.pass(5);
-        assert_eq!(life.tries().len(), before, "left alone");
-        life.away[0].waits = true;
-        life.pass(3);
-        assert_eq!(life.tries()[before..], [15, 16, 17], "tried at once, and every second");
     }
 
     #[test]

@@ -301,10 +301,6 @@ pub fn pieces(records: Vec<ShelfRecord>) -> Vec<Vec<ShelfRecord>> {
 /// What a sealed file is, sealed with it.
 const SHELF: &[u8] = b"seamdrop-shelf-1";
 
-/// The system can't unlock this computer's key: for a moment, or for good.
-/// (A kind that no file is read with, so that the two can be told apart.)
-pub(crate) const LOCKED: std::io::ErrorKind = std::io::ErrorKind::InvalidInput;
-
 fn bad(why: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, why)
 }
@@ -324,10 +320,9 @@ impl ShelfFiles {
     /// store (`portal_sys::secret`).
     fn key(&self) -> std::io::Result<LessSafeKey> {
         let raw = match std::fs::read(&self.key) {
-            // (Windows may not be able to unlock it for a moment: `LOCKED`, which is something else than no good)
-            Ok(sealed) => {
-                portal_sys::secret::unprotect(&sealed).map_err(|e| std::io::Error::new(LOCKED, e.to_string()))?
-            }
+            // (not good any more, which is something else than one that can't be read at the moment)
+            Ok(sealed) => portal_sys::secret::unprotect(&sealed)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut k = vec![0u8; 32];
                 SystemRandom::new().fill(&mut k).map_err(|_| std::io::Error::other("no randomness"))?;

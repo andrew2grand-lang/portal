@@ -68,20 +68,6 @@ pub(super) enum NotRestored {
     Lost(String),
 }
 
-/// Bytes that keep coming for so long after a question show that it was from before…
-const FROM_BEFORE: std::time::Duration = std::time::Duration::from_secs(3);
-/// …and none for so long, that the sender has begun anew.
-const OUT_OF_STEP: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// The sender asked what already arrived, and bytes were coming.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Amid {
-    asked: std::time::Instant,
-    /// So many had arrived when they were counted last, and since when.
-    bytes: u64,
-    since: std::time::Instant,
-}
-
 /// Whoever answers on the other computer doesn't know a transfer.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Unknown {
@@ -162,7 +148,6 @@ impl Node {
                 tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
             }),
             off: t.off.clone(),
-            older: self.cfg.fault_cannot_move || self.cfg.fault_cannot_take_off,
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -534,7 +519,6 @@ impl Node {
             (t.peer.clone(), t.dir, t.manual_rev, t.peer_name.clone(), t.pause_there, t.pauses());
         self.journal.set_pauses(tid, rev, pauses);
         self.dirty = true;
-        self.show_now(&peer); // (somebody pressed something for it: Mission 12 §21)
         let link = self.link_for(&peer);
         if let Some(link) = &link {
             link.try_send(Msg::Pause { tid, on: false, rev });
@@ -581,9 +565,6 @@ impl Node {
         self.dirty = true;
         if on == was {
             return;
-        }
-        if !on {
-            self.show_now(&peer); // (a person is there: Mission 12 §21)
         }
         if on {
             if phase == TransferPhase::Running {
@@ -895,7 +876,6 @@ impl Node {
         self.check_expiry();
         self.drop_gone_offers();
         self.answer_held();
-        self.out_of_step();
         let due: Vec<DeviceId> = self
             .transfers
             .iter()
@@ -905,42 +885,6 @@ impl Node {
             .collect();
         for peer in due {
             self.peer_back(&peer);
-        }
-    }
-
-    /// Every second: the sender asked in the middle of it. If nothing has come since,
-    /// the two are out of step, and a fresh connection resumes from what's really on
-    /// disk. If bytes keep coming, the question was from before they did: a core that's
-    /// busy reads it only then (outage case 17: it closed the connection that worked).
-    fn out_of_step(&mut self) {
-        let now = std::time::Instant::now();
-        let mut lost = Vec::new();
-        for t in self.transfers.iter_mut().filter(|t| t.phase == TransferPhase::Running) {
-            let Some(mut amid) = t.asked_amid else { continue };
-            let bytes = t.moved_bytes();
-            if bytes >= t.total() {
-                t.asked_amid = None; // (all of it is there: it's being checked and put away)
-                continue;
-            }
-            if bytes != amid.bytes {
-                (amid.bytes, amid.since) = (bytes, now);
-            }
-            let quiet = now.duration_since(amid.since);
-            let over = quiet >= OUT_OF_STEP;
-            t.asked_amid = Some(amid).filter(|a| !over && now.duration_since(a.asked) < FROM_BEFORE);
-            if over {
-                lost.push((t.peer_name.clone(), t.link));
-            }
-        }
-        for (name, link) in lost {
-            let Some(link) = link.and_then(|l| self.links.get(&l)).cloned() else { continue };
-            self.say(
-                "resume",
-                format!("{name} asked again mid-transfer; reconnecting to pick up from here"),
-                None,
-                Some(Tone::Dim),
-            );
-            link.close();
         }
     }
 
@@ -1138,14 +1082,20 @@ impl Node {
                 self.end_run_on(Some(old));
             }
             // Asked again on the same link. Nothing heard since: our answer
-            // went missing, so repeat it. Otherwise the question may be older
-            // than the bytes that are coming (both say at once where to go on),
-            // or the sender has begun anew: `out_of_step`.
+            // went missing, so repeat it. Otherwise it's out of date and the
+            // two sides are out of step: a fresh connection resumes from
+            // what's really on disk.
             ((Direction::In, TransferPhase::Running, Some(_)), None) => {
-                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+                let Some(t) = find(&self.transfers, tid) else { return };
                 if t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
-                    let (now, bytes) = (std::time::Instant::now(), t.moved_bytes());
-                    t.asked_amid = Some(Amid { asked: now, bytes, since: now });
+                    let name = t.peer_name.clone();
+                    self.say(
+                        "resume",
+                        format!("{name} asked again mid-transfer; reconnecting to pick up from here"),
+                        None,
+                        Some(Tone::Dim),
+                    );
+                    link.close();
                 } else if let Some(again) = t.resume_from.clone() {
                     link.try_send(again);
                 }
@@ -1260,59 +1210,6 @@ impl Node {
             self.drop_partial(tid);
         }
         self.journal.remove(tid);
-    }
-
-    /// The same things are sent to it again: one of them that was given up before is over now, also
-    /// after a restart. (Or whoever knows that one asks for it after all, and it all arrives twice.)
-    pub(super) fn sent_again(&mut self, peer: &DeviceId, paths: &[std::path::PathBuf]) {
-        let same = |tid: &TransferId| match self.journal.load(*tid) {
-            // (all of it: what isn't sent again could still go on, and comes nowhere else)
-            Some(Saved::Out(s)) => s.peer == *peer && s.paths.iter().all(|p| paths.contains(p)),
-            _ => false,
-        };
-        let over: Vec<TransferId> = self.kept_back.iter().map(|(tid, _)| *tid).filter(same).collect();
-        for tid in over {
-            self.kept_back.retain(|(of, _)| *of != tid);
-            self.journal.end(tid, peer, Ending::Stopped);
-        }
-    }
-
-    /// What was only kept in case its sender turns up after all, the oldest first: how much each takes.
-    fn kept_parts(&self) -> Vec<(TransferId, u64)> {
-        let receive = &self.store.settings().receive_dir;
-        let mut parts: Vec<(u64, TransferId, u64)> = self
-            .kept_back
-            .iter()
-            .filter_map(|(tid, at)| match self.journal.load(*tid) {
-                Some(Saved::In(s)) if s.staging.starts_with(receive) => Some((*at, *tid, s.bytes())),
-                _ => None,
-            })
-            .collect();
-        parts.sort_by_key(|(at, ..)| *at);
-        parts.into_iter().map(|(_, tid, bytes)| (tid, bytes)).collect()
-    }
-
-    /// How much that is in all: it goes before something new is refused for space.
-    pub(super) fn kept_in_all(&self) -> u64 {
-        self.kept_parts().iter().map(|(_, bytes)| bytes).sum()
-    }
-
-    /// Something new was accepted, and there's no room for it: so much of what was only kept goes. Nothing
-    /// does if all of it wasn't enough.
-    pub(super) fn make_room(&mut self, missing: u64) {
-        let parts = self.kept_parts();
-        if missing == 0 || parts.iter().map(|(_, bytes)| bytes).sum::<u64>() < missing {
-            return;
-        }
-        let mut free = 0;
-        for (tid, bytes) in parts {
-            if free >= missing {
-                break;
-            }
-            self.kept_back.retain(|(of, _)| *of != tid);
-            self.forget_kept_back(tid);
-            free += bytes;
-        }
     }
 
     /// A send that nobody knew any more leaves the screen, or is sent again: that's the end of it.

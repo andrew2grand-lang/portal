@@ -33,7 +33,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::{mpsc, oneshot};
 
@@ -1159,9 +1159,7 @@ struct Node {
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
     /// About to sleep, asleep, or closing: nobody is let in.
     shut: door::Shut,
-    /// How long this computer had slept in all when it was last looked at (`clock`).
-    slept: Duration,
-    /// Both clocks at the last tick (`netwatch::stood_still`).
+    /// Wall and monotonic time at the last tick (to notice sleep).
     last_tick: (SystemTime, Instant),
 }
 
@@ -1297,7 +1295,7 @@ impl Node {
             })
         };
 
-        let cfg_grace = cfg.reach_grace;
+        let (cfg_grace, loopback_only) = (cfg.reach_grace, cfg.loopback_only);
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1333,7 +1331,7 @@ impl Node {
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
-            effort: effort::Effort::new(Instant::now()),
+            effort: effort::Effort::new(Instant::now()).careful(cfg!(target_os = "macos") && !loopback_only),
             sent: Sent::default(),
             tries: Default::default(),
             lanes: HashMap::new(),
@@ -1362,16 +1360,11 @@ impl Node {
             over_early: HashMap::new(),
             turned_away,
             shut,
-            slept: portal_sys::clock::asleep_so_far(),
             last_tick: (SystemTime::now(), Instant::now()),
         };
         let now = Instant::now();
-        let known = node.store.peers().iter().filter(|t| t.trusted && !t.disconnected);
-        for (id, went) in known.map(|t| (t.id.clone(), t.went)).collect::<Vec<_>>() {
-            node.reach.start(&id, now);
-            if let Some(why) = went {
-                node.went_before(&id, why);
-            }
+        for t in node.store.peers().iter().filter(|t| t.trusted && !t.disconnected) {
+            node.reach.start(&t.id, now);
         }
         node.load_paused();
         node.restore_clip_switch();
@@ -1620,7 +1613,6 @@ impl Node {
                     os: t.os,
                     paired: t.trusted,
                     online: false,
-                    arriving: false,
                     link: None,
                     addr: t.addrs.first().cloned(),
                     via: None,
@@ -1666,7 +1658,6 @@ impl Node {
             os: p.os,
             paired: trusted.is_some_and(|t| t.trusted),
             online: self.online(&p.id),
-            arriving: self.arriving(&p.id),
             link: kind,
             addr: addr.map(|a| a.to_string()),
             via,
@@ -1924,7 +1915,7 @@ impl Node {
             self.show_now(id);
         }
         if pressed && self.half_awake() {
-            self.woke(Instant::now(), true);
+            self.woke(self.clocks(), true);
         }
         match cmd {
             Cmd::Snapshot(reply) => {
@@ -2398,8 +2389,7 @@ impl Node {
                 // A paired device that's gone: connecting to it starts over
                 // (the UI says "Connecting…", not "isn't reachable", at first).
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
-                    let unseen = self.went_unseen(&peer_id);
-                    if !unseen {
+                    if !self.went_unseen(&peer_id) {
                         self.reach.start(&peer_id, Instant::now());
                     }
                     self.effort.lost(&peer_id, Instant::now());
@@ -2407,10 +2397,6 @@ impl Node {
                     // that has just said it's going
                     if goodbye {
                         self.reach.gone(&peer_id);
-                        // (a shut Mac that's awake for a moment: not over and over)
-                        if unseen && self.said_goodbye(&peer_id) == Some(ByeWhy::Asleep) {
-                            self.effort.hold(&peer_id, Instant::now(), effort::ASLEEP);
-                        }
                     }
                     self.reach_out();
                 }

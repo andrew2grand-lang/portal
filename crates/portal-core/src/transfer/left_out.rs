@@ -5,17 +5,16 @@
 //! Links, and files a system makes for itself, never go: they aren't on it, and Sent says of them
 //! what it always did.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use super::LISTED;
 use crate::consts::APP_NAME;
 use crate::events::ListedItem;
-use crate::proto::{CloudPlace, Named, NotSent, Offer, SkipNote, SkipReason, Summary};
+use crate::proto::{CloudPlace, NotSent, Offer, SkipNote, SkipReason, Summary};
 
 /// Is it one that somebody wanted over there?
 pub fn wanted(n: &SkipNote) -> bool {
-    matches!(n.reason, SkipReason::Unreadable | SkipReason::Gone) && !is_taken(n)
+    matches!(n.reason, SkipReason::Unreadable | SkipReason::Gone) && n.why != Some(NotSent::TakenOff)
 }
 
 /// One of them, by the path it would have gone under.
@@ -33,54 +32,32 @@ enum Why {
     Vanished,
 }
 
-fn is_taken(n: &SkipNote) -> bool {
-    n.why == Some(NotSent::TakenOff)
-}
-
 /// The things that somebody took off a send that was under way: each by the name it was sent under.
-fn things_taken_off(notes: &[SkipNote]) -> HashSet<String> {
-    notes.iter().filter(|n| is_taken(n)).filter_map(|n| n.path.first().cloned()).collect()
+pub fn things_taken_off(skips: &[SkipNote]) -> Vec<String> {
+    let taken = skips.iter().filter(|n| n.why == Some(NotSent::TakenOff));
+    let mut things: Vec<String> = taken.filter_map(|n| n.path.first().cloned()).collect();
+    things.sort();
+    things.dedup();
+    things
 }
 
-/// For the report to the sender, which has room for the first ones only: what somebody misses comes before what
-/// stayed on purpose, and what was taken off comes last (it's counted on its own).
-pub fn first_ones(notes: &[SkipNote]) -> Vec<SkipNote> {
-    let mut all: Vec<&SkipNote> = notes.iter().collect();
-    all.sort_by_key(|n| (is_taken(n), !wanted(n)));
-    all.into_iter().take(LISTED).cloned().collect()
-}
-
-/// …how many files somebody took off, and which things those were.
-pub fn taken_off(notes: &[SkipNote]) -> Named {
-    let things = things_taken_off(notes);
-    let count = notes.iter().filter(|n| n.path.first().is_some_and(|top| things.contains(top))).count() as u64;
-    let mut paths: Vec<Vec<String>> = things.into_iter().map(|thing| vec![thing]).collect();
-    paths.sort();
-    paths.truncate(LISTED);
-    Named { count, paths }
-}
-
-/// All that a side knows itself of what stayed behind on the way: every one, where the report names the first 50.
-#[derive(Clone, Debug, Default)]
-pub struct Left {
-    pub notes: Vec<SkipNote>,
-    /// These had arrived, and weren't there any more when they were to be saved.
-    pub gone: Vec<Vec<String>>,
-    /// Things that were taken off when all of them was out.
-    pub off: Vec<String>,
+/// Of all that was `skipped`, how much was left out on purpose: what's missed isn't, nor what was taken off.
+pub fn on_purpose(skipped: u64, missed: &Missed, s: &Summary) -> u64 {
+    let late = missed.files.saturating_sub(s.missing.count);
+    let taken = s.skips.iter().filter(|n| n.why == Some(NotSent::TakenOff)).count();
+    // (only the first ones have a name: if all of those were taken off, so was the rest)
+    let taken = if taken == LISTED { skipped } else { taken as u64 };
+    skipped.saturating_sub(late).saturating_sub(taken)
 }
 
 /// Of a send that's over.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Missed {
     pub files: u64,
+    /// The first of them.
     list: Vec<Miss>,
     /// These things were taken off again (Mission 12 §17), by name: nobody misses them, and they aren't there.
-    taken: HashSet<String>,
-    /// All of what was offered by these names isn't there.
-    whole: HashSet<String>,
-    /// So much more was left out on purpose: links, and files a system makes for itself.
-    pub on_purpose: u64,
+    taken: Vec<String>,
 }
 
 /// Which computer a sentence is read on, and what the one it's about is called there.
@@ -94,45 +71,31 @@ pub enum Seen<'a> {
 
 impl Missed {
     /// `before`: what was left out while the files were listed.
-    pub fn of(offer: &Offer, before: &[SkipNote], s: &Summary, left: &Left) -> Self {
-        let mut taken = things_taken_off(&left.notes);
-        taken.extend(left.off.iter().cloned());
-        taken.extend(s.taken_off.paths.iter().filter_map(|p| p.first().cloned()));
-        let of_those = |path: &[String]| path.first().is_some_and(|top| taken.contains(top));
-        // Counted, not taken from the names: only the first ones of those are said. (An older version doesn't count
-        // what was taken off: then it's what this side knows of)
-        let off = s.taken_off.count.max(left.notes.iter().filter(|n| of_those(&n.path)).count() as u64);
-        let on_the_way = offer.file_count.saturating_sub(s.files).saturating_sub(off);
-        let late = s.skipped.saturating_sub(offer.skipped.len() as u64);
-        let not_wanted = late.saturating_sub(on_the_way.saturating_sub(s.missing.count).saturating_add(off));
-        let (before, others): (Vec<_>, Vec<_>) = before.iter().filter(|n| !of_those(&n.path)).partition(|n| wanted(n));
-        let notes = left.notes.iter().filter(|n| wanted(n) && !of_those(&n.path));
-        let stayed = before.iter().copied().chain(notes);
-        let stayed = stayed.map(|n| Miss { path: n.path.clone(), why: Why::Stayed(n.reason, n.why, n.cloud) });
-        let gone = left.gone.iter().map(|p| Miss { path: p.clone(), why: Why::Vanished });
-        let list: Vec<Miss> = stayed.chain(gone).collect();
-        let alone = list.iter().filter(|m| m.path.len() == 1).map(|m| m.path[0].clone());
+    pub fn of(offer: &Offer, before: &[SkipNote], summary: &Summary) -> Self {
+        // (counted, not taken from the names: only the first ones of those are said)
+        let on_the_way = offer.file_count.saturating_sub(summary.files);
+        // …without what somebody took off again (Mission 12 §17). (If that's all there is a name for, it's all of it)
+        let taken = summary.skips.iter().filter(|n| n.why == Some(NotSent::TakenOff)).count();
+        let only_that = taken > 0 && taken == summary.skips.len() && summary.missing.count == 0;
+        let on_the_way = if only_that { 0 } else { on_the_way.saturating_sub(taken as u64) };
+        let notes = before.iter().chain(&summary.skips).filter(|n| wanted(n));
+        let stayed = notes.map(|n| Miss { path: n.path.clone(), why: Why::Stayed(n.reason, n.why, n.cloud) });
+        let vanished = summary.missing.paths.iter().map(|p| Miss { path: p.clone(), why: Why::Vanished });
         Self {
-            files: before.len() as u64 + on_the_way,
-            whole: alone.chain(taken.iter().cloned()).collect(),
-            list,
-            taken,
-            on_purpose: others.len() as u64 + not_wanted,
+            files: before.iter().filter(|n| wanted(n)).count() as u64 + on_the_way,
+            list: stayed.chain(vanished).collect(),
+            taken: things_taken_off(&summary.skips),
         }
     }
 
     /// Was this thing taken off the send again?
     pub fn taken_off(&self, name: &str) -> bool {
-        self.taken.contains(name)
+        self.taken.iter().any(|t| t == name)
     }
 
     /// Of a send that was never offered.
     pub fn before(notes: &[SkipNote]) -> Self {
-        Self::of(&Self::none(), notes, &Summary::default(), &Left::default())
-    }
-
-    fn none() -> Offer {
-        Offer {
+        let none = Offer {
             tid: crate::proto::TransferId::from_number(0),
             items: Vec::new(),
             total_bytes: 0,
@@ -140,8 +103,8 @@ impl Missed {
             dir_count: 0,
             skipped: Vec::new(),
             sender_role: crate::model::Role::Both,
-            chosen: Vec::new(),
-        }
+        };
+        Self::of(&none, notes, &Summary::default())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -153,14 +116,12 @@ impl Missed {
         self.files += later.files;
         self.list.extend(later.list);
         self.taken.extend(later.taken);
-        self.whole.extend(later.whole);
-        self.on_purpose += later.on_purpose;
         self
     }
 
     /// Is it all of what was offered by this name? (Not of a folder: that's there, with less in it.)
     pub fn has(&self, name: &str) -> bool {
-        self.whole.contains(name)
+        self.taken_off(name) || self.list.iter().any(|m| m.path.len() == 1 && m.path[0] == name)
     }
 
     /// The first of them, as they're called on their own.
@@ -418,56 +379,6 @@ mod tests {
             ["It was moved or deleted on MacBook Pro.", "It couldn’t be read on MacBook Pro."]
         );
         assert!(two.has("0") && !two.has("Trip"), "the folder is there, with less in it");
-    }
-
-    /// More than the report has room for (50): every one counts, and has its reason, on both computers.
-    #[test]
-    fn what_was_taken_off_hides_nothing_that_stayed_behind() {
-        use SkipReason::*;
-        for n in [60, 101] {
-            // A folder of so many was taken off (one of them couldn't be read before that); b.mov can't be read
-            let off = |i| note(&format!("Trip/{i:03}.jpg"), Unreadable, Some(NotSent::TakenOff), None);
-            let mut notes: Vec<SkipNote> = (0..n).map(off).collect();
-            notes.push(note("Trip/deep/x.jpg", Unreadable, None, None));
-            notes.push(note("Tools/ln", Symlink, None, None));
-            notes.push(note("b.mov", Unreadable, Some(NotSent::NoAccess), None));
-            let report = Summary {
-                files: 3,
-                skipped: 1 + notes.len() as u64,
-                skips: first_ones(&notes),
-                taken_off: taken_off(&notes),
-                ..Summary::default()
-            };
-            assert_eq!((report.skips.len(), &*report.skips[0].path[0]), (LISTED, "Trip"));
-            assert!(report.skips.iter().any(|n| n.path == ["b.mov"]), "what's missed comes first");
-            assert_eq!((report.taken_off.count, &report.taken_off.paths[..]), (n + 1, &[vec!["Trip".into()]][..]));
-            let before = [note(".DS_Store", Junk, None, None)];
-            let mut offer = Missed::none();
-            (offer.file_count, offer.skipped) = (3 + n + 1 + 1, before.to_vec());
-            let here = Left { notes: notes.clone(), ..Left::default() };
-            // (an older version's report: no reasons, and nothing of what was taken off)
-            let mut old = Summary { taken_off: Named::default(), ..report.clone() };
-            old.skips = notes.iter().take(LISTED).map(|n| SkipNote::new(n.path.clone(), n.reason)).collect();
-            let there = Left { notes: report.skips.clone(), ..Left::default() };
-            for (who, s, left) in [("receiver", &report, &here), ("sender", &old, &here), ("names", &report, &there)] {
-                let m = Missed::of(&offer, &before, s, left);
-                assert_eq!((m.files, m.on_purpose), (1, 2), "{who}, {n}");
-                let why = "Ithmo isn’t allowed to open it.";
-                assert_eq!(m.items(MAC).iter().map(|i| (&*i.path, &*i.why)).collect::<Vec<_>>(), [("b.mov", why)]);
-                assert!(m.taken_off("Trip") && m.has("Trip") && m.has("b.mov") && !m.has("Tools"), "{who}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_one_of_many_that_stayed_is_known_by_name() {
-        let notes: Vec<_> = (0..101).map(|i| note(&format!("{i}"), SkipReason::Unreadable, None, None)).collect();
-        let mut offer = Missed::none();
-        offer.file_count = 104;
-        let s = Summary { files: 3, skipped: 101, skips: first_ones(&notes), ..Summary::default() };
-        let m = Missed::of(&offer, &[], &s, &Left { notes, ..Left::default() });
-        assert_eq!((m.files, m.on_purpose, m.items(PC).len()), (101, 0, LISTED));
-        assert!((0..101).all(|i| m.has(&i.to_string())), "none of them is in History");
     }
 
     #[test]

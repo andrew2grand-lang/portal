@@ -193,7 +193,7 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
                 "same-network",
                 Status::Likely,
                 "Your other computer was last on a different network",
-                Some("Put both on the same network.".into()),
+                Some("Put both on the same network: Wi-Fi, a hotspot or a cable.".into()),
             )
         });
     }

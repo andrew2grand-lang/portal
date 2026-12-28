@@ -186,39 +186,8 @@ fn away_line(name: &str, why: WhyAway) -> String {
         WhyAway::Asleep => format!("{name} is asleep"),
         WhyAway::Closed => format!("{} is closed on {name}", portal_core::consts::APP_NAME),
         WhyAway::OtherNetwork => format!("{name} is on another network"),
-        WhyAway::Disconnected => format!("{name} disconnected from this computer"),
         WhyAway::NotFound => format!("{name} wasn’t found"),
     }
-}
-
-/// …and of all that are paired, when none of them is there: what the window's card says.
-fn nobody_there(gone: &[(&str, WhyAway)]) -> String {
-    let app = portal_core::consts::APP_NAME;
-    match gone {
-        [] => "No computers nearby".into(),
-        [(name, why)] => away_line(name, *why),
-        many if many.iter().all(|(_, why)| *why == many[0].1) => match (many[0].1, many.len()) {
-            (WhyAway::Asleep, 2) => "Both are asleep".into(),
-            (WhyAway::Asleep, _) => "They’re all asleep".into(),
-            (WhyAway::Closed, 2) => format!("{app} is closed on both"),
-            (WhyAway::Closed, _) => format!("{app} is closed on all of them"),
-            (WhyAway::OtherNetwork, 2) => "Both are on another network".into(),
-            (WhyAway::OtherNetwork, _) => "They’re all on another network".into(),
-            (WhyAway::Disconnected, 2) => "Both disconnected from this computer".into(),
-            (WhyAway::Disconnected, _) => "They all disconnected from this computer".into(),
-            (WhyAway::NotFound, 2) => "Neither was found".into(),
-            (WhyAway::NotFound, _) => "None of them was found".into(),
-        },
-        [(a, why_a), (b, why_b)] => format!("{}, and {}", away_line(a, *why_a), away_line(b, *why_b)),
-        _ => "None of them is there right now".into(),
-    }
-}
-
-/// The paired computers that aren't there, once it's clear why; None while one is there or being looked for.
-/// (One that's disconnected here isn't counted, as in the window.)
-fn all_gone(s: &Snapshot) -> Option<Vec<(&str, WhyAway)>> {
-    let wanted = s.peers.iter().filter(|p| p.paired && !p.disconnected);
-    wanted.map(|p| Some((p.name.as_str(), unreachable(p).filter(|_| !p.online)?))).collect()
 }
 
 /// How one transfer is going, in the words the window has on that computer's
@@ -294,7 +263,8 @@ fn status_line(s: &Snapshot) -> String {
     match paired.as_slice() {
         [p] if p.disconnected => format!("Disconnected from {}", p.name),
         [p] => unreachable(p).map_or_else(|| format!("Connecting to {}…", p.name), |why| away_line(&p.name, why)),
-        _ => all_gone(s).map_or_else(|| "Connecting…".into(), |gone| nobody_there(&gone)),
+        _ if paired.iter().all(|p| unreachable(p).is_some() || p.disconnected) => "No computers nearby".into(),
+        _ => "Connecting…".into(),
     }
 }
 
@@ -308,8 +278,6 @@ struct MenuState {
     offers: usize,
     /// A computer asking to pair: the question is in the window
     pair_ask: Option<String>,
-    /// Why nobody is there, once that's clear
-    nobody: Option<String>,
     /// The paired computers reachable now (id, name): the clipboard may go to
     /// any of them by hand, someone else's too
     reachable: Vec<(String, String)>,
@@ -327,7 +295,6 @@ fn menu_state(s: &Snapshot) -> MenuState {
             .filter(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered)
             .count(),
         pair_ask: pair_ask.map(|p| p.peer_name.clone()),
-        nobody: all_gone(s).map(|gone| nobody_there(&gone)),
         reachable: s
             .peers
             .iter()
@@ -343,7 +310,7 @@ fn menu_lines(name: &str, m: &MenuState) -> Vec<Line> {
     let action = |id: &str, text: String| Line::Action { id: id.to_owned(), text };
     let mut lines = Vec::new();
     if m.reachable.is_empty() {
-        lines.push(Line::Text(m.nobody.clone().unwrap_or_else(|| "No computers nearby".into())));
+        lines.push(Line::Text("No computers nearby".into()));
     }
     lines.push(action("open", format!("Open {name}")));
     if m.offers > 0 {
@@ -493,27 +460,14 @@ mod tests {
         struct Row {
             why: String,
             sentence: String,
-            both: String,
-            all: String,
         }
         let rows: Vec<Row> = serde_json::from_str(include_str!("../tests/fixtures/away.json")).unwrap();
-        let all = [WhyAway::Asleep, WhyAway::Closed, WhyAway::OtherNetwork, WhyAway::Disconnected, WhyAway::NotFound];
+        let all = [WhyAway::Asleep, WhyAway::Closed, WhyAway::OtherNetwork, WhyAway::NotFound];
         assert_eq!(rows.len(), all.len(), "every reason");
         for (row, why) in rows.iter().zip(all) {
             assert_eq!(serde_json::to_value(why).unwrap(), row.why);
             assert_eq!(away_line("Desk PC", why), row.sentence);
-            assert_eq!(nobody_there(&[("Desk PC", why), ("Studio", why)]), row.both);
-            assert_eq!(nobody_there(&[("Desk PC", why), ("Studio", why), ("Air", why)]), row.all);
         }
-        let mixed = [("Desk PC", WhyAway::Closed), ("Studio", WhyAway::NotFound), ("Air", WhyAway::Asleep)];
-        assert_eq!(nobody_there(&mixed[..2]), "Ithmo is closed on Desk PC, and Studio wasn’t found");
-        assert_eq!(nobody_there(&mixed), "None of them is there right now");
-    }
-
-    #[test]
-    fn the_menu_says_why_nobody_is_there() {
-        let m = MenuState { nobody: Some("Both are asleep".into()), ..Default::default() };
-        assert_eq!(texts(&menu_lines("Ithmo", &m))[..2], ["(Both are asleep)", "Open Ithmo"]);
     }
 
     #[test]

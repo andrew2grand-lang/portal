@@ -158,9 +158,6 @@ pub(crate) const LOG_FILE: &str = "ithmo.log";
 /// What it's called once it has grown large and a new one was begun
 pub(crate) const OLD_LOG_FILE: &str = "ithmo.old.log";
 
-/// The log file, once it's open: what it has only counted is written down when Ithmo ends.
-static LOG: std::sync::OnceLock<portal_core::calm::Shared<std::fs::File>> = std::sync::OnceLock::new();
-
 /// Logs go to stdout and to `ithmo.log` in the OS log folder
 /// (macOS ~/Library/Logs/com.ithmo.desktop, Windows
 /// %LOCALAPPDATA%\com.ithmo.desktop\logs), so a release build on
@@ -190,9 +187,8 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
     let filter = tracing_subscriber::filter::FilterExt::and(filter, webviews::OnlyOnce);
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
-            // (the same failure within ten minutes is a count: Mission 12 §42)
-            let log = LOG.get_or_init(|| portal_core::calm::Shared::new(portal_core::calm::Calm::new(file)));
-            let writer = std::io::stdout.and(move || log.clone());
+            // (the same line within ten minutes is a count: Mission 12 §42)
+            let writer = std::io::stdout.and(std::sync::Mutex::new(portal_core::calm::Calm::new(file)));
             let lines = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
             let _ = tracing_subscriber::registry().with(lines.with_filter(filter)).try_init();
         }
@@ -468,9 +464,6 @@ pub fn run() {
                 // (its socket first: a launch that finds no file must not find that either)
                 tauri_plugin_single_instance::destroy(app);
                 instance::gone(IDENTIFIER);
-                if let Some(log) = LOG.get() {
-                    log.end();
-                }
                 tracing::info!(target: "launch", "Ithmo has ended");
             }
             // Last window closed (or hidden): stay alive in the tray.

@@ -476,7 +476,6 @@ impl Node {
     /// The other side pressed Disconnect: say so, and stop knocking for a while.
     pub(super) fn on_remote_disconnected(&mut self, id: &DeviceId, name: &str) {
         self.effort.hold(id, Instant::now(), REMOTE_DISCONNECTED_WAIT);
-        self.left(id);
         if self.facts.remote_disconnected.as_deref() != Some(name) {
             self.facts.remote_disconnected = Some(name.to_owned());
             self.say("link", format!("{name} disconnected from this computer; still paired"), None, Some(Tone::Warn));

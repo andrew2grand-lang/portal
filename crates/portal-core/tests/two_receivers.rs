@@ -43,23 +43,8 @@ async fn through(neo: &mut TestNode, name: &str, rate: u64) -> (TestNode, Relay)
     (other, relay)
 }
 
-/// Measured again if it isn't right, twice at most. GitHub's Windows has half minutes in which everything takes
-/// up to ten times as long (27 Dec: on two of them in the same minute); a receiver that really holds back the
-/// other, or doesn't recover, does so in every round.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_receiver_never_holds_back_a_fast_one_and_speeds_up_when_it_can() {
-    let mut wrong = Vec::new();
-    for _ in 0..3 {
-        match a_slow_one_beside_a_fast_one().await {
-            Ok(()) => return,
-            Err(why) => wrong.push(why),
-        }
-        tokio::time::sleep(Duration::from_secs(15)).await;
-    }
-    panic!("three times: {wrong:#?}");
-}
-
-async fn a_slow_one_beside_a_fast_one() -> Result<(), String> {
     const SIZE: u64 = 48 * 1024 * 1024;
     let mut neo = start("MacBook Neo", |_| {}).await;
     let (mut pc, _pc_link) = through(&mut neo, "Robin1_ROG_PC", 20_000_000).await;
@@ -72,7 +57,7 @@ async fn a_slow_one_beside_a_fast_one() -> Result<(), String> {
     assert!(results.iter().all(|(_, r)| r.is_ok()), "{results:?}");
 
     // Each gets what its own link carries, together.
-    pc.wait_for_within(Duration::from_secs(60), "the PC has it", done).await;
+    pc.wait_for_within(Duration::from_secs(20), "the PC has it", done).await;
     let pc_secs = started.elapsed().as_secs_f64();
     let air_then = bytes(&air.core.snapshot().await.unwrap());
     let pc_rate = SIZE as f64 / pc_secs / 1e6;
@@ -81,19 +66,12 @@ async fn a_slow_one_beside_a_fast_one() -> Result<(), String> {
     // The Air's link gets fast: it speeds up at once and finishes.
     air_link.set_rate(0);
     let freed = Instant::now();
-    air.wait_for_within(Duration::from_secs(60), "the Air has it", done).await;
+    air.wait_for_within(Duration::from_secs(20), "the Air has it", done).await;
     let rest = (SIZE - air_then) as f64 / freed.elapsed().as_secs_f64() / 1e6;
     eprintln!(
         "together: PC {pc_rate:.1} MB/s (link 20), Air {air_rate:.1} MB/s (link 4); the Air's rest {rest:.0} MB/s"
     );
-    if pc_rate <= 14.0 {
-        return Err(format!("the PC was held back: {pc_rate:.1} MB/s"));
-    }
-    if air_rate <= 2.8 {
-        return Err(format!("the Air got less than its link carries: {air_rate:.1} MB/s"));
-    }
-    if rest <= 20.0 {
-        return Err(format!("the Air didn't recover: {rest:.1} MB/s"));
-    }
-    Ok(())
+    assert!(pc_rate > 14.0, "the PC was held back: {pc_rate:.1} MB/s");
+    assert!(air_rate > 2.8, "the Air got less than its link carries: {air_rate:.1} MB/s");
+    assert!(rest > 20.0, "the Air didn't recover: {rest:.1} MB/s");
 }
