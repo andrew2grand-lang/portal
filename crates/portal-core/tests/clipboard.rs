@@ -1508,6 +1508,44 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     assert!(waits(shot("Desktop", 47)).await, "and no other place with it");
 }
 
+/// An app writes one thing after the other, and on a Mac nothing says that there's more to come: a look in between
+/// found the first of two files, and sent it as a picture. A password's mark can be the last of them.
+#[tokio::test]
+async fn a_copy_thats_still_being_written_is_read_once_its_all_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["one.png", "two.png"].map(|name| dir.path().join(name));
+    files.iter().for_each(|f| std::fs::write(f, png_of(40)).unwrap());
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mac_clip = Arc::new(clip);
+        let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+        let theirs = pc_clip.clone();
+        let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+        let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+        pair(&mut mac, &mut pc).await;
+        let idp = pc.id().await;
+        send_mine(&mut mac, &idp, true).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        pc_clip.copy(text("what the PC has now"));
+        let mark = Read::Private { marker: "org.nspasteboard.ConcealedType".into(), source: None };
+        for (what, whole) in [("two files", Read::Files(files.to_vec())), ("a password", mark)] {
+            // (wherever between two looks it falls)
+            for nth in 0..12 {
+                match &whole {
+                    Read::Files(all) => mac_clip.copy_files(all[..1].to_vec()),
+                    _ => mac_clip.copy_from_page(text(&format!("hunter {nth}")), None),
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                mac_clip.goes_on(whole.clone());
+                tokio::time::sleep(Duration::from_millis(995)).await;
+                let there = pc_clip.current();
+                assert!(holds(&text("what the PC has now"))(&there), "{what}, time {nth}: {there:?}: {mac_clip:?}");
+            }
+        }
+        mac_clip.copy(text("and what's whole goes as ever"));
+        arrives(&pc_clip, holds(&text("and what's whole goes as ever"))).await;
+    }
+}
+
 /// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.
 #[tokio::test]
 async fn what_is_on_the_clipboard_can_wait_on_the_shelf() {
