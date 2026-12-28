@@ -789,7 +789,47 @@ async fn something_added_that_cant_be_sent_is_missed() {
             let s = two.pc.wait_for_within(LONG, "it's over there, and says so", said).await;
             assert_eq!((view(&s).phase, missed(&view(&s))), (TransferPhase::Done, why(" on MacBook Pro")));
         }
+        two.pc.wait_for_within(LONG, "it's over there", over).await;
+        nothing_of_none(&mut two.mac).await;
+        nothing_of_none(&mut two.pc).await;
+        // It isn't saved as something that's still to go: after a restart it would come up again
+        let next = two.mac.dir.path().join("next.json");
+        let waits = || std::fs::read_to_string(&next).is_ok_and(|s| s.contains("plan.pdf"));
+        for _ in 0..50 {
+            if waits() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        assert!(!waits(), "older: {older}: it's still in what goes next");
         assert_eq!(files_in(&two.pc.received()), ["film.mov"]);
+    }
+}
+
+/// Of a part of which nothing went there's no "Sent 0 of 1", and no line in History with no files.
+async fn nothing_of_none(node: &mut TestNode) {
+    let (log, _) = said(node);
+    let none: Vec<_> = log.iter().filter(|l| l.contains(" 0 of ") || l.contains("(0 bytes)")).collect();
+    assert!(none.is_empty(), "{}: {none:?}", node.name);
+    let files: Vec<_> = node.core.history().await.iter().map(|h| (h.files, h.items.len())).collect();
+    assert_eq!(files, [(1, 1)], "{}", node.name);
+}
+
+/// Two of the same name, and one of them is gone: the other one arrives, and it's in History on both sides.
+#[tokio::test]
+async fn one_thats_gone_hides_no_other_by_that_name() {
+    for gone_first in [true, false] {
+        let mut two = Two::with(|_| {}, |_| {}).await;
+        let (here, gone) = (two.file("one/a.txt", b"it's here"), two.out().join("two/a.txt"));
+        two.send(if gone_first { vec![gone, here] } else { vec![here, gone] }).await;
+        let (sent, got) = two.both_done().await;
+        for t in [&sent, &got] {
+            assert_eq!((missed(t).0, missed(t).1), (1, 2), "gone first: {gone_first}");
+        }
+        for node in [&two.mac, &two.pc] {
+            let h = &node.core.history().await[0];
+            let names: Vec<_> = h.items.iter().map(|i| &*i.name).collect();
+            assert_eq!((names, h.files), (vec!["a.txt"], 1), "{}, gone first: {gone_first}", node.name);
+        }
     }
 }
 
@@ -845,6 +885,8 @@ async fn a_second_part_that_came_to_nothing_doesnt_take_the_first_back() {
         let (files, of, _) = missed(&view(&s));
         assert_eq!((view(&s).phase, files, of), (TransferPhase::Done, 1, 2), "{}", node.name);
     }
+    nothing_of_none(&mut two.mac).await;
+    nothing_of_none(&mut two.pc).await;
 }
 
 /// "Every file checked" only if there was one.

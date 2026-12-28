@@ -7,7 +7,7 @@ import { Checkbox } from '../../components/Checkbox/Checkbox'
 import { Key } from '../../components/Key/Key'
 import { Places } from '../../components/Places/Places'
 import { usePortal } from '../../engine/context'
-import type { Place, PutAway } from '../../engine/types'
+import type { Pressed, PutAway } from '../../engine/types'
 import type { TransferId } from '../../engine/ids'
 import { FolderBar } from './FolderBar'
 import s from './Stage.module.css'
@@ -16,7 +16,7 @@ import { RECEIVE_WAYS } from './where'
 /** `what`: "427 files" */
 export function WhereAsk({ id, ask, what }: { id: TransferId; ask: PutAway; what: string }) {
   const { world, dispatch } = usePortal()
-  const put = (place: Place) => dispatch({ type: 'putAway', id, place })
+  const put = (place: Pressed) => dispatch({ type: 'putAway', id, place })
   if (ask.many) {
     // Ticked, it means what's chosen here, now or later (the core sees to that). It's there once
     // something else is chosen than Settings says; its place is kept, so that nothing moves then
@@ -53,11 +53,11 @@ export function WhereAsk({ id, ask, what }: { id: TransferId; ask: PutAway; what
   return (
     <div className={s.where} data-asks="first">
       <p className={s.whereQuestion}>{question}</p>
-      <Places label={question} value={ask.chosen === 'together' ? 'loose' : ask.chosen} options={RECEIVE_WAYS} onChange={put} busy={ask.moving} />
+      <Places label={question} value={ask.chosen} options={RECEIVE_WAYS} onChange={put} busy={ask.moving} />
       {/* The folder it is, and another one for whoever wants it (Mission 12 §16) */}
       <FolderBar id={id} />
       {/* So many at once, and the first of all: they're in one folder, and here's the way back. It's about these, and
-          answers nothing (Mission 12 §5) */}
+          answers nothing (Mission 12 §5); nor does one of the pictures ever move so many */}
       {ask.together !== undefined && (
         <div className={s.whereMany} data-many-line="">
           <p className={s.whereNote} role="status">
@@ -66,7 +66,7 @@ export function WhereAsk({ id, ask, what }: { id: TransferId; ask: PutAway; what
             <span className={s.manyShort}>{ask.note ?? `${what}, ${ask.together ? 'in one folder' : `loose in ${ask.loose}`}`}</span>
             <span className={s.manyLong}>{ask.note ?? (ask.together ? 'That’s a lot at once, so they’re in one folder.' : `They’re loose in ${ask.loose}.`)}</span>
           </p>
-          <Key size="sm" onClick={() => put(ask.together ? 'loose' : 'together')}>
+          <Key size="sm" onClick={() => put(ask.together ? 'apart' : 'together')}>
             {ask.together ? 'Leave them loose' : 'Keep them together'}
           </Key>
         </div>

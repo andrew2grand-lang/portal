@@ -380,12 +380,16 @@ export interface AddedThing extends FileItem {
 
 /** Where a delivery can be put, once it's there */
 export type Place = 'loose' | 'together' | 'app_folder' | 'numbered'
+/** What can be pressed. `apart`: so many at once, with the first delivery's question, loose after all (the key in the
+    line about them; `loose` is the picture, and that's about what comes from now on) */
+export type Pressed = Place | 'apart'
 
 /** What Received asks about where it is (Mission 11 §4.5, §8.2) */
 export interface PutAway {
   /** More than fifty at once: loose or together. Else the first delivery ever: where files go from now on */
   many: boolean
-  /** What was pressed last; while it's `moving`, they're on their way there */
+  /** What was pressed last; while it's `moving`, they're on their way there. (So many at once stay where `together`
+      says, whatever is chosen with the first delivery ever) */
   chosen: Place
   /** Somebody has pressed one of them here */
   answered: boolean
@@ -723,7 +727,7 @@ export type Action =
   /** Mission 08 §6.1: Copy on a delivery (its id) */
   | { type: 'copyReceived'; id: TransferId }
   /** One of the pictures on Received: it goes there; with the first delivery ever, all after it too */
-  | { type: 'putAway'; id: TransferId; place: Place }
+  | { type: 'putAway'; id: TransferId; place: Pressed }
   /** Help → Show tips again: also the question on the first delivery (Mission 11 §8.2) */
   | { type: 'showTipsAgain' }
   /** Mission 08 §2.6: "Not now" to the question after pairing */
