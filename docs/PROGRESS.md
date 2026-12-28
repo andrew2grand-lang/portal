@@ -9,7 +9,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**PAUSED on 28 Dec, 06:35, as the owner asked: the five lanes have finished their points, everything is saved, and the review of the whole hasn't begun. Go on when he says so.** Nothing runs on this Mac, no helper is at work, no run on GitHub is open or unread.
+**PAUSED on 28 Dec, 06:31, as the owner asked: the five lanes have finished their points, everything is saved, and the review of the whole hasn't begun. Go on when he says so.** Nothing runs on this Mac, no helper is at work, no run on GitHub is open or unread.
 
 **The way back in:**
 
@@ -19,11 +19,11 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
    | What | State | Result |
    |---|---|---|
    | Core, Windows and Linux | `20b540e8` | 52210334767: 10 of 10 jobs, with the long outages against the real beta.4 and beta.5 |
-   | …once more | `35b97f94` | 52224956380: 8 of 10. Red: outage case 9b, and `addresses.rs`, one_that_was_quit… (both in the table of rare failures: neither is new) |
+   | …once more | `35b97f94` | 52224956380: 8 of 10. Red: outage case 9b, and `addresses.rs`, one_that_was_quit… (both in the table of rare failures: 9b was so in beta.5, too; the other came once and not in 30 rounds alone) |
    | The walk through the real app | `35b97f94` | 52224929917: Windows and Linux, all of it, no key unpressed |
    | The window, Edge, Chromium, WebKit | `15fe949c` | 52210637945: 22 of 22 |
    | Mac: the walk | `15fe949c`, the clipboard part `b3a2de3d` | 52210645271: 351 right, 3 not; those three green since (52225070937, 39 of 39) |
-   | Mac: start and end, macOS 26 and 15 | `15fe949c` | green |
+   | Mac: start and end, the newest macOS and 15 | `15fe949c` | green |
    | Mac: the window, and the browsers' copies | `15fe949c`, `b3a2de3d` | green (52210645271; 52225074533: 65 ways tried, none wrong) |
    | Mac: the core, newest macOS and 15 | `b3a2de3d` | 52225067641: 1,245 and 1,203 tests green, one red: the table of the core's answers. Mended in `56c68b2d`, **not seen green yet**, and the app's tests that come after it didn't run |
 
