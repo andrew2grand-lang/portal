@@ -7,7 +7,7 @@
    the walk, with other parts between them. */
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, list, MB, moving, picks, SHOW, shows, SLOW, stops, waits } from './common.mjs'
+import { arrived, list, MB, moving, nothingKept, picks, SHOW, shows, SLOW, stops, waits } from './common.mjs'
 import { over } from './popup.mjs'
 import { closeWindow } from './window.mjs'
 
@@ -405,6 +405,8 @@ export async function several(t) {
     await page.press({ name: 'Show', place: /^Note “beside it/ }, 'Received is there, and the note is gone', async () => (await page.on('Received')) && !(await page.note()))
     await page.press({ name: 'Done', place: 'Received' }, 'the other one is on the screen again, and still going', async () => (await page.on(`Sending to ${attic.name}`)) && (await t.transfer(attic))?.id === id)
     await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
+    // (what came from Studio meanwhile is there to stay: only what's going to Attic leaves nothing)
+    attic.nothingKept = await nothingKept(t, attic)
     await stops(t, attic, `Sending to ${attic.name}`)
   })
   await afterwards()
