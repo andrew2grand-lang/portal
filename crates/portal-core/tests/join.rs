@@ -813,8 +813,11 @@ async fn taken_off_with_an_older_version_there_is_no_fault() {
 #[tokio::test]
 async fn five_thousand_added_things_are_listed_on_both_sides() {
     let mut two = Two::new().await;
-    let tid = two.film().await;
     let many: Vec<PathBuf> = (0..5000).map(|n| two.file(&format!("many/IMG_{n:04}.jpg"), 10)).collect();
+    let tid = two.film().await;
+    // (the film is held meanwhile: a slow computer takes longer to list so many than it does to send that)
+    two.mac.core.pause(tid).await;
+    two.pc.wait_for("it's held", |s| view(s).phase == TransferPhase::Paused).await;
     two.add(many).await;
     let all = |s: &Snapshot| added(s).things.len() == 5000;
     two.mac.wait_for_within(LONG, "listed here", all).await;

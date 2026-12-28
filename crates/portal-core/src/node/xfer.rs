@@ -1869,8 +1869,12 @@ impl Node {
         let now = self.put_away_of(tid).and_then(|p| p.now_at(&cover.at));
         let Some(r) = find_mut(&mut self.transfers, tid).and_then(|t| t.result.as_mut()) else { return };
         if r.cover.as_ref() != Some(&cover.name) {
-            r.first = Some(now.unwrap_or(cover.at).display().to_string());
-            r.cover = Some(cover.name);
+            let at = Some(now.unwrap_or(cover.at).display().to_string());
+            // (Show marks the one that stands there, unless they're in a folder of their own)
+            if r.reveal == r.first {
+                r.reveal.clone_from(&at);
+            }
+            (r.first, r.cover) = (at, Some(cover.name));
         }
         r.picture = true;
         self.dirty = true;
@@ -2015,7 +2019,7 @@ impl Node {
         let percent = t.percent();
         match outcome {
             Ok(r) => {
-                self.journal.end(tid, &t.peer, Ending::Done { summary: r.summary.clone() });
+                self.journal.end(tid, &t.peer, Ending::Done { summary: Box::new(r.summary.clone()) });
                 self.facts.write_denied = false;
                 let s = &r.summary;
                 let missed = t.offer.as_ref().map(|o| Missed::of(o, &o.skipped, s, &r.left)).unwrap_or_default();

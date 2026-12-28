@@ -229,6 +229,26 @@ async fn an_empty_folder_that_was_chosen_first_stands_on_both() {
     }
 }
 
+/// Show marks the one that stands on Received: not the first one, when that's a picture of a few pixels.
+#[tokio::test]
+async fn show_marks_the_one_that_stands_there() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    let addr = mac.addr().parse().unwrap();
+    common::pair_ours(&mut mac, &mut pc, addr).await;
+    let out = mac.dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let files = [("z.png", 16), ("m.png", 400), ("a.png", 300)].map(|(name, px)| {
+        std::fs::write(out.join(name), picture(px)).unwrap();
+        out.join(name)
+    });
+    mac.core.send(&pc.id().await, files.to_vec()).await.unwrap();
+    let shown = |s: &Snapshot| s.transfer().and_then(|t| t.result.as_ref()).is_some_and(|r| r.picture);
+    let r = pc.wait_for("its picture stands there", shown).await.transfers[0].result.clone().unwrap();
+    assert_eq!((r.cover.as_deref(), &r.reveal), (Some("m.png"), &r.first));
+    assert_eq!(r.reveal.as_deref(), pc.received().join("m.png").to_str());
+}
+
 /// Both computers show the same one, the first that was chosen, whatever it's called; and never one of a few pixels,
 /// which vanished behind the tick (637 files, 26 Dec): then the next one that was chosen, or the drawing (Mission 12
 /// §20). The smallest lands first.

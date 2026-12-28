@@ -1,6 +1,6 @@
 /* Help with its questions, the tips that come back, and Details with the technical log. */
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { mac, win } from '../lib/app.mjs'
 import { until } from '../lib/wait.mjs'
 import { quickly, received, triesAgain } from './common.mjs'
@@ -111,7 +111,7 @@ export async function help(t) {
   await roomy(t, tips)
   await t.home()
   await check('Help: Show tips again: the next delivery asks where files go, as the first one did', async () => {
-    const chosen = { name: basename(t.received), role: 'radio', place: 'Received' }
+    const chosen = { name: 'Loose', role: 'radio', place: 'Received' }
     await received(t, studio, files.file('asked once more.txt'))
     await until('it asks', async () => (await page.says('Where should files go from now on?')) && (await page.find(chosen)).on)
     await page.press(chosen, 'pressed though it’s chosen already, that’s the answer: it stays there', async () => (await t.transfer(studio)).putAway.answered && existsSync(join(t.received, 'asked once more.txt')))
