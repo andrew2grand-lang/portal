@@ -1167,13 +1167,19 @@ fn slow_to_read_back(c: &mut Config) {
 /// being there to the first new byte, for a cut of `away`.
 async fn goes_on_at_once(duo: &Duo, s: &Sending, away: Duration) -> Duration {
     let pc = duo.pc.id().await;
+    tracing::info!("CUT");
     duo.cut();
     sleep(away).await;
     let had = s.receiver.last().unwrap().bytes;
+    tracing::info!("HEAL, {had} there");
     duo.heal();
     let first = s.receiver.until("a new byte", 5 * S, |x| x.bytes > had).await.at;
     let up = duo.mac.core.link_stats().await.since[&pc];
     let took = first.saturating_duration_since(up);
+    tracing::info!("FIRST");
+    let lines = std::mem::take(&mut *LINES.lock().unwrap());
+    let from = lines.iter().rposition(|l| l.contains("CUT")).unwrap_or(0);
+    lines[from..].iter().take(60).for_each(|l| eprintln!("| {l}"));
     eprintln!("{} MB there, away for {away:?}: {took:?} from the link to the first new byte", had / MB);
     assert!(took <= BUSY, "{took:?} from the link to the first new byte");
     took
@@ -1193,11 +1199,25 @@ async fn case_14_a_drop_late_in_a_big_file_reads_nothing_again() {
     duo.finished(&s, 30 * S).await;
 }
 
+static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+#[derive(Clone)]
+struct Capture;
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LINES.lock().unwrap().push(String::from_utf8_lossy(buf).trim().to_owned());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// As big as people's biggest: at 90 % of 10 GB it goes on at once, and the file is right.
 /// (Mostly empty, so it takes no room at the sender; the receiver writes all of it.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "writes 10 GB; on main CI, alone"]
 async fn case_14b_at_90_percent_of_ten_gigabytes() {
+    let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::INFO).with_writer(|| Capture).try_init();
     let gb = std::env::var("ITHMO_BIG_GB").ok().and_then(|n| n.parse().ok()).unwrap_or(10);
     let size = gb * 1024 * MB;
     let mut duo = Duo::start(0, |_| {}).await;
