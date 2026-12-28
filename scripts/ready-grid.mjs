@@ -464,10 +464,12 @@ for (const os of oses) {
             const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
             return { mode: document.querySelector('[data-wide]')?.dataset.wide, strip: Math.round(bottom - last), cell: Math.round(cells[0].height), under: Math.round(card.bottom - Math.max(...keys.map((k) => k.bottom))) }
           })
-          // (a slow computer draws the grid for the new size a few frames later)
+          // (the grid at rest: it learns its new size with the next frame, and GitHub's Linux may take longer for one than
+          // two looks do. So it's frames that are waited for, not milliseconds)
+          const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))))
           let [now, was] = [null, null]
           for (let n = 0; n < 12 && (n < 2 || JSON.stringify(now) !== JSON.stringify(was)); n++) {
-            await page.waitForTimeout(70)
+            await drawn()
             ;[was, now] = [now, await looks()]
           }
           if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 22 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
