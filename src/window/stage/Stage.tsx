@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
+import { useState } from 'react'
 import { useReducedMotionPref, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
 import { askYours, shownSessions, stageKey, viewFor } from '../../engine/views'
@@ -122,13 +123,19 @@ export function Stage() {
     ...(world.back && world.back !== 'send' && world.back !== view && sessions.length ? [{ key: world.back as string, view: world.back as ViewKind, kept: true }] : []),
     { key: stageKey(world), view, kept: false },
   ]
+  // A Mac draws nothing while its window is closed or minimised, so a page that's turned then stood at the first
+  // moment of its fade: whoever opened the window saw the old one go. It's there at once instead, as on the first
+  // start (Mission 12, item 39). Not over a page that's kept: that one would begin anew
+  const key = stageKey(world)
+  const [turned, setTurned] = useState({ key, unseen: 0 })
+  if (turned.key !== key) setTurned({ key, unseen: turned.unseen + (document.hidden && screens.length === 1 ? 1 : 0) })
 
   const layer = (bare: boolean) => {
     const here = screens.filter((x) => BARE.includes(x.view) === bare)
     if (!here.length) return null
     const behind = here.every((x) => x.kept)
     const views = (
-      <AnimatePresence mode="sync" initial={false}>
+      <AnimatePresence key={turned.unseen} mode="sync" initial={false}>
         {here.map((x) => (
           <motion.div
             key={x.key}

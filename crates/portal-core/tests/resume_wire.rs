@@ -133,6 +133,7 @@ async fn offer(c: &mut Conn, items: Vec<OfferItem>, total: u64, files: u64, dirs
             dir_count: dirs,
             skipped: vec![],
             sender_role: Role::Both,
+            chosen: vec![],
         }))
         .await
         .unwrap();
@@ -404,8 +405,9 @@ async fn a_size_beyond_all_bounds_is_refused_for_lack_of_room() {
     let (sender, mut receiver) = setup().await;
     let mut c = connect(&sender, &receiver).await;
     let item = OfferItem { name: "big.bin".into(), kind: ItemKind::File, bytes: u64::MAX - 5, files: 1 };
-    let (total_bytes, skipped, sender_role) = (u64::MAX - 5, vec![], Role::Both);
-    let huge = Offer { tid: TID, items: vec![item], total_bytes, file_count: 1, dir_count: 0, skipped, sender_role };
+    let (total_bytes, items, skipped, chosen) = (u64::MAX - 5, vec![item], vec![], vec![]);
+    let sender_role = Role::Both;
+    let huge = Offer { tid: TID, items, total_bytes, file_count: 1, dir_count: 0, skipped, sender_role, chosen };
     c.link.send(Msg::Offer(huge)).await.unwrap();
     assert!(next_msg(&mut c, 5, |m| matches!(m, Msg::Decline { .. })).await.is_some(), "refused");
     wait_phase(&mut receiver, TransferPhase::Failed).await;

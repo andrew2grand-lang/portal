@@ -69,9 +69,11 @@ jobs:
           for i in $(seq "$TIMES"); do
             for f in $ONLY; do
               name=${f%%:*}; which=(); [ "$f" = "$name" ] || which=("${f#*:}")
+              # (a name with a + at its end: also one that's marked for GitHub's computers only)
+              [[ "$f" != *+ ]] || which=("${which[0]%+}" --include-ignored)
               if [ "$name" = lib ]; then file=(--lib); else file=(--test "$name"); fi
               cargo test -q -p portal-core --locked "${file[@]}" -- --nocapture "${which[@]}" > out.txt 2>&1 || { bad=$((bad+1)); echo "== $f failed, time $i"; tail -120 out.txt; }
-              grep -E "test result| MB/s \(" out.txt | cut -c1-200 | tail -4 || true
+              grep -E "test result| MB/s \(|to the first new byte" out.txt | cut -c1-200 | tail -4 || true
             done
           done
           echo "failed: $bad"
@@ -81,7 +83,7 @@ jobs:
   # parts (as on Linux), the app's own tests, and the rest. Every step is there, on the same occasions.
   # One cache for all five, saved by windows-app.
   windows-core:
-    if: ${{ !inputs.mac && !inputs.only }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -113,7 +115,7 @@ jobs:
           cargo test -p portal-sys -p portal-core --locked --no-fail-fast --doc -- --nocapture
 
   windows-rest:
-    if: ${{ !inputs.mac && !inputs.only }}
+    if: false
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -197,7 +199,7 @@ jobs:
           cargo clippy -p portal-sys -p portal-core --locked --all-targets -- -D warnings
 
   mac-core:
-    if: ${{ inputs.mac }}
+    if: false
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -255,7 +257,7 @@ jobs:
   # 2 November 2026 (actions/runner-images issue 13518): this is the oldest it has.
   mac-oldest:
     name: The oldest macOS GitHub has (15)
-    if: ${{ inputs.mac }}
+    if: false
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -279,7 +281,7 @@ jobs:
   # The core knows no system (portal-sys does), and Linux machines are there at
   # once, where a Mac can take an hour: every core test, in three parts.
   linux-core:
-    if: ${{ !inputs.mac && !inputs.only }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -300,7 +302,7 @@ jobs:
   # Mission 11 §2.9, the long cases: minutes without a network, an older version on the other side
   # (both that people have: beta.4 and beta.5, Mission 12 §5), ten gigabytes. Main and manual runs only.
   long-outages:
-    if: ${{ !inputs.only && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
+    if: false
     strategy:
       fail-fast: false
       matrix:

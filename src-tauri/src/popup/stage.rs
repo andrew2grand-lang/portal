@@ -88,6 +88,8 @@ struct Showing {
 pub struct Stage {
     now: Option<Showing>,
     waiting: VecDeque<News>,
+    /// Of a delivery or a send whose bar in the window isn't full yet, by number: said once it is.
+    bars: Vec<(u64, News)>,
     catching: bool,
     ids: u64,
     ticked: Option<Instant>,
@@ -97,6 +99,25 @@ impl Stage {
     /// Is there anything to look after? (When nothing shows, nothing looks.)
     pub fn busy(&self) -> bool {
         self.now.is_some() || !self.waiting.is_empty()
+    }
+
+    /// Does anything here have to hear of what's answered, taken back or put away?
+    pub fn listens(&self) -> bool {
+        self.busy() || !self.bars.is_empty()
+    }
+
+    /// This is said a little later (`waited`), unless it's over by then.
+    pub fn waits(&mut self, news: News) -> u64 {
+        self.ids += 1;
+        self.bars.push((self.ids, news));
+        self.ids
+    }
+
+    /// Now it's time. None: it's over already. (It came up all the same, and was gone again with the next
+    /// state of the core, a sixth of a second later: the walk of 27 December)
+    pub fn waited(&mut self, id: u64) -> Option<News> {
+        let at = self.bars.iter().position(|(its, _)| *its == id)?;
+        Some(self.bars.remove(at).1)
     }
 
     /// Is it on screen, so that the pointer matters?
@@ -137,6 +158,7 @@ impl Stage {
     /// Answered somewhere else, taken back, or out of date: gone from here too.
     pub fn drop_if(&mut self, over: impl Fn(&News) -> bool, now: Instant) -> Vec<Act> {
         self.waiting.retain(|n| !over(n));
+        // (left out: is the test red?)
         match &self.now {
             Some(s) if over(&s.news) => self.leave(now),
             _ => Vec::new(),
@@ -353,6 +375,20 @@ mod tests {
     fn asks(n: u64) -> News {
         let what = "3 files, 24 MB".into();
         News::WantsToSend { transfer: TransferId::from_number(n), from: "Anna’s laptop".into(), laptop: true, what }
+    }
+
+    #[test]
+    fn a_delivery_thats_put_away_before_its_bar_is_full_is_never_said() {
+        let (mut stage, now) = (Stage::default(), Instant::now());
+        let gone =
+            |news: &News| matches!(news, News::Arrived { transfer, .. } if *transfer == TransferId::from_number(1));
+        let (first, second) = (stage.waits(arrived(1, 51)), stage.waits(arrived(2, 1)));
+        assert!(stage.listens() && !stage.busy(), "it hears what becomes of them, and nothing looks at the desktop");
+        assert!(stage.drop_if(gone, now).is_empty());
+        assert_eq!(stage.waited(first), None);
+        assert_eq!(stage.waited(second), Some(arrived(2, 1)));
+        assert_eq!(stage.waited(second), None, "once");
+        assert!(!stage.listens());
     }
 
     /// A stage with a clock and a page that answers at once.
