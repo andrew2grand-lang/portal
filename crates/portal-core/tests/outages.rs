@@ -1194,13 +1194,15 @@ async fn case_14_a_drop_late_in_a_big_file_reads_nothing_again() {
 }
 
 /// As big as people's biggest: at 90 % of 10 GB it goes on at once, and the file is right.
-/// (Mostly empty, so it takes no room at the sender; the receiver writes all of it.)
+/// (Mostly empty, so it takes no room at the sender; the receiver writes all of it. At 50 MB/s: three to four times
+/// as fast, a drive like GitHub's on Windows still has the last seconds to write when the connection is back, and
+/// the first new byte waits for that, 2 to 5 s. That's no reading again, and it was so before Mission 12, too.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "writes 10 GB; on main CI, alone"]
 async fn case_14b_at_90_percent_of_ten_gigabytes() {
     let gb = std::env::var("ITHMO_BIG_GB").ok().and_then(|n| n.parse().ok()).unwrap_or(10);
     let size = gb * 1024 * MB;
-    let mut duo = Duo::start(0, |_| {}).await;
+    let mut duo = Duo::start(50_000_000, |_| {}).await;
     let file = duo.pc.dir.path().join("out/video.mov");
     sparse_file(&file, size);
     let s = duo.send_this(file, size).await;
