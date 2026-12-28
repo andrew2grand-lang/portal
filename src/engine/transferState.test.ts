@@ -95,6 +95,13 @@ describe('what a transfer shows', () => {
     expect([s.row.title, s.row.numbers]).toEqual(['Downloading for Desk PC', 'from iCloud first'])
     expect(to({ fromCloud: cloud({ place: 'other' }) }).title).toBe('Downloading from the cloud')
   })
+  it('that takes long says so, and offers the rest if there is one; nothing is given up by itself', () => {
+    const s = to({ fromCloud: cloud({ slow: true, rest: 5 }) })
+    expect([s.title, s.line, s.key]).toEqual(['Downloading from iCloud', 'iCloud is taking its time.', 'rest'])
+    expect(to({ fromCloud: cloud({ slow: true, rest: 0 }) }).key).toBeUndefined()
+    expect(to({ fromCloud: cloud({ slow: true, place: 'other' }) }).line).toBe('The cloud is taking its time.')
+    expect(to({ fromCloud: cloud({ slow: true, added: true, of: 5 }) }).line).toBe('iCloud is taking its time.')
+  })
   it('the other computer says why nothing comes yet', () => {
     const s = to({ direction: 'in', fromCloud: cloud() })
     expect([s.title, s.line, s.dot, s.key, s.numbers, s.light]).toEqual(['Receiving from Desk PC', 'It’s getting the files from iCloud first. They come by themselves.', undefined, undefined, '', false])

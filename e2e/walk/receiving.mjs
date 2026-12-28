@@ -1,7 +1,7 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
    stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
-import { existsSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, symlinkSync, unlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
@@ -52,8 +52,8 @@ export async function receiving(t) {
       continue
     }
     const on = (name) => ({ name, place: 'Received' })
-    // (of several the first that came: the smallest)
-    const [first] = saved.toSorted((a, b) => statSync(a).size - statSync(b).size)
+    // (of several the one that Received shows: the first that was chosen there, Mission 12 §20)
+    const [first] = saved
     await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), first))
     if (what === 'one file')
       await check(`Received, ${what}: its picture opens it, and so does its name`, async () => {
@@ -206,6 +206,12 @@ export async function receiving(t) {
     await page.press({ name: 'Show what was added', place: under }, 'each of them is there', async () => !!(await page.has({ name: `Remove ${basename(not)}`, place: under })))
     await takesOff(t, under, basename(not), async () => (await page.says('2 more items added. They come next.')) && !(await page.has({ name: `Remove ${basename(not)}`, place: under })))
     await studio.event('transfer', (x) => x.direction === 'out' && x.takenOff?.items === 1, 10_000)
+    await page.press({ name: 'Hide what was added', place: under }, 'the list closes', async () => !(await page.has({ name: `Remove ${basename(more[0])}`, place: under })))
+    // …and all of it at once; what’s added after that comes
+    await takesOff(t, under, 'the 2 added items', async () => !(await page.says('2 more items added.')))
+    await studio.event('transfer', (x) => x.direction === 'out' && x.takenOff?.items === 3, 10_000)
+    await studio.send(...more)
+    await until('it counts those in', () => page.says('2 more items added. They come next.'))
     studio.line.rate = Infinity
     await until('Received counts it all', async () => (await page.on('Received')) && page.says('3 items'), 60_000)
     const { savedTo } = (await t.transfer(studio)).result

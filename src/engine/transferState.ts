@@ -32,7 +32,7 @@ export interface TransferState {
   /** After "1.2 of 3.2 GB": the speed and the time left, or these words (none: '') */
   numbers: 'live' | string
   /** The ink key beside Cancel */
-  key?: 'pause' | 'resume' | 'continue'
+  key?: 'pause' | 'resume' | 'continue' | 'rest'
   /** "Try again now" (Mission 12 §5): nobody answers, and a person may know better when to try */
   again?: boolean
   /** On the computer's tile */
@@ -57,13 +57,16 @@ export const cloudFirst = (t: Pick<Session, 'fromCloud'>): FromCloud | undefined
 /** …in words: nothing of the send moves yet. (With files that were added: the rest of it does.) */
 function cloudWords(c: FromCloud, out: boolean, name: string, self: string): Partial<TransferState> {
   const from = cloudName[c.place]
-  if (c.added) return { line: `The added files come from ${from} first.`, numbers: out ? `${c.files} of ${plural(c.of, 'file')}` : '', light: false }
+  // (nothing is given up by itself: a Mac can't tell how far one large film is)
+  const slow = c.slow && `${c.place === 'other' ? 'The cloud' : from} is taking its time.`
+  if (c.added) return { line: slow || `The added files come from ${from} first.`, numbers: out ? `${c.files} of ${plural(c.of, 'file')}` : '', light: false }
   const still = { numbers: '', key: undefined, light: false }
   if (!out) return { ...still, line: `It’s getting the files from ${from} first. They come by themselves.`, row: { title: `Receiving from ${name}`, numbers: `from ${from} first` } }
   return {
     ...still,
     title: `Downloading from ${from}`,
-    line: `First onto ${self}, then to ${name} by itself.`,
+    line: slow || `First onto ${self}, then to ${name} by itself.`,
+    key: c.slow && c.rest ? 'rest' : undefined,
     tile: { word: 'Downloading', presence: 'active' },
     row: { title: `Downloading for ${name}`, numbers: `from ${from} first` },
   }
