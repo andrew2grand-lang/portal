@@ -24,10 +24,6 @@ use crate::proto::{CloudPlace, NotSent};
 /// nothing else, and neither would the network.
 const AT_ONCE: usize = 8;
 
-/// When not one more has come for so long, the next ones are asked for as well: those that are being read may never
-/// answer, and hold up the others. They're still waited for: a Mac can't tell how far a large film is.
-pub const PATIENCE: Duration = Duration::from_secs(600);
-
 /// How far what a send needs has come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coming {
@@ -38,10 +34,6 @@ pub struct Coming {
     pub total: u64,
     /// Files that were added to a send: what it had is out already.
     pub added: bool,
-    /// Nothing has come for a long time (`PATIENCE`). It's still waited for.
-    pub slow: bool,
-    /// So many files of the send are here, or never were up there: they could go without the others.
-    pub rest: u64,
 }
 
 /// Fault injection for tests: a made-up cloud. These files are only in there, by name, until somebody has
@@ -53,7 +45,7 @@ pub struct InCloud {
     /// Every time one of them was read, from when until when.
     pub read: Mutex<Vec<Reading>>,
     /// So much room is left on this computer.
-    pub room: Mutex<Option<u64>>,
+    pub room: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -131,8 +123,6 @@ struct All {
     /// Waiting for their turn, or being fetched.
     ones: HashMap<PathBuf, Arc<One>>,
     turn: VecDeque<Arc<One>>,
-    /// So many more at once than usual: the first ones don't answer.
-    more: usize,
 }
 
 impl Cloud {
@@ -147,7 +137,7 @@ impl Cloud {
 
     /// Is there room for so many bytes beside this file? (None: nobody knows.)
     pub fn room(&self, src: &Path) -> Option<u64> {
-        let made_up = self.0.made_up.as_ref().and_then(|c| *held(&c.room));
+        let made_up = self.0.made_up.as_ref().and_then(|c| c.room);
         made_up.or_else(|| room_beside(src))
     }
 
@@ -186,10 +176,7 @@ impl Cloud {
     fn go_on(&self, all: &mut All) {
         let comes = |o: &&Arc<One>| *held(&o.now) == Now::Comes && o.wanted.load(Ordering::SeqCst) > 0;
         let mut busy = all.ones.values().filter(comes).count();
-        if all.ones.is_empty() {
-            all.more = 0;
-        }
-        while busy < AT_ONCE + all.more {
+        while busy < AT_ONCE {
             let Some(one) = all.turn.pop_front() else { return };
             if one.wanted.load(Ordering::SeqCst) == 0 {
                 all.ones.remove(&one.src);
@@ -281,13 +268,6 @@ pub struct Fetching {
 }
 
 impl Fetching {
-    /// None has come for a long time: the next ones are asked for beside those.
-    pub fn more(&self) {
-        let mut all = held(&self.cloud.0.all);
-        all.more += AT_ONCE;
-        self.cloud.go_on(&mut all);
-    }
-
     /// Which are here, by their place in the list; how many bytes of each; and which didn't come, and why.
     pub fn look(&self) -> impl Iterator<Item = Fetched> + '_ {
         self.ones.iter().map(|one| {

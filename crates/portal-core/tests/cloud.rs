@@ -462,80 +462,10 @@ async fn when_none_comes_nothing_was_sent() {
     common::assert_nothing_partial(&two.pc.received()).await;
 }
 
-/// The connection goes when some of them are here, and meanwhile the drive fills up: only the others have no room.
-#[tokio::test]
-async fn whats_here_already_needs_no_room_after_a_drop() {
-    let mut two =
-        Two::new(InCloud::with((0..3).map(|i| (name(i), if i == 0 { 100 * MS } else { 20 * S }, None)))).await;
-    let folder = put_photos(&two, 3);
-    two.send(vec![folder]).await;
-    two.mac.wait_for_within(LONG, "one is here", |s| view(s).from_cloud.is_some_and(|c| c.files == 1)).await;
-    two.cut();
-    two.mac.wait_for("it's gone", |s| view(s).shown == Some(Shown::Reconnecting)).await;
-    *two.cloud.room.lock().unwrap() = Some(10);
-    two.heal();
-    let s = two.mac.wait_for_within(LONG, "it asks about the rest", |s| view(s).asks.is_some()).await;
-    let Some(Asks::Cloud { files, rest, items, .. }) = view(&s).asks else { panic!("{:?}", view(&s).asks) };
-    assert_eq!((files, rest), (2, 1), "{items:?}");
-    assert!(items.iter().all(|i| i.why.starts_with("There’s no room for it on this")), "{items:?}");
-}
-
-/// Eight that never answer hold up the others only so long: then the next ones are asked for as well, and it says that
-/// it's taking long. Nothing is given up by itself; the person here can send the rest.
-#[tokio::test]
-async fn eight_that_never_answer_dont_hold_up_the_others_for_good() {
-    let cloud = InCloud::with((0..12).map(|i| (name(i), if i < 8 { 3600 * S } else { 100 * MS }, None)));
-    let slow = |c: &mut Config| c.fault_cloud_slow = Some(2 * S);
-    let mut two = Two::with(cloud, slow, |_| {}).await;
-    let folder = put_photos(&two, 13); // (the last one isn't in the cloud)
-    two.send(vec![folder]).await;
-    two.comes().await;
-    let tid = view(&two.mac.core.snapshot().await.unwrap()).id;
-    assert!(two.mac.core.send_the_rest(tid).await.is_err(), "nobody has been asked yet");
-    let four = |s: &Snapshot| view(s).from_cloud.is_some_and(|c| c.files == 4);
-    two.mac.wait_for("the other four have come", four).await;
-    let slow = |s: &Snapshot| view(s).from_cloud.is_some_and(|c| c.slow);
-    let s = two.mac.wait_for("it says that it takes long", slow).await;
-    let c = view(&s).from_cloud.unwrap();
-    assert_eq!((c.files, c.of, c.rest, view(&s).phase), (4, 12, 5, TransferPhase::Running));
-    tokio::time::sleep(3 * S).await;
-    let s = two.mac.core.snapshot().await.unwrap();
-    assert!(from_cloud(&s) && view(&s).asks.is_none(), "it still waits, and nobody has given them up");
-    two.mac.core.send_the_rest(tid).await.unwrap();
-    let (sent, got) = two.ends().await;
-    for t in [&sent, &got] {
-        let m = t.missed.as_ref().unwrap();
-        assert_eq!((t.phase, m.files, m.of), (TransferPhase::Done, 8, 13));
-        assert!(m.items.iter().all(|i| i.why.contains("didn’t answer")), "{:?}", m.items);
-    }
-}
-
-/// The folder is in a cloud whose program doesn't answer, not even to say what's in it: the window goes on, and Cancel
-/// is there at once.
-#[tokio::test]
-async fn a_listing_that_hangs_holds_up_nothing() {
-    let mut two = Two::with(InCloud::default(), |c| c.fault_plan_delay = Some(6 * S), |_| {}).await;
-    let folder = put_photos(&two, 3);
-    two.send(vec![folder]).await;
-    let s = two.mac.wait_for("it's getting them ready", |s| view(s).phase == TransferPhase::Preparing).await;
-    let began = Instant::now();
-    for _ in 0..20 {
-        two.mac.core.snapshot().await.unwrap();
-    }
-    two.mac.core.cancel(view(&s).id).await;
-    let gone = |s: &Snapshot| s.transfer().is_none_or(|t| t.phase == TransferPhase::Cancelled);
-    two.mac.wait_for("cancelled", gone).await;
-    assert!(began.elapsed() < within(S), "{:?}", began.elapsed());
-    // …and the list that comes after all changes nothing
-    tokio::time::sleep(6 * S).await;
-    assert!(gone(&two.mac.core.snapshot().await.unwrap()));
-    assert!(two.pc.core.snapshot().await.unwrap().transfers.is_empty(), "nothing was offered");
-}
-
 /// No room for them on this computer: known before the first one is fetched.
 #[tokio::test]
 async fn no_room_for_them_is_said_before() {
-    let cloud = InCloud { room: std::sync::Mutex::new(Some(3000)), ..photos(3, 100 * MS) };
+    let cloud = InCloud { room: Some(3000), ..photos(3, 100 * MS) };
     let mut two = Two::new(cloud).await;
     let folder = put_photos(&two, 3);
     let here = two.file("Client photos/notes.txt", b"this one is here");

@@ -319,11 +319,6 @@ fn read(files: &ShelfFiles) -> io::Result<Draft> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Draft::default()),
         Err(e) => return Err(e),
     };
-    // Gone for a moment, as while something puts it back, or for good. Never made anew to read what another one sealed:
-    // that one would be lost
-    if !files.key.try_exists()? {
-        return Err(io::Error::new(LOCKED, "its key isn't there"));
-    }
     // (what's wrong with it may be said in its own words, and this ends up in the log: only that it is)
     let no_draft = |_| io::Error::new(io::ErrorKind::InvalidData, "it isn't a draft");
     files.unseal(SEALED_AS, &sealed).and_then(|b| serde_json::from_slice(&b).map_err(no_draft))
