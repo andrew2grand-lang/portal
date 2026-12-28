@@ -46,6 +46,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
             clip_to: Default::default(),
             yours: None,
             folder: None,
+            went: None,
         })
         .unwrap();
     let victim = start_in("Victim", victim_dir, |_| {}).await;

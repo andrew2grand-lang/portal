@@ -24,17 +24,37 @@ Branch `mission-12-window`. Brief and plan: see `docs/PLAN-12.md`.
 
 | Point | Verified | Repair | Proof |
 |---|---|---|---|
-| 1 a delivery that ends while another transfer goes on is shown nowhere | right: `views.ts` `shownSessions` dropped it. A third way to nowhere: files on the send list | from a page Received comes, and only it, until it's put away. On the Send page a note says "… arrived" with Show, which brings Received up; the same over a send list | `views.test.ts` (12 were red), `received.mjs` "it comes over Settings while a send goes on", "on the Send page, with another transfer there" (red before; Chrome, WebKit) |
+| 1 a delivery that ends while another transfer goes on is shown nowhere | right: `views.ts` `shownSessions` dropped it. A third way to nowhere: files on the send list | from a page Received comes, and only it, until it's put away. On the Send page a note says "… arrived" with Show, which brings Received up; the same over a send list. While somebody asks something it waits until that's answered (the walk had shown the note over a question) | `views.test.ts` (12 were red), `received.mjs` "it comes over Settings while a send goes on", "on the Send page, with another transfer there", "it waits for a question that's on the screen" (red before; Chrome, WebKit); `walk/several.mjs` |
 | 2 a text that's locked on another computer stays on the drive, and shows | right, both | `shelfNote.ts` `itemsAre` hears each item's lock and closes it at once; the core knows what its own Shelf has locked and takes it out of the draft (`draft.rs` `shelf_is`) | `tests/shelf.rs` `a_text_that_is_locked_on_another_computer_leaves_the_draft`, `shelfNote.test.ts`, `shelf-note.mjs` "…locked on another computer meanwhile: it's dots from its first frame on" |
 | 3 Add, then an end by force, can lose the text | right: "the note is gone" with a drive that takes 1.5 s | what goes to the Shelf stays in the draft until the Shelf's file is on the drive (`desk.rs` `write_then`); ended in between, it isn't there twice after the start | `tests/shelf.rs` `what_went_to_the_shelf_stays_in_the_draft…`, `what_is_on_the_shelf_already_is_not_in_the_box_again`; the walk ends it at once |
 | 4 a pasted password is written down | right | at a paste the core is asked whether it's a private copy (`portal_is_private_copy`); nothing is handed over until it has answered, and one is locked | `shelfNote.test.ts`, `shelf-note.mjs` "a password that's pasted…", `tests/clipboard.rs` |
 | 5 an old Received jumps over Settings | right (as the list "2 done · 2 stopped") | an id is known as long as its delivery is there, on screen or not | `views.test.ts`, `received.mjs` "one that was there already…" (red before) |
-| 6 a failed write, or a key that can't be read, costs the draft | right, both | the last good file stays unless something was taken out; the file is tried for a second, and let go of only when it can't be opened for good | `tests/shelf.rs` `a_write_that_fails_leaves_the_last_good_one`, `a_key_that_cant_be_read_for_a_moment_costs_nothing` |
+| 6 a failed write, or a key that can't be read for a moment, costs the draft | right, both | the last good file stays unless something was taken out; the file is tried for a second, and let go of only when it can't be opened for good | `tests/shelf.rs` `a_write_that_fails_leaves_the_last_good_one`, `a_key_that_cant_be_read_for_a_moment_costs_nothing` |
 | 7 the large picture is soft on Retina; a tall screenshot is a drawn page | right, both | the frame counts in the screen's own points; a picture that's far higher than wide (or the other way round) comes larger, up to 6000 px on its longer side | `readyLogic.test.ts`, `thumbs.rs` |
 | 8 five computers scroll from 900 to 999 px | right | five fit from 900 on; their pictures are smaller there, so that the names can be read | `ready-grid.mjs`: 2, 3 and 5 at 900, 951, 1000 and 1274, no name cut |
 | 9 nothing hints at a third row | right | where the grid scrolls, a tile of the next row is always cut by its edge (18 px of it or more); the space round it gives way | `readyLogic.test.ts` (every height from 200 to 900), `ready-grid.mjs` (60 sizes) |
-| 10 the keyboard is nowhere | right, all three | Received's title, then what had it before; the note, at its end; History's title | `received.mjs`, `shelf-note.mjs`, `double-press.mjs` |
+| 10 the keyboard is nowhere | right, all three | Received's title, then what had it before (nothing: the page's title); the note, at its end; History's title | `received.mjs`, `shelf-note.mjs`, `double-press.mjs` |
 | Proofs | right | three rings on the welcome too, and it's measured; `ready-grid.mjs` in dark in Edge (`ui.yml`); an item that's only read doesn't hold Received back; the walk types first and locks then | `tile-rings.mjs`, `walk/window.mjs` |
+
+### The second look at these repairs (27 Dec, night)
+
+| Point | Verified | Repair | Proof |
+|---|---|---|---|
+| 1 a delivery is shown nowhere while an unanswered offer waits behind an open page | right: `useArrivals.ts` waited for every question, also one nobody sees | it waits only for a question that's on the screen. Over a page Received comes; who asked before that waits where it was (`World.asked`), who asks meanwhile comes first | `received.mjs` "it comes over Settings / History / Help while a question waits on the Send page" (red before), `views.test.ts` |
+| 2 Received takes somebody away while they type | right, both cases | typing is also a field with the keyboard in which something was typed in the last 5 seconds, whatever is in it now | `received.mjs` "it waits on the Shelf while somebody types: the box is emptied…", "…it has just been kept…" (red before) |
+| 3 the note lies over Pause and × | right (d-note-420.png) | the keys in the rows of transfers count (`freeSpot.ts` `row`): beside them where there's room; where there's none the note stays low and the list can be scrolled out from under it | `freeSpot.test.ts`; `overlap.mjs` `note-arrived-beside-2` and `-5` at every size (red before); all notes, 130 runs (WebKit) |
+| 4 a key that Windows can't unlock for a moment costs the text | right: `shelf.rs` called every such error no good | ten tries in a second, as for a file that can't be read; after that a key that can't be unlocked goes, a file that can't be read stays | `draft.rs` `what_cant_be_read_is_tried_for_a_second_and_only_what_is_no_good_goes`, see "Runs" |
+| 5 Received wasn't there after 3.2 s | **it never came at all for whoever used the keyboard** (0 of 12 tries; by mouse 0.03 to 0.48 s). The animation library makes up a `pointerdown` when Return is pressed on a key, and its end only if that key is still there; the gear goes away with the page it opens, so it looked like a press that never ends | only a real pointer counts, and one that isn't held any more never | `received.mjs` "it comes over Settings that was opened by the keyboard" (red before); every "it comes over …" allows 2.2 s now |
+
+**An offer that comes in while a page is open and Ithmo is in front** (looked at only, nothing built): on Clipboard, Shelf, History, Help and
+Details there's a red 1 on Send and "Wants to send" under the computer's name. **On Settings, About and Advanced the window says nothing at
+all:** they have neither the places nor the computer, and Rust sends no note because "the window shows it by itself" (`popup/mod.rs`
+`place_for`, `Where::There`). Only the red number on the icon in the Dock or the taskbar tells. It was so in beta.5: the same `There`, the same
+header, an open page wins there, too (`views.ts`). With "Bring Ithmo forward when something arrives" the window comes to the front, and the page stays.
+
+### Proofs of the first review
+
+The core's part of 2, 3, 4 and 6: the five new tests were red on `5bc39119` (run 52164934484) and are green with the repair (run 52165397410: `shelf`, `clipboard`, `lib`, `report`, CI on Linux). The reviewer's own script (`review-5/b.mjs`), run on the repaired state, says the right thing at every step.
 
 Found on the way: `src-tauri/tests/answers.rs` (it runs on a Mac only) didn't know the draft's commands and would have failed there; they're in its list now. **That test has to run on a Mac once.** From the walk: End goes to the last file, as before item 30 (`readyLogic.test.ts`, `ready-grid.mjs`).
 
@@ -67,6 +87,11 @@ Found on the way: `src-tauri/tests/answers.rs` (it runs on a Mac only) didn't kn
 
 ## For the next one who carries on
 
-- A walk of only some parts (`-f only=`) needs their forerunners: `history` wants `sending`, `several` wants `meeting`. Without them five checks fail for that alone (run 52151561752).
+- **Everything of this lane is on `mission-12-window`;** nothing is half done.
+- **Not proved yet:** the walk's step with the note and its Show (`walk/several.mjs` "A delivery is done while something goes to the other computer…") was written but never reached: my runs left out parts it needs. The full walk 52175890148 on `mission-12-all-walk` has it. `answers.rs` runs on a Mac only (`mac.yml` 52173232748).
+- A partial walk that needs the second computer: `guessing` has to be in it, too ("the tenth wrong code in all" counts its codes), or better the whole walk.
+- `check.yml -f only=` takes `lib` once: "lib:draft lib:thumbs" fails before it begins.
+
+- A walk of only some parts (`-f only=`) needs their forerunners: `history` wants `sending`, `several` wants `meeting`, `knocking` and `stranger` (that one pairs the second computer). Without them they fail for that alone (runs 52151561752, 52172970346).
 - A new message: `say(…)` in `CoreProvider.tsx`; it stands where all of them do.
 - A new key that ends something after a question: `variant="remove"`, and a line in `scripts/key-names.test.ts`.

@@ -726,6 +726,16 @@ const NOTES = [
     await p.waitForTimeout(2200)
     await p.evaluate(() => window.__mock.copy('there'))
   }],
+  // Something arrived while other transfers have the Send page: over no key of their rows (item 10)
+  ...[2, 5].map((n) => [`note-arrived-beside-${n}`, 'many-mixed&devices=6&still=1', '', async (p) => {
+    await p.evaluate(async (more) => {
+      const { peers, transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
+      const busy = transfers.filter((t) => t.phase !== 'done').map((t) => t.peerId)
+      for (const { id } of peers.filter((p) => p.paired && !busy.includes(p.id)).slice(0, more)) await window.__mock.join(id)
+      await window.__mock.finish('2'.repeat(32))
+    }, n - 2)
+    await p.locator('[data-note="arrived"]').waitFor({ timeout: 6000 })
+  }]),
   // …and with the longest names there can be, two keys, and one more that waits
   ['note-longest', 'online&note=longest,not_synced', ''],
   // What didn't work: a setting, on its page; the welcome, which has no foot
@@ -945,7 +955,8 @@ function measure() {
     })
     if (n.top + n.bottom < c.top + c.bottom && !kept) problems.push(`a note in the card’s upper half: ${label(note)}, ${at}`)
     for (const key of document.querySelectorAll('button, a[href], input, textarea, [role="checkbox"], [role="switch"], [role="tab"]')) {
-      if (note.contains(key) || hidden(key) || key.matches('li *, [data-drop], [data-list-toggle]')) continue
+      // (a list's rows, too, but for the keys in the rows of transfers: somebody may want one of these at that moment)
+      if (note.contains(key) || hidden(key) || (key.matches('li *, [data-drop], [data-list-toggle]') && !key.closest('[aria-label="Transfers"]'))) continue
       const k = key.getBoundingClientRect()
       const w = Math.min(n.right, k.right) - Math.max(n.left, k.left)
       const h = Math.min(n.bottom, k.bottom) - Math.max(n.top, k.top)

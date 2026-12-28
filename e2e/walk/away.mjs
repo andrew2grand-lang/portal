@@ -75,10 +75,9 @@ export async function away(t) {
       await until('nothing of it is kept', () => studio.nothingKept())
     })
     await afterwards()
-    if (!out) continue
 
     // Mission 12 §5: ten seconds, where it was a minute; and a key, because he asked for it
-    await check('Ten seconds later it’s at rest: it can’t be reached, and it carries on by itself. Try again now tries at once', async () => {
+    await check(`The connection breaks while ${doing}, and ten seconds later it’s at rest: it can’t be reached, and it carries on by itself. Try again now tries at once`, async () => {
       const id = await breaks()
       const rests = says(`${studio.name} can’t be reached. It carries on by itself when it’s back.`)
       await until('it says so', rests, 20_000)
@@ -86,10 +85,12 @@ export async function away(t) {
       await until('nobody was there: at rest again', rests, 20_000)
       line.rate = Infinity
       line.heal()
-      await page.press({ name: 'Try again now', place: way }, 'it goes on', async () => (await page.on('Sent')) || (await shown()) === 'moving' || (await phase()) === 'running', { ms: 10_000 })
+      await page.press({ name: 'Try again now', place: way }, 'it goes on', async () => (await page.on(out ? 'Sent' : 'Received')) || (await shown()) === 'moving' || (await phase()) === 'running', { ms: 10_000 })
       await all(id)
     })
     await afterwards()
+    if (!out) continue
+
     await check('The other computer goes to sleep in the middle: it says so, and it carries on once it’s awake', async () => {
       const id = await begin()
       await studio.order('sleep')

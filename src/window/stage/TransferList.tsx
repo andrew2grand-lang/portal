@@ -28,7 +28,8 @@ import t from './Transfer.module.css'
 export function TransferList({ sessions }: { sessions: Session[] }) {
   return (
     <div className={s.pane}>
-      <div className={s.paneBody}>
+      {/* (window/useFreeSpot.ts: a note leaves its rows' keys free, or it can be scrolled out from under it) */}
+      <div className={s.paneBody} data-note-room="" data-row-keys="">
         <Head title={listTitle(sessions)} />
         <ul className={s.rows} aria-label="Transfers">
           {sessions.map((x) => (

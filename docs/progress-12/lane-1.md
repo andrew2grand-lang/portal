@@ -47,7 +47,7 @@ All 13 were right. Red: e2e runs 52161644401 and 52161650646, check 52164676984,
 | **2** runs as an administrator | `CreateMutexW`: "Access is denied. (os error 5)", and the start went on as a second one | the lock is opened for waiting only; if even that isn't allowed, it's tried again until its owner has gone. A process that's closed to us counts as running (before: as gone). **GitHub's own account doesn't show the fault in the real app** (its administrator's locks are open to its plain starts), so what proves it is a test with a lock whose rights are written by hand |
 | **3** no window until Quit | opened while it was being made anew: 9 s of nothing | opening it makes one at once, also when it couldn't be made before; and whoever opens it meanwhile gets it in front |
 | **4** a real shutdown | the window was made anew in the middle of it, and no goodbye, nothing saved | nothing is built while the session ends (Windows' own question about that, and WM_QUERYENDSESSION); if somebody stops the shutdown, it's made then |
-| **5** folders vanish | a folder marked and a name typed: not a word | "1 folder wasn’t added", key Add folder. If Windows' list can't be read, the dialog is asked; if that doesn't say it either, "Folders may be missing" |
+| **5** folders vanish | with a file marked, too, and Enter: the file alone, not a word (13). The case in the review, a name typed after marking, can't lose anything on GitHub's Windows: **it takes the mark off the folder as soon as something is typed, in plain sight** (seen, and now a check) | the brief's words are there for a Windows that does it otherwise, or a list that can't be read: "1 folder wasn’t added", key Add folder; "Folders may be missing" if it doesn't say. **Those two notes were only tried in the browser preview,** no real Windows has shown them. Left as it is: something typed first and a folder marked after that, then the folder counts and the text in the line doesn't |
 | **6** minimised window | hidden after it was made anew: no key on the taskbar | shown without the keyboard, then minimised |
 | **7** a page that crashes at once | loaded 14 times in 9 s | the same pauses as for the window |
 | **8** the pop-up | gone until the next start | it stays when something asks all windows to close |
@@ -67,6 +67,13 @@ The proofs that were missing:
 - **45 after an update:** icon, and opening it then, in `e2e/install.mjs`.
 - **31, a phone's folder: untested on real Windows.** Only the words are tried.
 
+### The green runs after the review, all on GitHub's real Windows
+- **Start and end, all of it:** e2e 52164807233 on `3daeb422`: 98 of 100, and 52165622546 with all lanes together the same 98. The two: the check of the older ones called what it had set up itself a fault, and the message of a start that gives up lay **behind** the open windows, where nobody sees it.
+- Then 52167782786 on `a1efb479`: other folder, restart, older ones (one of them sending), 13 of 14. The message was still behind: `MB_TOPMOST` does nothing for a program that has waited in the background. 52170825901 on `791f98e1`: put above the others once it's there, 5 of 5, and seen in the picture.
+- **The administrator's lock and the quotation marks:** red in check 52164676984, green in check 52170823804 (`windows-core (0)`; Clippy on Windows in `windows-rest`).
+- **The installer:** build 52165206119, 32 of 32.
+- **My own check spoiled the common walk once** (52165622546): it left a question open, the part ended early, and the test's other program went on typing into Ithmo ("Receptionsdf"). Mended in `c7b164dd`.
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 - **32: who runs has the turn**, a lock that Windows itself hands on when whoever has it ends (`portal_sys::one`), not the plugin's hidden window or its mark: it's the only thing that's true also after End task and a crash. The plugin (2.5.5) stays for older versions and the installer.
 - **32: a start is handed over by Ithmo's own way,** a window that isn't on the desktop, so no End task or taskkill finds it. Closed from outside less than 2.2 s ago (End task, but also Alt+F4 and the taskbar: from inside they look the same), a start waits, because End task ends Ithmo 0.9 to 1.8 s after that; then it opens the window and watches up to the 5th second whether it's ended all the same. After Ithmo's own × nobody waits.
@@ -77,7 +84,7 @@ The proofs that were missing:
 - **45: an old entry gets its quotation marks when the window reads the switch** (at each start), only if it's there and on. What Task Manager says is read again each time Settings opens and when somebody comes back to it.
 - **32: a start that can't go on shows a plain window of Windows' own** (Ithmo has none yet): "Ithmo can’t open: another Ithmo is still running, and it doesn’t answer. End it in Task Manager, or restart this PC. Then open Ithmo again."
 - **32: the first start of a version is never quiet,** because it's the one after an update that somebody pressed for, and the old version hands on its own words. The price: installed by hand and not started, the window shows at the next login, once.
-- **31: what's typed counts, and folders that are marked then are said, not added.** Files that were marked stand in the line themselves and are typed over in plain sight.
+- **31: what's typed counts.** Windows takes the marks away then; should folders still be marked, they're said, not added.
 - **32: an empty window comes back at most three times a minute at once,** then with a pause of 10 s and more, so that something that ends again and again isn't started without end.
 
 ## Needs the owner

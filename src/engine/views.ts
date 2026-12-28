@@ -48,6 +48,9 @@ const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 /** A delivery that's done, and not put away yet */
 const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
 
+/** Who asks at the moment whether they may send something */
+export const askedNow = (w: World) => w.sessions.filter(asksHere).map((s) => s.id)
+
 /** Transfers this window shows (refused or declined ones are only news to the
     sender). Mission 08 §4.1, only what's moving: while anything is under way,
     only those; what finished is in History and Recent. One that's offered from
@@ -56,8 +59,9 @@ const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
 export function shownSessions(w: World): Session[] {
   const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
   const going = all.filter(underWay)
-  // Received came over something, a page or a transfer that goes on: it's there until it's put away. But for a question
-  const done = w.back && !going.some(asksHere) ? all.filter(arrived) : []
+  // Received came over something, a page or a transfer that goes on: it's there until it's put away, or until somebody
+  // asks something meanwhile
+  const done = w.back && askedNow(w).every((id) => w.asked?.includes(id)) ? all.filter(arrived) : []
   if (done.length) return done
   if (!going.length) return all
   const begun = going.filter((s) => !(s.late && s.phase === 'offer' && s.direction === 'out' && !s.unanswered))
@@ -75,6 +79,10 @@ export function sending(w: World): boolean {
   return w.sessions.some((s) => s.direction === 'out' && underWay(s))
 }
 
+/** Something can go to it this moment. (One that was away shows as there once it has stayed for five
+    seconds; whoever presses something for it doesn't wait for that: Mission 12 §21) */
+export const canGet = (p: Pick<Peer, 'status' | 'arriving'>) => p.status === 'connected' || !!p.arriving
+
 /** The ticked devices: where the next files go now, which are busy with a
     transfer (connected this moment or not: it goes on by itself, and they go
     with it or after it), and which aren't connected */
@@ -82,9 +90,9 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
   const free = chosen.filter((p) => !busyWith(w, p.id))
   return {
-    to: free.filter((p) => p.status === 'connected'),
+    to: free.filter(canGet),
     busy: chosen.filter((p) => busyWith(w, p.id)),
-    away: free.filter((p) => p.status !== 'connected'),
+    away: free.filter((p) => !canGet(p)),
   }
 }
 
@@ -92,7 +100,7 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
     a transfer, it goes in between (Mission 12, item 18) */
 export function clipTargets(w: World): { to: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
-  return { to: chosen.filter((p) => p.status === 'connected'), away: chosen.filter((p) => p.status !== 'connected') }
+  return { to: chosen.filter(canGet), away: chosen.filter((p) => !canGet(p)) }
 }
 
 /** The send list's title: "Ready to send" only when something can go now;
@@ -135,6 +143,7 @@ export const receivedIds = (w: World) => w.sessions.filter(arrived).map((s) => s
 /** …and a page is over them (Mission 12, item 10): Received is to be shown, whatever else is under way. Not in the
     middle of a pairing */
 export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
+
 
 /** Is one of them on the screen now? */
 export const showsReceived = (w: World): boolean => ['session', 'sessions'].includes(viewFor(w)) && shownSessions(w).some(arrived)

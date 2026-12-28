@@ -7,29 +7,38 @@ import { useEffect, useRef, useState } from 'react'
 import { usePortal } from '../engine/context'
 import type { TransferId } from '../engine/ids'
 import { isWriting } from '../engine/shelfNote'
-import { receivedIds, receivedWaits, showsReceived } from '../engine/views'
+import { askedNow, receivedIds, receivedWaits, showsReceived } from '../engine/views'
 import { focusAgain, focusTitle } from './focusTitle'
 
 const FIELD = 'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"])'
 const OPEN = '[data-sheet], [role="menu"], [data-popover]'
 /** So often it's looked whether somebody is done (ms) */
 const LOOKS = 150
+/** So long after the last letter somebody is still typing, whatever is in the field by then: it may just have been
+    emptied, or kept, for the next one (ms) */
+const STILL_TYPING = 5000
 
 export function useArrivals() {
   const { world, dispatch } = usePortal()
   const pressing = useRef(false)
-  /** The field in which something was typed last */
-  const typed = useRef<EventTarget | null>(null)
+  /** The field in which something was typed last, and when */
+  const typed = useRef<{ field: EventTarget | null; at: number }>({ field: null, at: -Infinity })
   useEffect(() => {
-    const down = () => (pressing.current = true)
+    // (`isTrusted`: the animation library makes one up when Return is pressed on a key, and its end only if that key is
+    // still there then; one that opens a page goes with it, and whoever used the keyboard never saw Received)
+    const down = (e: Event) => (pressing.current = e.isTrusted)
+    // Let go outside the window, where nobody hears it
+    const moves = (e: PointerEvent) => e.buttons || (pressing.current = false)
     // (the click it stands for comes right after it)
     const up = () => window.setTimeout(() => (pressing.current = false))
-    const types = (e: Event) => (typed.current = e.target)
+    const types = (e: Event) => (typed.current = { field: e.target, at: performance.now() })
     window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointermove', moves, true)
     window.addEventListener('input', types, true)
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, up, true)
     return () => {
       window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointermove', moves, true)
       window.removeEventListener('input', types, true)
       for (const type of ['pointerup', 'pointercancel'] as const) window.removeEventListener(type, up, true)
     }
@@ -50,11 +59,14 @@ export function useArrivals() {
 
   const shown = showsReceived(world)
   const waits = receivedWaits(world)
+  // A question that's on the screen comes first: nothing lies over it, and Show would bring nothing up beside it
+  const asked = !world.panel && askedNow(world).length > 0
   const { panel, pairing } = world
   const before = useRef<Element | null>(null)
   useEffect(() => {
     if (!news.length) return
     if (shown) return setNews([])
+    if (asked) return
     if (!panel && !pairing) {
       // Another transfer has the screen, or a list that's to be sent
       setNews([])
@@ -63,8 +75,9 @@ export function useArrivals() {
     if (!waits) return
     const look = () => {
       const field = document.hasFocus() ? document.activeElement : null
-      // Only read, it isn't typing; and what's kept on the Shelf by now isn't either
-      const typing = !!field?.matches(FIELD) && (field.closest('[data-stage-view="shelf"]') ? isWriting() : typed.current === field)
+      // Only read, it isn't typing. Something that isn't kept yet on the Shelf is, however long somebody thinks
+      const mine = field?.matches(FIELD) && typed.current.field === field ? field : null
+      const typing = !!mine && (performance.now() - typed.current.at < STILL_TYPING || !mine.closest('[data-stage-view="shelf"]') || isWriting())
       if (typing || pressing.current || document.querySelector(OPEN)) return
       setNews([])
       before.current = document.activeElement
@@ -73,7 +86,7 @@ export function useArrivals() {
     look()
     const id = window.setInterval(look, LOOKS)
     return () => window.clearInterval(id)
-  }, [news, shown, waits, panel, pairing, dispatch])
+  }, [news, shown, asked, waits, panel, pairing, dispatch])
 
   // The keyboard goes along: to Received's title, and with Done to what had it before
   const over = !!world.back

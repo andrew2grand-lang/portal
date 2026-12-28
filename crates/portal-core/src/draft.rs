@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::desk::{Desk, Job, Unwanted};
 use crate::ids::ShelfId;
-use crate::shelf::{Seen, ShelfFiles, ShelfRecord};
+use crate::shelf::{LOCKED, Seen, ShelfFiles, ShelfRecord};
 
 const FILE: &str = "draft.sealed";
 const SEALED_AS: &[u8] = b"ithmo-draft-1";
@@ -172,20 +172,14 @@ impl Drafts {
     pub fn open(dir: &Path, pause: Duration) -> Self {
         let files = ShelfFiles { data: Self::file(dir), key: dir.join("draft.key") };
         tidy(dir);
-        let mut tried = 1;
-        let draft = loop {
-            match read(&files) {
-                Ok(draft) => break draft,
-                Err(e) if e.kind() != io::ErrorKind::InvalidData && tried < TRIES => {
-                    tried += 1;
-                    std::thread::sleep(BETWEEN);
-                }
-                Err(e) => {
-                    tracing::warn!("couldn't read what was typed on the Shelf before the start: {e}");
-                    break Draft::default();
-                }
+        let draft = patiently(|| read(&files), BETWEEN).unwrap_or_else(|(e, for_good)| {
+            tracing::warn!("couldn't read what was typed on the Shelf before the start: {e}");
+            if for_good {
+                // (with a key of its own that isn't good any more the next one couldn't be opened either)
+                let _ = std::fs::remove_file(&files.data).and_then(|()| std::fs::remove_file(&files.key));
             }
-        };
+            Draft::default()
+        });
         let (failed, hurry): (Arc<AtomicBool>, Arc<AtomicBool>) = Default::default();
         let desk = {
             let (failed, hurry) = (failed.clone(), hurry.clone());
@@ -301,8 +295,24 @@ impl Drafts {
     }
 }
 
-/// An error of the kind `InvalidData` means that nobody can open it any more,
-/// and it has been let go of. Any other may be over in a moment.
+/// `read`, again and again for a second while it says no: a virus scanner has
+/// a file open, or Windows can't unlock the key at the moment. If it still says
+/// no after that: is it for good, and the files are to go? Not when they only
+/// can't be read; at once when what's in them is no good.
+fn patiently(mut read: impl FnMut() -> io::Result<Draft>, between: Duration) -> Result<Draft, (io::Error, bool)> {
+    for _ in 1..TRIES {
+        match read() {
+            Ok(draft) => return Ok(draft),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err((e, true)),
+            Err(_) => std::thread::sleep(between),
+        }
+    }
+    read().map_err(|e| {
+        let for_good = matches!(e.kind(), io::ErrorKind::InvalidData | LOCKED);
+        (e, for_good)
+    })
+}
+
 fn read(files: &ShelfFiles) -> io::Result<Draft> {
     let sealed = match std::fs::read(&files.data) {
         Ok(b) => b,
@@ -311,12 +321,7 @@ fn read(files: &ShelfFiles) -> io::Result<Draft> {
     };
     // (what's wrong with it may be said in its own words, and this ends up in the log: only that it is)
     let no_draft = |_| io::Error::new(io::ErrorKind::InvalidData, "it isn't a draft");
-    let read = files.unseal(SEALED_AS, &sealed).and_then(|b| serde_json::from_slice(&b).map_err(no_draft));
-    if read.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::InvalidData) {
-        // (With a key of its own that isn't good any more the next one couldn't be opened either)
-        let _ = std::fs::remove_file(&files.data).and_then(|()| std::fs::remove_file(&files.key));
-    }
-    read
+    files.unseal(SEALED_AS, &sealed).and_then(|b| serde_json::from_slice(&b).map_err(no_draft))
 }
 
 /// `there`: what the file holds, before and after.
@@ -355,6 +360,29 @@ fn tidy(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows that can't unlock the key for a moment cost the text at once.
+    #[test]
+    fn what_cant_be_read_is_tried_for_a_second_and_only_what_is_no_good_goes() {
+        let milk = Draft { note: "Milk".into(), changes: vec![] };
+        let asked = |kinds: &[io::ErrorKind]| {
+            let mut tries = 0;
+            let said = patiently(
+                || {
+                    tries += 1;
+                    kinds.get(tries - 1).map_or(Ok(milk.clone()), |k| Err(io::Error::from(*k)))
+                },
+                Duration::ZERO,
+            );
+            (tries, said.map_err(|(_, for_good)| for_good))
+        };
+        for says_no in [LOCKED, io::ErrorKind::PermissionDenied] {
+            assert_eq!(asked(&[says_no; 9]), (10, Ok(milk.clone())), "{says_no:?} for nine tries");
+        }
+        assert_eq!(asked(&[LOCKED; 10]), (10, Err(true)), "it can't be unlocked at all");
+        assert_eq!(asked(&[io::ErrorKind::PermissionDenied; 10]), (10, Err(false)), "the files stay where they are");
+        assert_eq!(asked(&[io::ErrorKind::InvalidData]), (1, Err(true)), "it's no draft of this computer's");
+    }
 
     /// The error goes into the log, and serde quotes what it stumbled over.
     #[test]

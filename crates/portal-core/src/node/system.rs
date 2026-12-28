@@ -19,7 +19,7 @@
 //!   once when somebody presses something.
 
 use std::future::Future;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use portal_sys::netevents::NetworkEvents;
 use portal_sys::sleep::{Power, SleepEvents};
@@ -158,7 +158,7 @@ impl Node {
         match what {
             Power::WillSleep => self.going_to_sleep(told),
             Power::Woke => {
-                self.woke(self.clocks(), true);
+                self.woke(Instant::now(), true);
                 told();
             }
         }
@@ -213,20 +213,21 @@ impl Node {
 
     /// It woke. `told`: the system says so, or a person does by being there;
     /// else only the clock.
-    pub(super) fn woke(&mut self, now: (SystemTime, Instant), told: bool) {
-        let gap = netwatch::slept(self.last_tick, now);
-        self.last_tick = now;
+    pub(super) fn woke(&mut self, now: Instant, told: bool) {
+        let so_far = self.asleep_so_far();
+        let gap = netwatch::slept(self.slept, so_far);
+        self.slept = so_far;
         let half = self.system.half.take().is_some();
         let slept = self.system.asleep.take().is_some() || gap.is_some() || half;
         self.shut.set(None);
         if !told && gap.is_some() && self.hears_wakes() {
-            self.system.half = Some(now.1);
+            self.system.half = Some(now);
             return self.look_only_for_who_is_waited_for();
         }
-        if !slept && self.system.woke.is_some_and(|t| now.1.saturating_duration_since(t) < TWICE) {
+        if !slept && self.system.woke.is_some_and(|t| now.saturating_duration_since(t) < TWICE) {
             return; // told twice
         }
-        self.system.woke = Some(now.1);
+        self.system.woke = Some(now);
         let detail = gap.map(|gap| format!("after about {} min", (gap.as_secs() + 30) / 60));
         self.on_network_change("Woke from sleep", detail, true);
     }
