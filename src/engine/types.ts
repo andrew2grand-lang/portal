@@ -647,6 +647,8 @@ export interface World {
   panel: Panel | null
   /** Received came over this page: Done leads back to it (Mission 12, item 10) */
   back?: Panel | 'send'
+  /** …and who was asking then: that waits where it was. Whoever asks after that comes first */
+  asked?: readonly TransferId[]
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */

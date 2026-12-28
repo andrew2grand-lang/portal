@@ -734,8 +734,8 @@ pub(crate) mod tests {
     use crate::model::Role;
 
     fn offer(tid: TransferId) -> Offer {
-        let (items, skipped) = (Vec::new(), Vec::new());
-        Offer { tid, items, total_bytes: 100, file_count: 2, dir_count: 0, skipped, sender_role: Role::Both }
+        let (items, skipped, chosen) = (Vec::new(), Vec::new(), Vec::new());
+        Offer { tid, items, total_bytes: 100, file_count: 2, dir_count: 0, skipped, sender_role: Role::Both, chosen }
     }
 
     fn sending(tid: TransferId) -> Saved {

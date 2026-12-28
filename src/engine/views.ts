@@ -48,6 +48,9 @@ const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 /** A delivery that's done, and not put away yet */
 const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
 
+/** Who asks at the moment whether they may send something */
+export const askedNow = (w: World) => w.sessions.filter(asksHere).map((s) => s.id)
+
 /** Transfers this window shows (refused or declined ones are only news to the
     sender). Mission 08 §4.1, only what's moving: while anything is under way,
     only those; what finished is in History and Recent. One that's offered from
@@ -56,8 +59,9 @@ const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
 export function shownSessions(w: World): Session[] {
   const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
   const going = all.filter(underWay)
-  // Received came over something, a page or a transfer that goes on: it's there until it's put away. But for a question
-  const done = w.back && !going.some(asksHere) ? all.filter(arrived) : []
+  // Received came over something, a page or a transfer that goes on: it's there until it's put away, or until somebody
+  // asks something meanwhile
+  const done = w.back && askedNow(w).every((id) => w.asked?.includes(id)) ? all.filter(arrived) : []
   if (done.length) return done
   if (!going.length) return all
   const begun = going.filter((s) => !(s.late && s.phase === 'offer' && s.direction === 'out' && !s.unanswered))
@@ -140,8 +144,6 @@ export const receivedIds = (w: World) => w.sessions.filter(arrived).map((s) => s
     middle of a pairing */
 export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
 
-/** Does somebody ask at the moment whether they may send something? That comes before all that's only news */
-export const isAsked = (w: World): boolean => w.sessions.some(asksHere)
 
 /** Is one of them on the screen now? */
 export const showsReceived = (w: World): boolean => ['session', 'sessions'].includes(viewFor(w)) && shownSessions(w).some(arrived)

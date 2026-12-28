@@ -12,6 +12,7 @@ import { plural } from '../../engine/format'
 import { cloudFirst } from '../../engine/transferState'
 import type { AddedThing, FileItem, Session } from '../../engine/types'
 import { itemCount, itemSize, payloadTitle } from '../../engine/words'
+import { focusTitle } from '../focusTitle'
 import { ItemTile } from './parts'
 import { Rows } from './Rows'
 import { RemoveKey } from './ShelfParts'
@@ -57,6 +58,17 @@ export function TransferItems({ session, going, open, paged, onToggle, addedOpen
   const things = useMemo(() => [...(joined ?? []), ...(added?.things ?? [])], [joined, added?.things])
   const line = !!added?.items || !!joined || !!takenOff
   const lists = addedOpen && things.length > 0
+  // The last of them was taken off: their line goes, and the keyboard was in it
+  const box = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (!pressed.current) return
+    pressed.current = false
+    if (line) return
+    const list = box.current?.querySelector<HTMLElement>('[data-list-toggle]')
+    if (list) list.focus({ preventScroll: true })
+    else focusTitle()
+  }, [things.length, line])
   if (!flying) return null
   // Files come from the cloud first (Mission 12 §36): how many are still there, instead of what has gone
   const cloud = cloudFirst(session)
@@ -70,7 +82,7 @@ export function TransferItems({ session, going, open, paged, onToggle, addedOpen
   // Open, it's as high as there's room for, and no higher than what's in it
   const high = `calc(var(--items-head) + 1px + ${lists ? things.length : items.length} * var(--item-row)${line ? ' + var(--items-added)' : ''})`
   return (
-    <div className={t.box} data-open={open || lists ? '' : undefined} style={(open || lists) && !paged ? { maxHeight: high } : undefined}>
+    <div ref={box} className={t.box} data-open={open || lists ? '' : undefined} style={(open || lists) && !paged ? { maxHeight: high } : undefined}>
       <div className={t.boxHead}>
         <ItemTile item={flying} />
         {all === 1 && !still ? (
@@ -102,7 +114,7 @@ export function TransferItems({ session, going, open, paged, onToggle, addedOpen
           )}
         </Rows>
       )}
-      {line && <Added session={session} items={things} through={through} going={going} open={lists} onToggle={onAdded} />}
+      {line && <Added session={session} items={things} through={through} going={going} open={lists} onToggle={onAdded} onPress={() => (pressed.current = true)} />}
     </div>
   )
 }
@@ -110,7 +122,7 @@ export function TransferItems({ session, going, open, paged, onToggle, addedOpen
 /** "3 more items added. They go next." until they're through, whether they wait or are a part of the send by now
     (§3.2). It opens like the list above it, and each can be taken off, or all of them, with the Shelf's × that asks
     for a second press (Mission 12 §17): here and, unless its version is older, on the receiving side. */
-function Added({ session, items, through, going, open, onToggle }: { session: Session; items: AddedThing[]; through: number; going: boolean; open: boolean; onToggle: () => void }) {
+function Added({ session, items, through, going, open, onToggle, onPress }: { session: Session; items: AddedThing[]; through: number; going: boolean; open: boolean; onToggle: () => void; onPress: () => void }) {
   const { dispatch } = usePortal()
   const { name } = usePeer(session.peer)
   const out = session.direction === 'out'
@@ -122,8 +134,8 @@ function Added({ session, items, through, going, open, onToggle }: { session: Se
     setAfter(undefined)
     const key = box.current?.querySelector<HTMLElement>(`[data-added-row="${Math.min(after, items.length - 1)}"] button`)
     ;(key ?? box.current?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- (once they've gone from the list)
-  }, [items])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (once it has gone from the list: that comes anew all the time)
+  }, [items.length])
   const waiting = session.added?.items ?? 0
   const left = items.filter((i) => !isThrough(i, through))
   const took = session.takenOff ? `${name} took ${session.takenOff} off.` : ''
@@ -160,13 +172,26 @@ function Added({ session, items, through, going, open, onToggle }: { session: Se
         <p className={t.addedWords} role="status">
           {words()}
         </p>
-        {left.length > 0 && (
-          <button type="button" className={t.addedToggle} aria-expanded={open} aria-label={open ? 'Hide what was added' : 'Show what was added'} onClick={onToggle}>
+        {/* (its place is there before they're listed: the red Remove lies over it, and nothing moves) */}
+        {(left.length > 0 || can) && (
+          <button type="button" className={t.addedToggle} disabled={!left.length} aria-expanded={open} aria-label={open ? 'Hide what was added' : 'Show what was added'} onClick={onToggle}>
             {open ? 'Hide' : 'Show'}
             <CaretDownIcon weight="bold" aria-hidden />
           </button>
         )}
-        {can && <RemoveKey key={what} label={`the ${what}`} title={out ? 'Don’t send these' : 'Don’t take these'} onRemove={() => dispatch({ type: 'takeOff', id: session.id, ids: null })} />}
+        {can && (
+          <span className={t.takeOff}>
+            <RemoveKey
+              key={what}
+              label={`the ${what}`}
+              title={out ? 'Don’t send these' : 'Don’t take these'}
+              onRemove={() => {
+                onPress()
+                dispatch({ type: 'takeOff', id: session.id, ids: null })
+              }}
+            />
+          </span>
+        )}
       </div>
       {open && items.length > 0 && (
         <Rows items={items} label={`Added: ${plural(items.length, 'item')}`}>
@@ -187,13 +212,14 @@ function Added({ session, items, through, going, open, onToggle }: { session: Se
                     <span className="sr-only">Done</span>
                   </span>
                 ) : (
-                  <span data-added-row={i}>
+                  <span className={t.takeOff} data-added-row={i}>
                     <RemoveKey
                       key={thing.id}
                       label={item.name}
                       title={out ? 'Don’t send it' : 'Don’t take it'}
                       onRemove={() => {
                         setAfter(i)
+                        onPress()
                         dispatch({ type: 'takeOff', id: session.id, ids: [thing.id] })
                       }}
                     />

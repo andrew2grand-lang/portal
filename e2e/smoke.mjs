@@ -77,6 +77,8 @@ async function walk(t) {
       broken.push(`“${name}” ended early: ${e.stack}`)
       console.log(`✗ ended early: ${e.message}`)
       await t.picture(`${name} ended early`)
+      // (nobody goes on typing in the other program: it once typed into Ithmo in every part after this one)
+      for (const desk of t.desks ?? []) await desk.close().catch(() => {})
     }
   }
 }
