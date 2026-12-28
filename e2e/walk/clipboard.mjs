@@ -157,6 +157,8 @@ export async function clipboard(t) {
     }
     await goes()
     await system.copy({ files: [one, two] })
+    const holds = (await system.clipboard()).files.length
+    if (holds !== 2) throw new Error(`the walk’s own copy is ${holds} file(s), not two: that says nothing of Ithmo`)
     await sleep(2500)
     if ((await theirs())?.image) throw new Error('two pictures went across by themselves')
   })
