@@ -1452,9 +1452,8 @@ impl Node {
                         clip_tick.reset_after(wait);
                     }
                 }
-                // Only while automatic clipboard sync is on and someone's there.
-                _ = clip_tick.tick(), if self.clip_watching() => {
-                    self.clip_watch();
+                _ = clip_tick.tick(), if self.clip_watching() || self.clip_noticing() => {
+                    if self.clip_watching() { self.clip_watch() } else { self.clip_notice() }
                     clip_tick.reset_after(self.clip_next_look());
                 }
             }
