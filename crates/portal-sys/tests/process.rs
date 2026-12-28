@@ -88,6 +88,8 @@ fn one_that_is_closed_to_us_is_still_running() {
     let (runs, ended) = (is_running(pid), wait_for_end(pid, Duration::from_millis(60)));
     c.kill().unwrap();
     c.wait().unwrap();
+    // (as long as somebody holds on to it, Windows keeps its number, and nobody may ask whether it has ended)
+    drop(c);
     assert!(runs, "it's there");
     assert!(!ended, "and hasn't ended");
     assert!(wait_for_end(pid, Duration::from_secs(1)) && !is_running(pid), "now it has");
