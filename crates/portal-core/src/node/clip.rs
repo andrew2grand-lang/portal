@@ -39,8 +39,8 @@ pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// Windows says itself when it has changed, and then it's looked at this much later:
 /// some apps copy in steps, and mustn't find the clipboard taken. A Mac's is read this
 /// much later than its number was first seen: that goes up when an app begins to copy,
-/// and nothing says whether it's done. (Of two files the first went across, as a picture;
-/// and a password's mark may be written after its words.)
+/// and nothing says whether it's done. (A password's mark may be written after its words,
+/// and of two files the first is there for a moment alone.)
 const LOOKS_AFTER: Duration = Duration::from_millis(100);
 /// There a look every half second is only for what's left to do after a copy (one
 /// that couldn't be read yet, a private one that stays), this long…

@@ -1508,8 +1508,8 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     assert!(waits(shot("Desktop", 47)).await, "and no other place with it");
 }
 
-/// The second walk on a Mac: of two files copied together the first went across, as a picture. An app writes one thing
-/// after the other, and on a Mac nothing says that there's more to come. A password's mark can be the last of them.
+/// An app writes one thing after the other, and on a Mac nothing says that there's more to come: a look in between
+/// found the first of two files, and sent it as a picture. A password's mark can be the last of them.
 #[tokio::test]
 async fn a_copy_thats_still_being_written_is_read_once_its_all_there() {
     let dir = tempfile::tempdir().unwrap();
