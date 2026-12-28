@@ -118,6 +118,12 @@ impl Beside {
         }
         sleep(Duration::from_millis(2900)).await;
         self.ways.iter().for_each(Front::cut); // (without a word)
+        // (it isn't given up at once: it could speak again on the same connection)
+        let cut = Instant::now();
+        while self.pc.core.link_stats().await.links.values().sum::<usize>() > 0 {
+            assert!(cut.elapsed() < 30 * S, "it still has a connection");
+            sleep(Duration::from_millis(50)).await;
+        }
     }
 
     fn connections(&mut self) -> usize {
@@ -161,7 +167,6 @@ async fn one_that_wakes_for_three_seconds_never_shows_as_there_either() {
     let (seen, watching) = b.watch();
     for _ in 0..3 {
         b.is_reached_for_three_seconds().await;
-        sleep(9 * S).await; // (that it has gone silent again isn't noticed at once)
     }
     assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
     watching.abort();
