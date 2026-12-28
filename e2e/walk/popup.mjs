@@ -2,7 +2,7 @@
    real, while somebody types in another program. It's pointed at and pressed with the real mouse, where
    Ithmo says it stands. All along, what's typed has to arrive in the other program,
    and Ithmo mustn't come forward unless a key that says so is pressed. */
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { desk, middle } from '../lib/desk.mjs'
@@ -223,7 +223,9 @@ export async function popup(t) {
     for (const p of paths) rmSync(here(basename(p)), { force: true, recursive: true })
     await studio.send(...paths)
     await studio.event('transfer', (x) => x.direction === 'out' && x.phase === 'done', 30_000)
-    return Math.max(...paths.map((p) => statSync(here(basename(p))).ctimeMs))
+    // (more than fifty are in a folder of their own: Mission 12, item 15)
+    const inside = (name) => [here(name), ...readdirSync(arrivals).map((folder) => join(arrivals, folder, name))]
+    return Math.max(...paths.map((p) => statSync(inside(basename(p)).find((at) => existsSync(at)) ?? here(basename(p))).ctimeMs))
   }
   const asked = async (path) => {
     const at = Date.now()
