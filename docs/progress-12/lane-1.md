@@ -79,11 +79,11 @@ Red: e2e 52175184372 (start and end) and 52175187869 (walk), check 52175185265, 
 
 1. **A goodbye lost at shutdown: mended.** Red: WebView2 ended first, then the session, 0 to 600 ms later: **6 of 8 times no goodbye and nothing saved.** Green: 8 of 8, once each. `tao` finds its own handler taken while a window is being built, swallows the panic and calls `exit(0)`; so Ithmo's own ear (`hear_of_the_session`) says goodbye and saves first (`when_it_does`), and `QUITTING` keeps it to once. **Not proved: the pop-up's part.** 7 tries, 0 to 560 ms after the shortcut that builds the pop-up, said goodbye on the old code, too: that moment can't be hit here. It goes the same way now.
 2. **Row 5 and the decision for 31 say it as it is:** the note about folders is a safety net that never came up in the real dialog.
-3. **The pop-up that stays:** PENDING3
+3. **The pop-up that stays: proved.** Red in 52175187869, with only that repair taken out: after every window was asked to close there's no pop-up window any more ("there’s no window “popup”"), neither for the next delivery nor for any message after it. Green in 52175421118: it comes, 2.1 s.
 4. **Two on one folder: now seen failing,** with two real beta.5, in the check itself: a new name and one of two Shelf items were lost. Today's code keeps all four.
-5. **A process that's closed to us:** PENDING5
+5. **A process that's closed to us: proved.** GitHub's account may look into any program, so the first two versions of this test said nothing (one was green on the old code, one red on the new). Now it takes the rights to a child of its own away and gives up that privilege first. Red in check 52196999140 (`-red8`: "it's there" fails, the old code calls it gone), green in 52199280630 (`-try6`, `windows-core (0)`). With a process like that nobody can tell whether it has ended while somebody still holds on to it; a start then waits its 5 s at most.
 6. **A window that can't be made at all: has its check.** Its data folder is in the way: Ithmo goes on with its icon and without a window, writes down that it couldn't (after 60 tries now, not 500), and whoever opens it once it can gets it. **To know:** the first try blocks the window thread for about a minute (WebView2 waits that long), and whoever opens Ithmo during that time sees nothing yet.
-7. **Picked while the page has crashed:** PENDING7
+7. **Picked while the page has crashed: mended.** What's picked is left where "Send with Ithmo" leaves its own; the page that asked takes it at once, and if it's gone, the next one does. Red in e2e 52178602652 (`-red7`: a file and a folder picked after the crash never came), green in 52178606077 (`-try5`: both are under Ready to send). Only "Add files" on Windows: "Add folder", and both on a Mac, are the plugin's dialogs, and there what's picked still goes to the page that asked.
 
 ## Decisions (the main session numbers them in DECISIONS.md)
 - **32: who runs has the turn**, a lock that Windows itself hands on when whoever has it ends (`portal_sys::one`), not the plugin's hidden window or its mark: it's the only thing that's true also after End task and a crash. The plugin (2.5.5) stays for older versions and the installer.
@@ -99,11 +99,24 @@ Red: e2e 52175184372 (start and end) and 52175187869 (walk), check 52175185265, 
 - **32: an empty window comes back at most three times a minute at once,** then with a pause of 10 s and more, so that something that ends again and again isn't started without end.
 
 ## Needs the owner
-Nothing to decide. To know: when Ithmo is ended in Task Manager it can't say goodbye (Windows ends it by force 0.9 to 1.8 s after closing the window, and closing the window alone is no sign of that), so the other computer sees a connection that breaks. That's what lane 2's 10 seconds are for.
+Nothing to decide. To know: when Ithmo is ended in Task Manager it can't say goodbye. Windows ends it by force 0.9 to 1.8 s after closing its window, and a closed window alone is no sign of that. So the other computer sees a connection that breaks; that's what lane 2's 10 seconds are for.
 
 ## For the next one who carries on
-- **Untested on real hardware:** all four items on the owner's own PC; the end of a real Windows session (the walk sends what Windows sends); a Mac's real logout; a phone's folder marked in "Add files".
-- **On a Mac, not seen yet:** `closing` in the walk (its `end session` sends "quit" with the reason "logging out", `e2e/lib/macos.jxa.js`), and `e2e/launch.mjs`, whose start waits for one that's ending there, too. Both run with `mac.yml`.
-- "Restart Ithmo to update" from the real beta.4 and beta.5 inside the app is the last round's. The installer over beta.4 was tried here.
-- Side branches of this lane, only for runs: `mission-12-one-try` (I once pushed over it by force, against the lanes' rule; only this one, and nothing is lost: the old commits are in the local branch `mission-12-one-pieces`), `mission-12-one-red` (its run says nothing), `-red2` (5, 31, 45), `-red3` and `-red4` (the review). They can go.
-- **A Mac's Ithmo from another folder that hangs** still swallows a start there (known since Mission 10; the plugin hands over by its socket). Not touched.
+**State:** all four items, the 13 points of the review and the 7 of the second look are built and on `mission-12-one`. Nothing is half done, nothing of this lane runs on this Mac.
+
+**Never tried, or not proved:**
+- Real hardware, all of it: the owner's own PC, the end of a real Windows session (the checks send what Windows sends), a real "started as an administrator" beside a plain start (GitHub's account doesn't show that fault; a lock and a process whose rights are taken away by hand do).
+- The end of the session while the *pop-up's* window is being built: couldn't be hit in 7 tries.
+- The two notes about folders in the real file dialog; a phone's folder marked in "Add files".
+- A Mac: `closing` in the walk (its `end session` sends "quit" with the reason "logging out", `e2e/lib/macos.jxa.js`), and `e2e/launch.mjs`, whose start waits for one that's ending there, too. Both run with `mac.yml`, which only the main session starts.
+- "Restart Ithmo to update" with a real update, from the real beta.5. `app.restart()` itself is tried (`launch.mjs` "restart"), and so is the first start of a new version.
+
+**Known, and left as it is:**
+- A start that finds an Ithmo which hangs and can't be ended says so after up to a minute. Until then nothing shows.
+- WebView2 blocks the window thread for about a minute when its folder is in the way (point 6).
+- A Mac's Ithmo from *another folder* that hangs still swallows a start there (since Mission 10).
+- What's typed into Windows' file dialog first, with a folder marked after that: the folder counts, the text doesn't.
+
+**How to try something here:** `gh workflow run e2e.yml --ref <branch> -f launch=true -f only="stuck two ending made picked"` (the parts of `e2e/launch.mjs`), or `-f trial=true -f only="welcome looking pairing tips receiving clipboard popup sendList closing quitting"` (the walk; the pop-up part needs the clipboard part before it). A partial walk is always red because of keys that nobody pressed: only the lines with ✗ and a time count. `launch.mjs` also needs beta.5's program (`OLDER`) and the second computer (`PEER`); the workflow fetches and builds both.
+
+**Side branches, only for runs, they can go:** `mission-12-one-try` to `-try6`, `mission-12-one-red` to `-red8`. `-red2` is the red run of 5, 31 and 45, `-red3` and `-red4` those of the review, `-red6` to `-red8` those of the second look; `-red` and `-red5` say nothing. I once pushed over `-try` by force, against the lanes' rule. Only that branch, and nothing is lost: the old commits are in the local branch `mission-12-one-pieces`.
