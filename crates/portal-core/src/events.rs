@@ -263,6 +263,10 @@ pub struct PutAwayView {
     /// "2 files stayed in Downloads."
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// With the first delivery ever, when that's more than fifty at once: they're together in one folder and can be left
+    /// loose; or they're loose (Mission 12 §5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub together: Option<bool>,
 }
 
 /// How far that has come: files and bytes, of what's only there.
@@ -278,6 +282,10 @@ pub struct FromCloudView {
     pub added: bool,
     /// On the sender: they're here, and now they're sent.
     pub over: bool,
+    /// On the sender: none has come for ten minutes. They're still waited for, and so many others could go without them
+    /// (`Core::send_the_rest`).
+    pub slow: bool,
+    pub rest: u64,
 }
 
 /// Files that should have gone and didn't: so many of so many, and which (the first 50), each with the

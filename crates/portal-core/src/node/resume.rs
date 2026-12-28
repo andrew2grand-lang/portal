@@ -203,6 +203,7 @@ impl Node {
             link: link.clone(),
             planned,
             start,
+            had: bytes,
             inbound: sink_rx,
             cancel: cancel_rx,
             progress: t.progress.clone(),
@@ -217,6 +218,7 @@ impl Node {
             }),
             cloud,
             coming: t.coming.clone(),
+            patience: self.cfg.fault_cloud_slow.unwrap_or(crate::transfer::cloud::PATIENCE),
             off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
@@ -1170,7 +1172,7 @@ impl Node {
     /// how it ended (`done` only to a sender asking: a receiver can't use it).
     pub(super) fn tell_ending(&self, link: &Link, tid: TransferId, to_sender: bool) {
         let reply = match self.journal.ending(tid) {
-            Some(Ending::Done { summary }) if to_sender => Msg::Complete { tid, summary },
+            Some(Ending::Done { summary }) if to_sender => Msg::Complete { tid, summary: *summary },
             Some(Ending::Cancelled) => Msg::Cancel { tid, reason: CancelReason::User },
             // (`Stopped` too: nobody cancelled it, and whoever asks would delete what it has)
             Some(Ending::Expired) => {
