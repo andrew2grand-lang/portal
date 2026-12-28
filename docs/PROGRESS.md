@@ -13,13 +13,11 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **The way back in:**
 
-1. **Lanes.** Each stood in its worktree when it was stopped, and nothing there was touched since. A copy of each, with what wasn't committed, is on a local branch (this Mac only, not pushed, not reviewed): `mission-12-pause-1` to `-5`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (the last parts, "Second look" and "From the first Mac walk", are the open ones).
-   - 1: seven points written and committed (`47718cf7`, not pushed); the runs for them: 52178602652 (red), 52178606077, 52175418887, 52175185265.
-   - 2: in the middle of cases 15, 17 and 14b (26 files changed, not committed); 52178316327, 52178300922.
-   - 3: list of 15 points, the newest commit `28287841` not pushed; 52179711442, 52179707945, 52175744563.
-   - 4: ordinary copies held back on GitHub's Mac, and five more (11 files changed, not committed); 52177357159, 52177354508.
-   - 5: its Rust run on Windows was red and came next (8 files changed, not committed); 52179878752, 52179050680.
-2. **`mission-12-all`** (worktree `m12-merge`) has everything the lanes had pushed by 23:10, and the decisions 718 to 757; 1,301 window tests green here. It isn't on `main`: its core isn't green. Pushed without starting runs.
+1. **Lanes.** Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point: `docs/progress-12/`.
+   - **1 and 5 are closed** (02:30, 02:33): all items, both reviews, everything pushed and merged into `mission-12-all` here. Their runs are read.
+   - 2: cases 17 and 14b, then the rest of its second look and two findings from the Mac. 3: seven points of its second look (pressing the ticked "Loose" poured a big first delivery into Downloads). 4: ordinary copies held back on GitHub's Mac, a pop-up that's gone after 160 ms on Windows, and four more.
+   - Local copies from the pause at 23:22, not needed any more: `mission-12-pause-1` to `-5`.
+2. **`mission-12-all`** (worktree `m12-merge`): `e093d0a5` is pushed and being judged (check 52201558645, ui 52201557907). After it, only here so far: lanes 1 and 5's last points, and the decisions 758 to 767.
 3. **Open and serious:**
    - **`outages.rs` case 15, cause found, mended on lane 2's branch, not proved green yet:** a file changes at the sender while the connection is gone; it begins again, but the half sent before was still counted, so "Done" went out a minute late. The file itself was right (checked by its hash). New in this mission, with `09bcf068` (the late joiner): 0 of 20 on beta.5's state, 0 of 20 on `db26b94`, 0 of 36 on six states in between (52198089203 to 52198121430), 38 of 40 after it.
    - **Case 17** (3 of 40), and **case 14b** (new with lane 2's repairs, measured: 28 to 31 ms in 8 of 8 rounds before, 16 ms to 2.4 s after, 6 of 8 red).
@@ -73,7 +71,7 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now: 0 of 20 since (run 52143819336) |
 | The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **Ithmo's own, mended by lane 3 (item 17):** a file added after 1 s of 7 didn't join the send. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Now the send waits until less than 1 MB is unconfirmed before it closes the list; the test was red without it |
 | `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
-| `wifi.rs`, a_slow_link_with_latency…, Windows, lane 4's branch | 13.9 of 16 MB/s, 14.4 wanted (run 52167536735) | alone it passed on Windows and Linux; why it was slow isn't known. Watched in the common runs |
+| `wifi.rs`, a_slow_link_with_latency…, Windows | 13.9 of 16 MB/s, 14.4 wanted (52167536735); 12.8 (52179050680) | came back, so it's being measured: 30 rounds each on beta.5's state and on today's (52203163783, 52203166874; 52203170050, 52203173003) |
 | `outages.rs` case 17, lane 2's branch | 3 of 40 red with item 35, 0 of 40 before it (52169421760, 52169442723) | **Ithmo's own, new in this mission:** open, lane 2 has it |
 | The walk, "It crashes once more at the same place while receiving: now it asks first", Linux, `bde16e6` | the screen said "Received" | once, not since; watched |
 | `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
@@ -133,6 +131,8 @@ Nothing here holds the beta up: the safest choice is built each time.
 - **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
 
 **To know:**
+- With Settings or Help open and Ithmo in front, somebody's offer shows only as the red number on the icon. It was so in beta.5; nothing was changed.
+- Picked with "Add folder", or on a Mac, in the very moment in which Ithmo's page crashes: that's lost, as before. ("Add files" on Windows is mended.)
 - A private copy that another tool puts back as plain text can't be told from any other text.
 - Ended in Task Manager, Ithmo can't say goodbye: the other computer says "Not found" after 10 seconds, not "closed there".
 - A Mac can't tell how much of one large iCloud film has come: its bar stays at 0 % until the film is there.
