@@ -444,7 +444,8 @@ for (const os of oses) {
       await page.close()
     }
 
-    // Where the wide grid scrolls a tile of the next row is always cut by its edge: everybody sees that there's more
+    // Where the wide grid scrolls a tile of the next row is always cut by its edge, its picture too and not only its name:
+    // everybody sees that there's more
     {
       const page = await browser.newPage({ viewport: { width: 1274, height: 841 }, colorScheme: theme })
       const add = await open(page, `mock=online&os=${os}&pick=60&devices=5`)
@@ -472,7 +473,7 @@ for (const os of oses) {
             await drawn()
             ;[was, now] = [now, await looks()]
           }
-          if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 22 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
+          if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 42 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
         }
       check(at, `where the wide grid scrolls a strip of the next row shows, at every height`, !wrong.length, wrong.slice(0, 4).join('; '))
       await page.close()
