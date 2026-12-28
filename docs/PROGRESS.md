@@ -5,11 +5,11 @@
 Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
 Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
 
-**Stopped from 19:50 to 20:41 on 27 Dec (the usage limit); going on since.**
+**Stopped from 19:50 to 20:41 on 27 Dec, and from 23:22 to 01:40 on 28 Dec (the usage limit); going on since.**
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**PAUSED on 27 Dec, 23:22, by the usage limit, in the middle of the lanes' last points.** The owner (22:55): finish the five lanes' current points, save everything, then stop **before the review of the whole**, and go on only when he says so. The lanes' points are **not** finished: that comes first.
+**Going on since 01:40 on 28 Dec with the lanes' last points.** The owner (22:55): finish the five lanes' current points, save everything, then stop **before the review of the whole**, and go on only when he says so. The lanes' points are **not** finished: that comes first.
 
 **The way back in:**
 
@@ -21,10 +21,10 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
    - 5: its Rust run on Windows was red and came next (8 files changed, not committed); 52179878752, 52179050680.
 2. **`mission-12-all`** (worktree `m12-merge`) has everything the lanes had pushed by 23:10, and the decisions 718 to 757; 1,301 window tests green here. It isn't on `main`: its core isn't green. Pushed without starting runs.
 3. **Open and serious:**
-   - **`outages.rs` case 15:** a file changes at the sender while the connection is gone; all bytes come, and the transfer never finishes. Run alone on Linux it fails 38 of 40 times before lane 2's repairs (52176672480) and 40 of 40 after them (52176681038). So it isn't new with them. **First thing to find out: does beta.5 have it too** (the same 40 rounds on `4c84f67`)? Then: can a mixed file ever be saved as good?
-   - **Case 17** (3 of 40), and **case 14b** (406 ms instead of 26 to 60; 52176683938 and 52176675492 measure it).
+   - **`outages.rs` case 15:** a file changes at the sender while the connection is gone; all bytes come, and the transfer never finishes. Run alone on Linux it fails 38 of 40 times before lane 2's repairs (52176672480) and 40 of 40 after them (52176681038). So it isn't new with them. Does beta.5 have it too? 20 rounds each on `4c84f67` and `db26b94` are running (branches `mission-12-rare-…`). Then: can a mixed file ever be saved as good?
+   - **Case 17** (3 of 40), and **case 14b** (new with lane 2's repairs, measured: 28 to 31 ms in 8 of 8 rounds before, 16 ms to 2.4 s after, 6 of 8 red).
    - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Ordinary copies were held back as "it may be a password"; Send wasn't lit 60 s after the other computer was back. Two of its jobs never got a Mac and have to be repeated.
-   - The full walk on the newest state (52175890148): Linux ended red, not read yet; Windows was running.
+   - The full walk on the newest state (52175890148): Windows 363 right, 7 not; Linux 252 right, 3 not. Every one is on a lane's list.
 4. **Then** the second look at lane 3's repairs, green runs, `main`, the second Mac run. **There is the pause he asked for.**
 5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, lane 3's rows for DECISIONS, the version, the last round, and his question.
 **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
