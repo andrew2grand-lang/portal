@@ -6,7 +6,9 @@
 //!
 //! Measured with the browsers of GitHub's computers (`scripts/browser-markers.mjs`):
 //! Chrome and Edge do it for every way a page has, its Copy keys included, and so
-//! does Firefox on Windows, but for a picture's "Copy image". Safari doesn't.
+//! does Firefox on Windows, but for a picture's "Copy image". On a Mac Firefox and
+//! Safari say no page for anything: there nothing tells a password from any other
+//! words, so neither is in `BROWSERS`, and Help says so.
 
 /// Where that address stands on a Mac, and on Windows (Chromium's, Firefox's).
 pub const MAC_PAGE_TYPE: &str = "org.chromium.source-url";

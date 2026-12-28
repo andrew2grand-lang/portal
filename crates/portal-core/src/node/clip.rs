@@ -37,7 +37,10 @@ use portal_sys::clipboard::browser::{self, Made};
 /// out again (Mission 12, item 3; it was Mission 11 §12.5's).
 pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// Windows says itself when it has changed, and then it's looked at this much later:
-/// some apps copy in steps, and mustn't find the clipboard taken.
+/// some apps copy in steps, and mustn't find the clipboard taken. A Mac's is read this
+/// much later than its number was first seen: that goes up when an app begins to copy,
+/// and nothing says whether it's done. (A password's mark may be written after its words,
+/// and of two files the first is there for a moment alone.)
 const LOOKS_AFTER: Duration = Duration::from_millis(100);
 /// There a look every half second is only for what's left to do after a copy (one
 /// that couldn't be read yet, a private one that stays), this long…
@@ -124,13 +127,15 @@ pub(super) fn tidy_texts(data_dir: &Path) {
 struct Stirred {
     at: Instant,
     now: bool,
-    /// It was looked at last.
+    /// It was looked at last, and the last copy that was read was still there.
     looked: Instant,
+    /// Something new was seen at the last look, and is read at the next, soon (`LOOKS_AFTER`).
+    soon: bool,
 }
 
 impl Default for Stirred {
     fn default() -> Self {
-        Self { at: Instant::now(), now: false, looked: Instant::now() }
+        Self { at: Instant::now(), now: false, looked: Instant::now(), soon: false }
     }
 }
 /// A copy another app holds (Windows lets one app at a time open the
@@ -195,7 +200,8 @@ pub(super) struct ClipState {
     answered: Option<u64>,
     /// The last copy that Ithmo saw come, by its change count: whoever was in front then made it.
     came: Option<u64>,
-    /// The last one that came while sharing was paused, and the app in front then (`clip_notice`).
+    /// The last one whose number was seen on a Mac, and the app in front then (`clip_notice`):
+    /// a moment before it's read, or while sharing is paused, when it isn't.
     noticed: Option<(u64, Option<String>)>,
     /// Where a copied picture may be read without a question from macOS.
     places: std::sync::Arc<clip::Places>,
@@ -292,20 +298,20 @@ pub(super) enum Reader {
 struct Seen {
     /// It saw this one come…
     came: Option<u64>,
-    /// …or this one, while sharing was paused, with this app in front.
+    /// …or only its number, with this app in front.
     noticed: Option<(u64, Option<String>)>,
-    /// The number at its last look. It looks all the time: one that's newer is half a second old at most.
+    /// The number at its last look. It looks all the time: one that's newer is half a second old at most, and never
+    /// from before Ithmo looked.
     looked: u64,
 }
 
 impl Seen {
     fn made<'a>(&'a self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
-        let other_app = app.is_some_and(|a| a != crate::consts::BUNDLE_ID);
         match &self.noticed {
             _ if io.knows_whose() => Made::In(app),
             _ if self.came == Some(count) => Made::Near(app),
             Some((at, whose)) if *at == count => Made::Near(whose.as_deref()),
-            _ if self.looked != count && other_app => Made::Near(app),
+            _ if self.looked != count => Made::Near(app),
             _ => Made::Before,
         }
     }
@@ -436,8 +442,10 @@ impl Node {
         let (repeats, places) = (self.clip.repeats.clone(), self.clip.places.clone());
         let seen = match &who {
             // (what's found when Ithmo begins to look was made at any time, or it was seen before the pause)
+            // (by whoever was in front when its number was first seen, where that's known)
             Reader::Watch(count, _) if self.clip.found.is_none_or(|(was, _)| was != *count) => {
-                Seen { came: Some(*count), ..self.seen_of_it() }
+                let noticed = self.clip.noticed.clone().filter(|(at, _)| at == count);
+                Seen { came: noticed.is_none().then_some(*count), noticed, looked: self.clip_number() }
             }
             _ => self.seen_of_it(),
         };
@@ -450,7 +458,7 @@ impl Node {
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
-                matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. } | Read::Files(_) | Read::Empty).then(|| read_kind(&read));
+                matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
             // (and the kind of page a browser says it's from: never the page)
             let page = if let Read::Contents { beside, .. } = &read { beside.page.clone() } else { None };
             let parts = Parts::read(&read);
@@ -1396,6 +1404,7 @@ impl Node {
     }
 
     pub(super) fn clip_notice(&mut self) {
+        self.clip.stirred.soon = false;
         let count = self.cfg.clipboard.change_count();
         if count != self.clip_number() {
             self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
@@ -1432,6 +1441,9 @@ impl Node {
 
     /// How long until the next look at the clipboard.
     pub(super) fn clip_next_look(&self) -> Duration {
+        if self.clip.stirred.soon {
+            return LOOKS_AFTER;
+        }
         next_look(self.clip.told.by.is_some(), self.clip.stirred.at.elapsed())
     }
 
@@ -1464,7 +1476,11 @@ impl Node {
         let told = self.clip.told.heard.count();
         let count = self.cfg.clipboard.change_count();
         let now = Instant::now();
-        let before = std::mem::replace(&mut self.clip.stirred.looked, now);
+        let seen_already = std::mem::take(&mut self.clip.stirred.soon);
+        let before = self.clip.stirred.looked;
+        if count == self.clip.last_seen {
+            self.clip.stirred.looked = now;
+        }
         // A private copy that has stayed long enough is said, though another one is there by now. So
         // long it was there for certain: Windows says at once when it goes, a Mac was looked at before
         let gone = if self.clip.told.by.is_some() { now.checked_sub(LOOKS_AFTER) } else { Some(before) };
@@ -1476,6 +1492,17 @@ impl Node {
         if self.clip.ignore == Some(count) {
             (self.clip.last_seen, self.clip.told.looked_at) = (count, told);
             return;
+        }
+        // On a Mac: whose it is, now; and what it is, once it's all there
+        let new = self.clip.found.is_none_or(|(was, _)| was != count);
+        if new && !self.cfg.clipboard.knows_whose() {
+            if self.clip.noticed.as_ref().is_none_or(|(at, _)| *at != count) {
+                self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
+            }
+            if !seen_already {
+                self.clip.stirred.soon = true;
+                return;
+            }
         }
         // Not seen until it's read (or given up on): a busy clipboard is
         // tried again on the next ticks (Mission 05 §1.9).

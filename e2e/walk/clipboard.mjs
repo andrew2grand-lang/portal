@@ -155,18 +155,23 @@ export async function clipboard(t) {
       await system.copy({ files: [file] })
       await until('the other computer has a picture on its clipboard', async () => (await theirs())?.image > 0, 15_000)
     }
+    await goes()
+    await system.copy({ files: [one, two] })
+    const holds = (await system.clipboard()).files.length
+    if (holds !== 2) throw new Error(`the walk’s own copy is ${holds} file(s), not two: that says nothing of Ithmo`)
+    await sleep(2500)
+    if ((await theirs())?.image) throw new Error('two pictures went across by themselves')
     const saw = []
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 12; i++) {
       await goes()
-      await sleep(i * 21)
-      const began = Date.now()
+      await sleep(i * 42)
       await system.copy({ files: [one, two] })
-      const took = Date.now() - began
-      const holds = (await system.clipboard()).files.length
+      const n = (await system.clipboard()).files.length
       await sleep(900)
-      saw.push(`${i}: ${took} ms, holds ${holds}, ${(await theirs())?.image ? 'ONE WENT' : 'stays'}`)
+      saw.push(`holds ${n}, ${(await theirs())?.image ? 'ONE WENT' : 'stays'}`)
     }
-    throw new Error(`diagnosis: ${saw.join(' | ')}`)
+    t.checks.note(`twelve times two files: ${saw.join(' | ')}`)
+    if (saw.some((x) => x !== 'holds 2, stays')) throw new Error(`twelve times two files: ${saw.join(' | ')}`)
   })
   await check('A PNG and a JPEG copied as files over there are pictures on this computer’s clipboard, ready to paste', async () => {
     const shares = (await studio.status()).peers.find((p) => p.paired)?.clip?.mine === true

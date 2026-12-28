@@ -147,7 +147,12 @@ for (const { browser, mode, own, passwords, open } of configs) {
     results.push({ ...which, error: `couldn't start: ${String(e).split('\n')[0]}` })
     continue
   }
-  const open_ = mode === 'normal' || browser === 'Firefox'
+  // (Edge and Chrome mark what's copied in a private window on Windows, and nothing at all on a Mac: it goes there.
+  // Nobody said it must stay)
+  const open_ = mode === 'normal' || browser === 'Firefox' || mac
+  // On a Mac Firefox says no page, whatever is copied, and Safari neither: nothing tells a password from any other
+  // words there. So they aren't among the browsers whose own window is held back, and Help says so
+  const untold = mac && browser === 'Firefox'
   try {
     if (browser !== 'Firefox') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${port}` })
     const p = context.pages()[0] ?? (await context.newPage())
@@ -246,7 +251,7 @@ for (const { browser, mode, own, passwords, open } of configs) {
       await work()
       for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
     })
-    await copied(which, 'address bar, typed words', false, async () => {
+    await copied(which, 'address bar, typed words', untold, async () => {
       // Words that never got there leave the page's address, and then that is what's copied (it goes, and
       // should): so what was copied is read again, and it's done anew, slower
       const instead = []
@@ -271,7 +276,7 @@ for (const { browser, mode, own, passwords, open } of configs) {
       await p.evaluate(() => getSelection().selectAllChildren(document.body))
       await p.keyboard.press(`${HELD}+C`)
     })
-    await copied(which, `${passwords}, writeText`, false, async () => {
+    await copied(which, `${passwords}, writeText`, untold, async () => {
       await p.goto(passwords)
       await p.bringToFront()
       return p.evaluate(() => navigator.clipboard.writeText('hunter22').then(() => 'copied', (e) => `refused: ${e}`))
