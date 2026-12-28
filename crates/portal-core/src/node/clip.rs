@@ -450,7 +450,7 @@ impl Node {
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
-                matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
+                matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. } | Read::Files(_) | Read::Empty).then(|| read_kind(&read));
             // (and the kind of page a browser says it's from: never the page)
             let page = if let Read::Contents { beside, .. } = &read { beside.page.clone() } else { None };
             let parts = Parts::read(&read);
