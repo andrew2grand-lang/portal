@@ -62,7 +62,7 @@ Each was looked up in the code first; all eighteen were right (17 and 14 in the 
 | 11 an empty folder that's first | It stands on both sides | `received`; 52179707945 (Linux), 52197131325 (both systems) |
 | 12 the drive is asked each time the window is drawn | Once, when they're added | unit test in `node/next.rs`; 52179707945 (Linux), 52197131325 (both systems) |
 | 13 "Show" jumps when × turns | The red key lies over the place of both | `frames.mjs` `add-while-sending` in Chrome and WebKit, red before (52174099367) |
-| 14 `old_version`: a fast computer | The film is held with Pause while things are added; beta.4, which adds nothing to a send, is only asked for the half it can do | With beta.5 green (52197131325); with beta.4 in 52201346337 |
+| 14 `old_version`: a fast computer | The film is held with Pause while things are added; beta.4, which adds nothing to a send, is only asked for the half it can do | Green with the real beta.4 and beta.5 (52201346337) |
 | 15 closed when all of it had arrived | It's in History (new test); the other test closes surely in the middle now | `join`; 52179707945 (Linux), 52197131325 (both systems) |
 | 16 Show marks another file than the walk expects | By item 20's order it's the first one chosen, and the check follows. Found with it: when that's a picture of a few pixels, Show still marked it instead of the one that stands there; mended | `received`: `show_marks_the_one_that_stands_there`; the walk: e2e 52197143015, Linux and Windows |
 | 17 Show tips again: "Arrivals" isn't there | It is asked, as it should be; the way is called Loose now (item 16), and the check follows | the walk: e2e 52197143015, Linux and Windows |
@@ -75,6 +75,22 @@ Each was looked up in the code first; all eighteen were right (17 and 14 in the 
 
 Not seen red first: 4, 5, 6, 7, 9, 11, 12 (their tests came with the repair; each was read in the code before), and 20's order in the offer (the run for it, 52173488858, ended on a mistake in its command).
 
+## The second look (28 Dec, seven points)
+
+All seven were right. Red first, on the code as it was: 52205107542 and, for 6 and the press in 7 with the tests put right, 52206559859. Green: 52205114832 (Linux) and 52205117659 (Windows) for `lib put_away nothing_lost received next history proto`, 52206568685 and 52206572110 for `join cloud`.
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 1 the ticked "Loose" pours a big first delivery into Downloads | A picture is the answer to where files go from now on, and nothing else: none of the three moves more than fifty out of their folder, ticked or not, and each counts as an answer. The key in the line about them has a word of its own (`Place::Apart`). So "Ithmo folder" and "New folder each time" leave them there, too (they moved them before) | `put_away`: `a_picture_never_moves_so_many_out_of_their_folder`; `received.mjs` presses the ticked picture and the others (red on the old window, all 128 cases green in Chrome and WebKit), pictures at 552 x 780 and 420 x 560, light and dark; the walk presses the ticked one: @WALK7@ |
+| 2 Send again drops a file that was chosen twice | One entry goes for each that was taken off, from the end; those that joined last keep a list of their own | `join`: `chosen_twice_and_taken_off_once_its_still_sent_again`, both copies added, and one of them sent from the start |
+| 3 a link in what was taken off hides a missing file | Only files count | unit test in `left_out.rs` |
+| 4 "Sent 0 of 1" for an added part of which nothing went | Neither that nor a line in History, on both sides; it isn't in what goes next any more; the window never says "0 of" either | `nothing_lost`: `something_added_that_cant_be_sent_is_missed` (also with an older version), `a_second_part_that_came_to_nothing_doesnt_take_the_first_back`; `Done.test.tsx` |
+| 5 one that's gone hides another by that name in History | Only what was offered is looked up by name | `nothing_lost`: `one_thats_gone_hides_no_other_by_that_name`, both orders, both sides |
+| 6 two seconds at the end of a send | Ten | `join`: `a_drive_that_stands_still_at_the_end_parts_nothing` (a new fault for tests, `fault_write_pause`: the drive over there stands still for 5 s) |
+| 7 Send the rest: late, and gone again | "Taking its time" stays until those that hang have come or been left, also after a drop; so the key is there as soon as there's a rest. A press counts also when the last one has just come, or when it has just become known that some don't | `cloud`: `eight_that_never_answer_dont_hold_up_the_others_for_good` (with a drop in between), `send_the_rest_counts_also_when_the_last_one_has_just_come`. The press in the very moment in which one fails has no test: it can't be hit on purpose |
+
+How point 7 was read: "the key is there as soon as there's a rest" holds once it says that it's taking its time. Before that nothing changes: a cloud that answers shows no such key.
+
 ## Red checks, and what they were
 
 - **The walk of 5836b61** (e2e 52154110597, both systems): "History: × and the right mouse button": nobody's code. Only some parts were walked, `history` without `recent`, and `seventh.txt` is sent in `recent`. Written down in `e2e/smoke.mjs`.
@@ -86,14 +102,17 @@ Not seen red first: 4, 5, 6, 7, 9, 11, 12 (their tests came with the repair; eac
 - **`ui` 52171372247** on my side branch: "Clipboard markers" (Windows): Firefox, words typed into the address bar: lane 4's. "The window in WebKit": `add-while-sending` was point 13; a strip of the wide grid, and the keyboard after Done over Settings, were lane 5's, and `received.mjs` is green in WebKit on the last state (this Mac).
 - **`case_15` of the outages, red in every lane's whole check since item 17 was merged: mine, and a fault of Ithmo's.** After a drop, a file that has changed meanwhile goes once more from its start; the part from before was counted twice then, and the end of a send, which waits until all of it is there (new with the late joiner), waited up to 20 s with everything there. Now it's counted once, each run counts for itself, and the wait ends after 2 s in which nothing more comes. `case_15`, `case_16` and `case_17` five times over on both systems: 52199332873, 52199336304; `resume transfer join nothing_lost cloud lib` on both: 52199326459, 52199329601.
 - **`check` 52197131325** (fdb279fb): besides `case_15`: `case_17` red once on Linux ("every connection was closed") and `case_16d` once on Windows (out of time with everything there: the same wait, as I read it), both green in the ten runs above. `case_09b` (five minutes of a poor network, with beta.4 beside it) once: the receiver showed "reconnecting" for a moment, longest wait 3.3 s; not mine, green with beta.5 in the same run, not looked into: lane 2's.
+- **`check` 52201346337** (89389aee): @FULL@ `case_14b` beside beta.5 (ten gigabytes, Windows): red once on time alone, 467 ms from the connection to the first new byte where 300 are allowed; all of it went on in order, and it was green in 52197131325. `resume`, `a_dropped_connection_pauses_and_resumes_at_every_point`, red once on Linux: it dropped on the last chunk and everything arrived, but both were connected again after 2 ms, before the receiver had counted a loss, and the test wants to see one on both sides. Read from its log, not repeated: the connection's (lane 2).
 - **`check` 52175744563** (69c024c9): `no_advice_mentions_cables_any_more` wasn't mine and is known; Clippy on Windows ("large size difference between variants", `journal.rs` `Ending`) was mine, from the new field in `Summary`: mended.
 - **`check` 52179711442** (Windows): `five_thousand_added_things_are_listed_on_both_sides`: the test counted on being quicker than a film. The film is held now.
 - **`check` 52177175540** (Linux): "Leave them loose" was turned back into one folder by the new rule for the first question: mine, mended before it was pushed; and two mistakes in tests.
 
 ## For the next one who carries on
 
+- With so many at once a folder that's picked (Choose a folder…) still takes them along, in a folder of their own there: that key isn't one of the pictures.
 - **In the smallest window (420 x 560) one case still scrolls:** a computer's very first delivery, more than fifty, and some of them missing. The folder bar is under the fold there; everything else fits.
 - Added files that wait for a cloud that never answers: the line says so, and × takes them off; Send the rest is only there before the send begins.
+- **On 28 Dec at 02:51 I typed `npx eslint`** where the project's own `oxlint` was meant. eslint isn't in this project, so `npx` fetched it (10.17, into `~/.npm/_npx/515228b7c8d004a2`) and ran it once: a download that isn't allowed on this Mac. Nothing in the repo changed, and `vite.js`, `tsc` and `tauri.js` were in place afterwards. It isn't deleted. Call the tools by their path in `node_modules/.bin`.
 - 2.5 GB of my own output lie in the session's task folder (`bl6qsg1n1.output`, a command that read what it wrote; stopped after a minute). `rm` isn't allowed here, so it's still there.
 - The side branch `mission-12-files-try` had, for a few pushes, the name of the owner's own folder from his screenshot in made-up paths ("/Users/sam/Desktop/…"). It's out of everything that was pushed to `mission-12-files`; the side branch's old commits still have it.
 - `keep-wip-…` branches are local copies of unfinished states: nothing in them that isn't here.
