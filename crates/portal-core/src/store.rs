@@ -48,6 +48,10 @@ pub enum Many {
 pub struct Settings {
     pub device_name: String,
     pub receive_dir: PathBuf,
+    /// The folder somebody chose for what arrives (Mission 12 §16): the Ithmo folder is made in it, and `receive_dir` is
+    /// one of the two. None: it's Downloads; or it was chosen before 0.6.0-beta.6, and `receive_dir` is all there is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_dir: Option<PathBuf>,
     /// Skip .DS_Store, Thumbs.db and other OS junk (on by default).
     pub skip_junk: bool,
     /// Download updates by themselves and offer a restart (on by default).
@@ -116,6 +120,7 @@ impl Default for Settings {
             device_name: portal_sys::host::computer_name().unwrap_or_else(|| fallback_name.into()),
             // New installs: straight into Downloads (Mission 05 §4)
             receive_dir: downloads_dir(),
+            chosen_dir: None,
             skip_junk: true,
             auto_update: true,
             test_builds: false,

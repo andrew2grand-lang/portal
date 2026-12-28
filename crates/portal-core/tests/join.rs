@@ -310,7 +310,8 @@ async fn reopened(node: TestNode, next: Option<Vec<u8>>) -> TestNode {
 async fn closed_after_they_joined(sender: bool, old_queue: bool) {
     let mut two = Two::new().await;
     two.film().await;
-    two.add(vec![two.file("a.bin", 6 * MB), two.file("b.bin", 6 * MB)]).await;
+    // (so much that it's surely in the middle when it's closed, also on a slow computer)
+    two.add(vec![two.file("a.bin", 6 * MB), two.file("b.bin", 24 * MB)]).await;
     two.mac.wait_for("they wait", |s| s.next.len() == 1 && view(s).added.is_some_and(|a| a.bytes > 0)).await;
     // (it's saved in its own time: on a busy Windows that takes longer)
     let mut queue = Vec::new();
@@ -331,6 +332,20 @@ async fn closed_after_they_joined(sender: bool, old_queue: bool) {
     two.both_done().await;
     tokio::time::sleep(1200 * MS).await;
     two.arrived(&["film.mov", "a.bin", "b.bin"]);
+}
+
+/// Closed in the very moment in which all of it was there: it's in History when Ithmo opens again, and the Mac hears
+/// that it arrived. (The screen is empty: nobody was there to be asked anything.)
+#[tokio::test]
+async fn closed_when_all_of_it_was_there_its_in_history() {
+    let mut two = Two::new().await;
+    two.mac.core.send(&two.pc.id().await, vec![two.file("notes.txt", 5000)]).await.unwrap();
+    two.pc.wait_for("received", done).await;
+    two.pc = reopened(two.pc, None).await;
+    let history = two.pc.core.history().await;
+    assert_eq!((history.len(), history[0].files, &*history[0].items[0].name), (1, 1, "notes.txt"));
+    two.mac.wait_for_within(LONG, "sent", done).await;
+    two.arrived(&["notes.txt"]);
 }
 
 #[tokio::test]
@@ -681,6 +696,31 @@ async fn while_its_sent(by_the_receiver: bool, folder: bool) {
     assert_eq!((history.len(), history[0].items.len(), history[0].missed), (1, 2, 0), "{history:?}");
 }
 
+/// Taken off, and then all of it is cancelled: Send again sends the rest, and not what was taken off.
+#[tokio::test]
+async fn what_was_taken_off_isnt_sent_again() {
+    for joined in [false, true] {
+        let mut two = Two::new().await;
+        let tid = two.film().await;
+        two.add(vec![two.file("a.mov", 30 * MB), two.file("b.mov", 31 * MB)]).await;
+        let there = |s: &Snapshot| if joined { added(s).joined.len() == 2 } else { added(s).things.len() == 2 };
+        let a = added(&two.mac.wait_for_within(LONG, "they're there", there).await);
+        let a = if joined { &a.joined[0] } else { &a.things[0] };
+        assert_eq!(a.name, "a.mov");
+        two.mac.core.take_off(tid, Some(vec![a.id])).await.unwrap();
+        two.mac.cancel().await;
+        let cancelled = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Cancelled);
+        two.mac.wait_for("cancelled", cancelled).await;
+        two.pc.wait_for("cancelled there", cancelled).await;
+        two.mac.send_again().await.unwrap();
+        let again = |s: &Snapshot| s.transfer().is_some_and(|t| t.id != tid && !t.items.is_empty());
+        let s = two.mac.wait_for_within(LONG, "once more", again).await;
+        let names: Vec<_> = view(&s).items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, ["film.mov", "b.mov"], "joined: {joined}");
+        two.mac.cancel().await;
+    }
+}
+
 #[tokio::test]
 async fn one_thats_just_being_sent_can_be_taken_off() {
     for by_the_receiver in [true, false] {
@@ -773,8 +813,11 @@ async fn taken_off_with_an_older_version_there_is_no_fault() {
 #[tokio::test]
 async fn five_thousand_added_things_are_listed_on_both_sides() {
     let mut two = Two::new().await;
-    let tid = two.film().await;
     let many: Vec<PathBuf> = (0..5000).map(|n| two.file(&format!("many/IMG_{n:04}.jpg"), 10)).collect();
+    let tid = two.film().await;
+    // (the film is held meanwhile: a slow computer takes longer to list so many than it does to send that)
+    two.mac.core.pause(tid).await;
+    two.pc.wait_for("it's held", |s| view(s).phase == TransferPhase::Paused).await;
     two.add(many).await;
     let all = |s: &Snapshot| added(s).things.len() == 5000;
     two.mac.wait_for_within(LONG, "listed here", all).await;

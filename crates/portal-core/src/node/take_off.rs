@@ -335,6 +335,14 @@ impl Node {
         for j in t.added.joined.iter_mut().filter(|j| items.contains(&j.item)) {
             j.off = whose.contains(j.thing.name.as_str());
         }
+        // Send again doesn't bring them back
+        let from = planned.sources();
+        let gone: Vec<&std::path::Path> = whose.iter().filter_map(|name| from.get(name).copied()).collect();
+        let stays = |path: &std::path::PathBuf| !gone.contains(&path.as_path());
+        t.paths.retain(stays);
+        if let Some(joined) = &mut t.joined {
+            joined.paths.retain(stays);
+        }
         let rest = Arc::new(rest);
         t.planned = Some(rest.clone());
         let (journal, internal, state) = (self.journal.clone(), self.internal_tx.clone(), t.to_save(&rest));
