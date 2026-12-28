@@ -6,7 +6,7 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 
 | Item | State | Cause (file and line) | Proof (test, run, what it was tried on) |
 |---|---|---|---|
-| 24 passwords from browsers | built; real browsers on GitHub's Windows agree; **the Mac run is ready for the main session** | `clip.rs` `gate` knew two things only: a private mark, and a list of password apps. Edge marks nothing on its page with the passwords, and Chrome nothing in its own window | see below |
+| 24 passwords from browsers | built; the real browsers on GitHub's Windows and Mac agree, with what can't be told on a Mac (point 15) | `clip.rs` `gate` knew two things only: a private mark, and a list of password apps. Edge marks nothing on its page with the passwords, and Chrome nothing in its own window | see below |
 | 38 the pop-up always dark | built; the checks and the walk hold it now | `popup/mod.rs` asked `effective_dark` and the page asked the computer; both are gone, and its colours stand once in `tokens.css` | `windowConfig.test.ts`, `tokens.test.ts`; `scripts/popup.mjs` "always dark: the same picture, dot for dot" (light and dark computer, and a change while it's up); `walk/popup.mjs` with Ithmo light and dark |
 | 25 60 px above | built | `popup/place.rs` `ABOVE` was 48 | `place.rs` test; `walk/popup.mjs` measures it on the real desktops, with the taskbar and the Dock shown and hidden. 125 and 150 %: the number is in logical pixels, the walk runs at 100 % |
 | 3 an old copy goes again by itself | built | proved: `node/clip.rs` `next_look` looked only once a second after two quiet minutes. The dictated words, private and there for half a second, came and went between two looks; what was there before them came back, counted as a new copy, and went out again. The second way, the PC's log of 26 December (three times): Copy on Received puts a file there with its picture beside it, a dictation app puts back only the picture, and `node/before.rs` compared the whole copy | `tests/dictation.rs`: `an_old_copy_never_goes_again_because_somebody_dictates_after_three_quiet_minutes`, `a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating`, `dictated_words_that_stay_a_little_longer_arent_said_either` (all failed first: on this Mac at 18:24, the last one in run 52150776853); on GitHub's Windows `real_clipboard_tells_of_every_copy`, `real_clipboard_a_picture_put_back_without_its_file_is_the_same_one` |
@@ -36,23 +36,21 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 - **The rule**, in one function: `held_back` in `crates/portal-sys/src/clipboard/browser.rs` (which app, what's beside the copy, which text: private or not, and the words for the log).
 - **Two leaks found on the way:** a password without a mark that a dictation app puts back, or that comes out of Windows' clipboard history,
   is a plain text from another app by then. `node/before.rs` remembers the last 32 that were held back, by their fingerprints.
-- **For the Mac run:** `mac.yml` has it as a step of `look-mac` (Chrome, Edge, Firefox and Safari); its table is in the step's log, the
-  names of all formats in the artifact `browser-markers-mac`. It ends red if a copy goes or stays that shouldn't. What Firefox puts there on a Mac
-  isn't known before that; until then Firefox on a Mac is as it was (it marks its own Copy password).
+- **On a Mac** (`look-mac` in `mac.yml`, run 52210645271): Chrome and Edge as on Windows, but private windows mark nothing there. Firefox and Safari say no page for anything, so a password from them goes like any other text.
 - **What can't be told:** a password on a web page; on a Mac, one from Chrome's own window when another app is in front within half a second
   (macOS doesn't say who copied, only who is in front, and Ithmo asks nothing more about the desktop, DECISIONS 657).
 
 ### Line by line against the brief: what isn't proved the way it's worded there
 | Item | *Prove* of the brief | How far it is |
 |---|---|---|
-| 24 | every way Chrome, Edge and Brave offer to copy a password, on both systems | the pages and the address bar in the real browsers on Windows; the password keys themselves with the same clipboard made up (a browser asks for the computer's password first, Brave isn't there); **the real browsers on a Mac: with the first Mac run**; the rest is the owner's step 4 |
-| 3 | a private copy of 0.4 s after three quiet minutes; the budget for doing nothing (§5) | the first in two cores, on both kinds of clipboard; the budget on Windows by `e2e/idle.mjs`, **on a Mac with the first Mac run** |
+| 24 | every way Chrome, Edge and Brave offer to copy a password, on both systems | the pages and the address bar in the real browsers on Windows; the password keys themselves with the same clipboard made up (a browser asks for the computer's password first, Brave isn't there); the real browsers on a Mac too, but for what Firefox and Safari never say (point 15); the rest is the owner's step 4 |
+| 3 | a private copy of 0.4 s after three quiet minutes; the budget for doing nothing (§5) | the first in two cores, on both kinds of clipboard; the budget on Windows by `e2e/idle.mjs`, **on a Mac not measured yet** |
 | 11 | one pop-up for a send to three computers, in the walk | three computers in `tests/news.rs`; the walk has two others, so there it's "To Studio and Attic" |
 | 11 | with Ithmo in front none, pop-ups off none, both ways, two computers | the walk on Windows; two computers in `several.mjs` (its first run named them the other way round: mended, runs again with the whole walk) |
 | 25 | 60 px at 100, 125 and 150 % | on real Windows at 100 % (GitHub's computers have no other scale); 125 and 150 % by the numbers, `popup/place.rs` |
 | 28 | the bookmark, Copy and × never open a row | there's no × on these rows; bookmark and Copy are tried |
 | 19 | a HEIC, one over the limit, two pictures and a PDF, on real clipboards | PNG and JPEG on real clipboards, both ways round; the others in two cores (a HEIC on a Mac only: Windows treats it as a file) |
-| 38, 25, 11, 39, 23 | on both systems | Windows by the walk; **the Mac's walk with the first Mac run** |
+| 38, 25, 11, 39, 23 | on both systems | both by the walk (Mac: 52210645271) |
 
 ### The independent review (14 points), and what became of each
 | Point | Was it right | What there is now | Test, red first in run 52163358085 where it says so |
@@ -99,18 +97,29 @@ before and after somebody has allowed it. Says it no although it's allowed, one 
 ### What the first Mac run and the full walk found (points 7 to 12)
 | Point | Whose fault | What there is now | Proof |
 |---|---|---|---|
-| 7 ordinary copies are "maybe a password" on a Mac | **Ithmo's.** While sharing was paused, or its switch off, Ithmo didn't look at all, so every copy was "from before Ithmo looked", and plain words with nothing beside them (what any app may write) were held back. The same after turning a switch on | on a Mac the change number is watched during a pause too, and which app is in front when it changes; nothing is read. A copy from Chrome's own window still asks. Where nobody knows, the note says "Ithmo didn't see where it was copied." and not "in the browser" | `send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_on_a_mac` (red first: run 52179593342; green: 52196924067); **waits for the second Mac run**: `clipboard` in the walk |
+| 7 ordinary copies are "maybe a password" on a Mac | **Ithmo's.** While sharing was paused, or its switch off, Ithmo didn't look at all, so every copy was "from before Ithmo looked", and plain words with nothing beside them (what any app may write) were held back. The same after turning a switch on | on a Mac the change number is watched during a pause too, and which app is in front when it changes; nothing is read. A copy from Chrome's own window still asks. Where nobody knows, the note says "Ithmo didn't see where it was copied." and not "in the browser" | `send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_on_a_mac` (red first: run 52179593342; green: 52196924067); on the real Mac "Send clipboard sends it once, also while nothing goes by itself" green in 52210645271; the rest of it is point 13 |
 | 8 pictures, "Too big…" | the same one: the check that failed left sharing paused, and everything after it failed | a check that fails turns it on again | as 7 |
-| 9 the shortcut's check | the walk's: a window went while macOS counted them ("Invalid index") | they're counted anew | **waits for the second Mac run** |
+| 9 the shortcut's check | the walk's: a window went while macOS counted them ("Invalid index") | they're counted anew | green in the second walk on the real Mac (52210645271) |
 | 10 "51 files arrived" | the walk's: `arrives()` looked for them loose | it looks in their folder, too | both green in the walk on Windows (run 52199445523) |
-| 10 the page after the pop-up was pressed | **Ithmo's.** A Mac draws nothing while its window is closed: the page stood at the start of its fade, and whoever opened the window saw "Send to…" go | it's there at once. (Only over a page that's kept, Settings or the Shelf left open, does it still fade: that one would lose what was typed) | `received.mjs` "a page that's turned while nobody sees the window…", red first in WebKit and Chrome, green in both, with all 126 cases of that script in Chrome; **on the real Mac with the second run** |
+| 10 the page after the pop-up was pressed | **Ithmo's.** A Mac draws nothing while its window is closed: the page stood at the start of its fade, and whoever opened the window saw "Send to…" go | it's there at once. (Only over a page that's kept, Settings or the Shelf left open, does it still fade: that one would lose what was typed) | `received.mjs` "a page that's turned while nobody sees the window…", red first in WebKit and Chrome, green in both, with all 126 cases of that script in Chrome; green on the real Mac in 52210645271 |
 | 11 a pop-up gone after 156 ms | **Ithmo's**: "arrived" waits up to 2.2 s for the bar in the window, and nobody asked then whether the delivery was still there. In the walk the failed check before it ("51 files", dark) had put its own away, so that one's message came up during the next check, always the same one, and went with the core's next state: 156, 161 and 163 ms in three walks. Somebody meets it who puts a delivery away within two seconds and goes on in another program | what's put away in that time is never said | `stage.rs` `a_delivery_thats_put_away_before_its_bar_is_full_is_never_said` (red without its line: run 52199192639; green: 52197784441), and in the real app the walk's new check "Put away before its bar is full": without the repair a pop-up came 1.9 s after it was put away (run 52203940013), with it none (52203547107) |
 | 12 "Send anyway sends that copy" | the script's: the page never began (before anything was pressed), which `overlap.mjs` and `frames.mjs` know of GitHub's Windows | it's said, and loaded once more | `window-note.mjs`, its 50 cases green in Chrome here (the reload itself has had no occasion yet) |
+
+### The second Mac run (points 13 to 15)
+| Point | Whose fault | What there is now | Proof |
+|---|---|---|---|
+| 13 an ordinary copy is still "maybe a password" during a send or a receive | **Ithmo's**: Send clipboard was pressed sooner than the next look (40 ms after the copy, with Ithmo in front), and that counted as "from before Ithmo looked". Nothing to do with the transfer | what's newer than the last look is half a second old at most, and belongs to the app in front | `send_clipboard_sends_what_an_ordinary_app_copied…`, "at once" (red first: run 52217599386; green: 52217848640 Linux, 52217851650 Windows); **on the real Mac not tried yet with the repair** (GitHub had no Mac free: 52220786743) |
+| 14 two pictures went across by themselves | **the walk's**: its script was over before the second file was on the clipboard. On a real Mac 24 times: 11 times the clipboard held one file, and exactly then one picture went; 13 times two, and nothing did (run 52217525363) | the script stays until both are there, and the check looks at its own copy first | the 24 copies show the cause; **the mended script hasn't run on a Mac yet** |
+| 15 the browsers of a real Mac (52210645271, 69 ways) | nobody's: Chrome and Edge, normal windows, all right. Firefox and Safari say no page for anything there, and private windows of Chrome and Edge mark nothing | nothing in the rule. The check expects of each system what's really there; Help says it on a Mac ("Passwords from web pages, Safari and Firefox go."), and the README no longer promises private windows there | `help.test.ts` (3,000 letters, the limit); the check with the next `look-mac` |
+
+**Found on the way, a commit of its own (`On a Mac a copy is read once it's all there`), and not the cause of 14:** a Mac's number goes up when an app begins to copy, and nothing says when it's done. A look in
+between found words without the mark that makes them private, or the first of two files. It's read 0.1 s after it was first seen now, as on Windows, and belongs to the app in front at first sight. Red first:
+`a_copy_thats_still_being_written_is_read_once_its_all_there` (52217599386). It can be taken out by itself.
 
 **Not mended, on purpose**
 - 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
 - 6: somebody copies a password in an app on a Mac, leaves it on the clipboard and dictates into the same app: "Not shared" comes once for it. Nothing on a Mac tells that from a second password copied there.
-- 3, left out because their names are a guess, or another program could have them: Whale (Windows), Yandex on Windows (its program is called `browser.exe`), DuckDuckGo, Thorium on a Mac. **Firefox, LibreWolf, Waterfox, Floorp and Zen on a Mac wait for the Mac run**: if they don't say the page there, everything copied from them would be held back. After it: one line each in `BROWSERS`.
+- 3, left out because their names are a guess, or another program could have them: Whale (Windows), Yandex on Windows (its program is called `browser.exe`), DuckDuckGo, Thorium on a Mac. **Firefox and what's made of it, and Safari, stay out on a Mac**: they say no page for anything there, so everything copied from them would be held back (measured on 28 December).
 
 ## Decisions (the main session numbers them in DECISIONS.md)
 - 24: Firefox on Windows is told apart the same way as Chromium's browsers | it says the page for every copy from one (measured)
@@ -145,19 +154,20 @@ before and after somebody has allowed it. Says it no although it's allowed, one 
 - 28: pictures have no bookmark, though the drawing shows one | the Shelf keeps text only
 - 28: the words "An image" stay | they are the copy's name in Details and History too
 
-## For the main session's Mac run
-- **24:** the step `browser-markers` of `look-mac` (Chrome, Edge, Firefox, Safari; also words from a PDF). If Firefox's rows say a page, its bundle ids go into `BROWSERS` (`browser.rs`): `org.mozilla.firefox`, `app.zen-browser.zen`, `net.waterfox.waterfox`, `io.gitlab.librewolf-community.librewolf`. If they don't, it stays as it is.
-- **23, 11, 39, 38, 25:** `popup` in the walk: "sent" and "arrived" with another program in front, Ithmo in front (none), pop-ups off, both ways with the window coming forward, Received at once; and `several`: one message to two computers.
-- **18, 19, 28:** `clipboard` in the walk: Send clipboard during a send and a delivery, a PNG and a JPEG copied as files in both directions, a row that opens, the bookmark and its red Remove.
-- **3:** `idle.mjs` with `mac`: twice a second the change number has to stay inside the budget.
+## What the real Mac has shown (walk 52210645271, 28 Dec)
+- **11, 23, 25, 38, 39:** every check of the pop-up green: "sent" and "arrived" with another program in front, none with Ithmo in front, the window coming forward, Received at once, one message for two computers, 51 files, nothing said of what was put away.
+  "Wants to send" was there after 0.09 to 0.11 s, "arrived" with the window closed after 0.10 and 0.16 s.
+- **7, 18, 19, 28:** the clipboard's part green but for points 13 and 14; the shortcut and the menu beside the clock too.
+- **24:** the browsers, point 15.
+- **Not measured there:** what doing nothing costs (`idle.mjs` with `mac`): twice a second the change number, also while sharing is paused.
 
-## Where the branch stands (28 Dec)
-- On the merged state (with `mission-12-all` e093d0a5): the app's tests, Clippy on the core, the outage table and the real Windows clipboard green in run 52202384444; the pop-up's part of the walk on Windows 53 checks, none to look at (52203547107); Linux 53, none (52202394948); 1,304 unit tests here.
-- The clipboard's part of the walk on Windows was last run before that merge: all of it green (52199445523). After it the full walk of `mission-12-all` has it.
-- One walk on Linux stood still on History after "Copy the download link" (52199445523), and the next ones didn't: a press that came when the note had just gone, most likely. Not looked into further.
+## Where the branch stands (28 Dec, 05:20)
+- With `mission-12-all` 65d1c15d in it: the core on Linux (lib 342, clipboard 52, dictation 15, news 11, join 28, next 10: run 52217848640) and on Windows (lib 341, clipboard 52, dictation 15, news 11: 52217851650); Clippy and the real Windows clipboard (52220943280);
+  the walk's parts of this lane on Windows 105 checks and on Linux 53, none to look at (52220793558); 1,314 unit tests here.
+- Red on the way and not of this lane, both on Windows and once: `join.rs` `closed_and_opened_again_after_they_joined` stood still at 3 of 25 MB for 10 s (52217851650; alone 5 of 5 green, 52220475172); `launch.rs`, one restart of 34 took 7.1 s and not 5 (52220943280).
 
 ## Not proved when this was written (28 Dec)
-- **On a real Mac**: points 7 to 10; whether `access` says no for a folder nobody has allowed yet, and yes afterwards (item 19, Downloads); the browsers there, Firefox's family among them; the walk's `popup`, `several` and `clipboard`; what doing nothing costs there, now also while sharing is paused (twice a second the number, as when it isn't).
+- **On a real Mac**: points 13 and 14 with their repairs (`gh workflow run e2e.yml --ref mission-12-clipboard-try-mac -f mac=true -f trial=true -f only="welcome looking pairing clipboard"`, about four minutes: it copies the two files twelve more times); whether `access` says no for a folder nobody has allowed yet, and yes afterwards (item 19, Downloads: `Places::saved_in`); what doing nothing costs there.
 - `wifi.rs`, `a_slow_link_with_latency_is_used_at_close_to_full_speed`, not of this lane: red once on Windows inside the full check (13.9 and 13.1 of 16 MB/s, 14.4 wanted, run 52167536735), green by itself there and on Linux (runs 52170572698, 52170575533). Why it was slow isn't known.
 
 ## Needs the owner
@@ -169,4 +179,4 @@ before and after somebody has allowed it. Says it no although it's allowed, one 
 - Everything is in this branch; nothing of this lane is under way. The try branch `mission-12-clipboard-try` can go once Mission 12 is done.
 - One test file of the core alone: `gh workflow run check.yml --ref <branch> -f only="clipboard:sharing_was_off dictation" [-f where=windows-latest] [-f times=5]`. The app's own tests (`src-tauri`) run only in the full check, job `windows-app`.
 - One way of copying alone, many times: `WAYS='address bar' TIMES=10 node scripts/browser-markers.mjs`, on GitHub's computers only (it copies to the system's own clipboard).
-- After the second Mac run: Firefox's bundle ids go into `BROWSERS` if its rows say a page (see "For the main session's Mac run"); if a picture in Downloads makes macOS ask by itself, `Places::saved_in` has to go, and Send clipboard opens that place as on the Desktop.
+- If a picture in Downloads ever makes macOS ask by itself, `Places::saved_in` has to go, and Send clipboard opens that place as on the Desktop.
