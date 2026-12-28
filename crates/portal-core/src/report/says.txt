@@ -35,7 +35,6 @@ net The network changed
 net Woke from sleep
 net going to sleep
 net awake for a moment; only what waits goes out
-net stood still for {n} s; looking at every connection
 net the system doesn't tell of {words}: {words}
 outage {computer}: {words}
 
@@ -446,7 +445,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
 + its speed isn't told
-+ the same more time times so far over
++ the same more times so far in ten minutes
 + whoever is on it knows the transfer
 # (why something that was added goes on its own)
 + its version can’t take them into this one person is asked first they couldn’t join before

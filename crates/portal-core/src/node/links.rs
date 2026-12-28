@@ -111,9 +111,6 @@ const CLOSING: Duration = Duration::from_secs(3);
 /// A Mac that's awake only for a moment sends a connection that nothing waits
 /// for away after this long (shorter than what counts as a connection: `effort`).
 const MOMENT: Duration = Duration::from_millis(1500);
-/// Before it's shown as there, something can be pressed for it, once it has been heard from after this
-/// long: longer than that moment, and than the three seconds that another one is awake for.
-const ARRIVING: Duration = Duration::from_secs(3);
 /// An offer is said to wait for an answer after this long (§3.1).
 const UNANSWERED: Duration = Duration::from_secs(1);
 
@@ -158,10 +155,6 @@ pub(super) struct Lane {
     goodbye: Option<ByeWhy>,
     /// …and when it said goodbye last.
     went: Option<(ByeWhy, Instant)>,
-    /// That goodbye is from before this Ithmo was started.
-    before: bool,
-    /// Somebody pressed Disconnect there.
-    left: bool,
     /// Why it isn't there, as last shown.
     why: Option<WhyAway>,
     /// What happened since nothing comes from it any more, for the log.
@@ -362,9 +355,8 @@ impl Node {
             return;
         }
         if !self.leads(&id) {
-            // The one that decides says which link this one takes the place of. (It may have
-            // closed by now: both sides close theirs, and links have no order between them)
-            if link.info().name != about && self.knows(&id, about) {
+            // The one that decides says which link this one takes the place of
+            if self.other_links(&id, link.id()).iter().any(|l| l.info().name == about) {
                 self.lanes.entry(id).or_default().kin = Some(link.id());
             }
             return;
@@ -487,19 +479,16 @@ impl Node {
         lane.since = Some(Instant::now());
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
         (lane.said_deaf, lane.off, lane.dropped, lane.kin) = (false, None, None, None);
-        let pressed = std::mem::take(&mut lane.left);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
-        // Shown as away: it has to stay first, unless something waits for it, or somebody
-        // has just pressed Connect there
-        let away = self.reach.is_unreachable(id) && !under_way && !pressed;
+        // Shown as away: it has to stay first, unless something waits for it
+        let away = self.reach.is_unreachable(id) && !under_way;
         lane.hidden = away.then(|| lane.hidden.unwrap_or_else(Instant::now));
         if away {
             link.watch_closely(true); // (one that goes silent again within the five seconds hasn't stayed)
         } else {
             lane.goodbye = None;
             self.reach.connected(id);
-            self.store.set_went(id, None);
         }
         self.came_back(id, link, None);
         let lane = self.lanes.entry(id.clone()).or_default();
@@ -541,20 +530,12 @@ impl Node {
         self.wants_link(id) && (just_now || dropped)
     }
 
-    /// It's connected, and not shown as there yet (`STAYS`).
-    pub(super) fn arriving(&self, id: &DeviceId) -> bool {
-        let since = self.lanes.get(id).filter(|l| l.off.is_none()).and_then(|l| l.hidden);
-        let Some((link, since)) = self.link_for(id).zip(since) else { return false };
-        since.elapsed() >= ARRIVING && !silent(&link) && link.heard_since(since + ARRIVING)
-    }
-
     /// Shown as there from now on: it has stayed, something is under way with
     /// it, or a person has pressed something for it.
     pub(super) fn show_now(&mut self, id: &DeviceId) {
         if let Some(lane) = self.lanes.get_mut(id).filter(|l| l.hidden.is_some()) {
             (lane.hidden, lane.goodbye) = (None, None);
             self.reach.connected(id);
-            self.store.set_went(id, None);
             self.dirty = true;
             if let Some(link) = self.link_for(id).filter(|_| self.lanes.get(id).is_some_and(|l| l.settling.is_none())) {
                 link.watch_closely(false);
@@ -571,14 +552,10 @@ impl Node {
             self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.hidden?))).collect();
         for (id, since) in hidden {
             let Some(link) = self.link_for(&id) else { continue };
-            if self.under_way_with(&id) {
-                self.show_now(&id);
-            } else if silent(&link) {
+            if silent(&link) {
                 self.lanes.entry(id).or_default().hidden = Some(Instant::now());
             } else if since.elapsed() >= STAYS && link.heard_since(since + STAYS) {
                 self.show_now(&id);
-            } else if since.elapsed() >= ARRIVING {
-                self.dirty = true; // (the window hears of it: `arriving`)
             }
         }
     }
@@ -619,9 +596,10 @@ impl Node {
         }
         lane.heard = lane.heard.max(heard);
         lane.limit = Some(link.quiet_limit());
-        // (only what it said: 0.6.0-beta.4 says bye without a reason whenever it closes a connection,
-        // and what a newer version may have for a reason isn't known here)
-        let mut said = link.goodbye().flatten().filter(|why| *why != ByeWhy::Other);
+        // An older version says goodbye without a reason when it quits. (That it
+        // goes to sleep it never says.)
+        let without = (!link.info().can_move).then_some(ByeWhy::Closed);
+        let mut said = link.goodbye().and_then(|why| why.or(without));
         match said {
             Some(why) => lane.went = Some((why, Instant::now())),
             // (let in while it was closing: `CLOSING`)
@@ -631,9 +609,6 @@ impl Node {
         // (one that never got onto the screen: what it said before still stands)
         let hidden = lane.hidden.is_some();
         lane.goodbye = said.or(lane.goodbye.filter(|_| hidden));
-        if said.is_some() {
-            lane.before = false;
-        }
         let (goodbye, since) = (said.is_some(), lane.heard.unwrap_or_else(Instant::now));
         let shown = lane.off.is_none() && !hidden;
         if alone {
@@ -643,7 +618,6 @@ impl Node {
             self.went_away(id, since);
             if goodbye {
                 self.went_with_goodbye(id);
-                self.store.set_went(id, said);
             }
         }
         goodbye
@@ -682,19 +656,6 @@ impl Node {
         (said.elapsed() < DEAF_FOR).then_some(quiet)
     }
 
-    /// Somebody pressed Disconnect there: that's why it isn't there, and nothing has to be waited for.
-    pub(super) fn left(&mut self, id: &DeviceId) {
-        self.lanes.entry(id.clone()).or_default().left = true;
-        self.reach.gone(id);
-        self.dirty = true;
-    }
-
-    /// What it said last, before this Ithmo was started.
-    pub(super) fn went_before(&mut self, id: &DeviceId, why: ByeWhy) {
-        let lane = self.lanes.entry(id.clone()).or_default();
-        (lane.goodbye, lane.before) = (Some(why), true);
-    }
-
     /// Its last word was goodbye: asleep, or closed there.
     pub(super) fn said_goodbye(&self, id: &DeviceId) -> Option<ByeWhy> {
         self.lanes.get(id).and_then(|l| l.goodbye).filter(|_| !self.seen(id))
@@ -725,7 +686,6 @@ impl Node {
     pub(super) fn why_away(&self, id: &DeviceId) -> WhyAway {
         match self.said_goodbye(id) {
             _ if self.on_another_network(id) => WhyAway::OtherNetwork,
-            _ if self.lanes.get(id).is_some_and(|l| l.left) => WhyAway::Disconnected,
             Some(ByeWhy::Asleep) => WhyAway::Asleep,
             Some(_) => WhyAway::Closed,
             None => WhyAway::NotFound,
@@ -748,10 +708,7 @@ impl Node {
     pub(super) fn try_now(&mut self, id: &DeviceId) {
         let now = Instant::now();
         self.show_now(id);
-        // (a connection that has gone quiet isn't given up for a while: "Reconnecting" is there before)
-        let away = self.transfers.iter().any(|t| &t.peer == id && t.active() && t.showing.shown().away());
-        let there = self.link_for(id).is_some() && self.online(id) && !away;
-        if there || !self.wants_link(id) || !self.effort.press(id, now) {
+        if self.link_for(id).is_some() && self.online(id) || !self.wants_link(id) || !self.effort.press(id, now) {
             return;
         }
         self.reach.start(id, now);
@@ -791,10 +748,7 @@ impl Node {
                     silent,
                     // By the other side's own word it's silence there
                     limit: if self.quiet_there(&t.peer).is_some() { limit.min(silent) } else { limit },
-                    // (what it said before this Ithmo was started: only once it's been looked for)
-                    goodbye: self.said_goodbye(&t.peer).filter(|_| {
-                        self.lanes.get(&t.peer).is_none_or(|l| !l.before) || self.reach.is_unreachable(&t.peer)
-                    }),
+                    goodbye: self.said_goodbye(&t.peer),
                     elsewhere: self.on_another_network(&t.peer),
                     offline,
                     bytes: t.moved_bytes(),

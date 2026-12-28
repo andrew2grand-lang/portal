@@ -27,7 +27,6 @@ fn peer(id: &str) -> TrustedPeer {
         shelf_answered: false,
         yours: None,
         folder: None,
-        went: None,
     }
 }
 

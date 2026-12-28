@@ -546,7 +546,6 @@ impl Node {
             shelf_answered: true,
             yours,
             folder: before.and_then(|p| p.folder),
-            went: None,
         };
         if let Err(e) = self.store.upsert_peer(peer) {
             self.say("error", "Couldn’t save the pairing", Some(e.to_string()), Some(Tone::Err));

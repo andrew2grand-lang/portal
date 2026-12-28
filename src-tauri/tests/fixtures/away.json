@@ -1,7 +1,6 @@
 [
-  { "why": "asleep", "word": "Asleep", "sentence": "Desk PC is asleep", "both": "Both are asleep", "all": "They’re all asleep" },
-  { "why": "closed", "word": "Ithmo is closed there", "sentence": "Ithmo is closed on Desk PC", "both": "Ithmo is closed on both", "all": "Ithmo is closed on all of them" },
-  { "why": "other_network", "word": "On another network", "sentence": "Desk PC is on another network", "both": "Both are on another network", "all": "They’re all on another network" },
-  { "why": "disconnected", "word": "Disconnected", "sentence": "Desk PC disconnected from this computer", "both": "Both disconnected from this computer", "all": "They all disconnected from this computer" },
-  { "why": "not_found", "word": "Not found", "sentence": "Desk PC wasn’t found", "both": "Neither was found", "all": "None of them was found" }
+  { "why": "asleep", "word": "Asleep", "sentence": "Desk PC is asleep" },
+  { "why": "closed", "word": "Ithmo is closed there", "sentence": "Ithmo is closed on Desk PC" },
+  { "why": "other_network", "word": "On another network", "sentence": "Desk PC is on another network" },
+  { "why": "not_found", "word": "Not found", "sentence": "Desk PC wasn’t found" }
 ]
