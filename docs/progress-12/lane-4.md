@@ -73,11 +73,11 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 | 14 Enter does nothing while words are marked | yes | it does | `clip-recent.mjs` |
 | macOS asks whether Ithmo may read a folder | right, by Apple's documents; not tried here | see "Needs the owner" | `a_picture_where_a_mac_would_ask_first_isnt_read_by_itself` |
 
-**Browsers** (GitHub's Windows: Firefox, Edge and Chrome, normal and private windows; run 52175740540, once the right click hit)
-- 69 of 79 ways tried. Right: "Copy image", words from a PDF in Firefox and Chrome, the address bar, the browsers' own pages.
+**Browsers** (GitHub's Windows: Firefox, Edge and Chrome, normal and private windows; run 52197919695)
+- **71 of 79 ways tried, none goes or stays where it shouldn't, and none is left that should have been tried.** Among them all ten that were missing: "Copy image" in Edge and Chrome, "Copy email address" everywhere, words from a PDF in Edge (it says its viewer's page, `pdf:`). Words typed in the address bar are held back 18 times of 18.
 - **"Copy email address"**: Edge and Chrome say the page, so it goes; from a private window as well, because they mark nothing there. That can't be told. Firefox says no page: it stays, as "It may be a password from Firefox", and one press sends it. (An address isn't let through: a password can look like one.)
-- 7 can't be tried there: a browser's own "Copy password" (it asks for the computer's password), `about:mozilla` in Playwright's Firefox, "Copy text from image" (the browser fetches that part first).
-- The rest were the check's: a click on what the address bar suggests (Chrome), "select all" in Edge's PDF viewer, which marks nothing. MARKERS5
+- 8 can't be tried there: a browser's own "Copy password" (it asks for the computer's password), `about:mozilla` in Playwright's Firefox, "Copy text from image" (the browser fetches that part first).
+- What stood in the way was the check's own: the window's edges, which nobody sees, moved its right click by 8 pixels; a click on what the address bar suggests began a search (Chrome); "select all" marks nothing in Edge's PDF viewer.
 
 ### The second look (six points), and what became of each
 All red first in run 52175238166 (Linux), each for its own fault; green: runs 52175589997 (Linux) and 52175593035 (Windows), the new ones five times each on both in 52177354508 and 52177357159, and all of it again with point 7 in 52196924067 (Linux: lib 335, clipboard 51, dictation 15, news 11) and 52196927215 (Windows: the same)

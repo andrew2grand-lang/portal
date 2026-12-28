@@ -293,7 +293,7 @@ impl InState {
 pub enum Ending {
     /// The receiver finished: its report, in case the sender missed it.
     Done {
-        summary: Summary,
+        summary: Box<Summary>,
     },
     /// A person cancelled it, here or there.
     Cancelled,

@@ -738,7 +738,7 @@ async fn whats_taken_off_hides_nothing_that_stayed_behind() {
     for (n, by_the_receiver, large) in [(60, true, true), (101, false, true), (60, false, false)] {
         let mut two = Two::with(slow, |_| {}).await;
         let pc = two.pc.id().await;
-        let film = two.file("film.mov", &noise(4 * MB, 3));
+        let film = two.file("film.mov", &noise(12 * MB, 3));
         (0..n).for_each(|i| drop(two.file(&format!("Trip/{i:03}.jpg"), &noise(100_000, i))));
         // (it goes after the folder, or before it)
         let other = two.file("other.mov", &noise(if large { 20 * MB } else { 1000 }, 5));
@@ -748,7 +748,7 @@ async fn whats_taken_off_hides_nothing_that_stayed_behind() {
         two.mac.core.send_many(vec![pc], vec![two.out().join("Trip"), other]).await;
         let going = |s: &Snapshot| {
             let t = s.transfer();
-            t.is_some_and(|t| t.bytes > 5 * MB as u64 && t.added.as_ref().is_some_and(|a| a.joined.len() == 2))
+            t.is_some_and(|t| t.bytes > 13 * MB as u64 && t.added.as_ref().is_some_and(|a| a.joined.len() == 2))
         };
         let who = if by_the_receiver { &mut two.pc } else { &mut two.mac };
         let s = who.wait_for_within(LONG, "the folder is on its way", going).await;
