@@ -18,8 +18,8 @@ export async function help(t) {
   const questions = () => page.exec('return [...document.querySelectorAll("section[aria-label] li > button[aria-expanded]")].map((b) => b.textContent.trim())')
   const start = async () => {
     await t.settings()
-    await page.tidy(await page.find({ name: 'Help', role: 'button', place: 'Settings, General' }))
-    await until('Help is up', () => page.on('Help'))
+    // (`press`, not `tidy`: the page before may still lie over the key, going, and that one gives up then)
+    await page.press({ name: 'Help', role: 'button', place: 'Settings, General' }, 'Help is up', () => page.on('Help'))
   }
 
   await check('Help: every question opens to its answer, and closes', async () => {

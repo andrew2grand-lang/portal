@@ -73,12 +73,16 @@ export function useArrivals() {
       return dispatch({ type: 'sayArrived', id: news.at(-1)! })
     }
     if (!waits) return
+    let shows = false
     const look = () => {
+      // (on a slow computer the next look can come before the window has drawn what this one led to)
+      if (shows) return
       const field = document.hasFocus() ? document.activeElement : null
       // Only read, it isn't typing. Something that isn't kept yet on the Shelf is, however long somebody thinks
       const mine = field?.matches(FIELD) && typed.current.field === field ? field : null
       const typing = !!mine && (performance.now() - typed.current.at < STILL_TYPING || !mine.closest('[data-stage-view="shelf"]') || isWriting())
       if (typing || pressing.current || document.querySelector(OPEN)) return
+      shows = true
       setNews([])
       before.current = document.activeElement
       dispatch({ type: 'showReceived' })
