@@ -259,7 +259,8 @@ export function privateNote(app: string | undefined, count: number, guessed = fa
     kind: 'clipboard',
     icon: 'lock',
     title: { words: guessed ? 'Not sent: it may be a password' : 'Not sent: it’s marked private' },
-    line: guessed ? `You copied it in ${app ?? 'the browser'} itself, not on a web page.` : line,
+    // (no app: it's from before Ithmo was opened, on a Mac, and nothing says afterwards where it was copied)
+    line: !guessed ? line : app ? `You copied it in ${app} itself, not on a web page.` : 'Ithmo didn’t see where it was copied.',
     keys: [key('Put on Shelf', { type: 'clipToShelf', count }), key('Send anyway', { type: 'sendPrivate', count })],
     failed: true,
   }

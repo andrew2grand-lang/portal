@@ -185,7 +185,9 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
         with:
           name: browser-markers-mac
-          path: browser-markers.json
+          path: |
+            browser-markers.json
+            browser-markers
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
@@ -380,7 +382,9 @@ jobs:
         if: always()
         with:
           name: browser-markers
-          path: browser-markers.json
+          path: |
+            browser-markers.json
+            browser-markers
       # Copy's key on Received answers on the key itself (whatever became of the markers above)
       - run: node scripts/with-dev-server.mjs scripts/received.mjs --engine=chrome
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

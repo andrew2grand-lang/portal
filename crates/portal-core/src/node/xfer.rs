@@ -2070,6 +2070,7 @@ impl Node {
                         plural(s.long_paths, "path is", "paths are")
                     ));
                 }
+                self.clip.saved_in(r.saved_in.clone());
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
                 let things = {
