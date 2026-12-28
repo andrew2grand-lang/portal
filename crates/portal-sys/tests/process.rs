@@ -44,8 +44,8 @@ fn a_process_that_isnt_there_isnt_running() {
 }
 
 /// An Ithmo that was started as an administrator, as a plain start finds it: there, and nobody may ask about
-/// it. It took that for gone. (GitHub's account is an administrator itself, so the rights to a program of our
-/// own are taken away by hand.)
+/// it. It took that for gone. (GitHub's account is an administrator itself. So the rights to a program of our
+/// own are taken away by hand, and this test gives up its own right to look into any program all the same.)
 #[cfg(windows)]
 #[test]
 fn one_that_is_closed_to_us_is_still_running() {
@@ -53,14 +53,27 @@ fn one_that_is_closed_to_us_is_still_running() {
     use std::time::Duration;
 
     use portal_sys::process::wait_for_end;
-    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::{
-        ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl, InitializeSecurityDescriptor,
-        PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SetKernelObjectSecurity, SetSecurityDescriptorDacl,
+        ACL, ACL_REVISION, AdjustTokenPrivileges, DACL_SECURITY_INFORMATION, InitializeAcl,
+        InitializeSecurityDescriptor, LookupPrivilegeValueW, PSECURITY_DESCRIPTOR, SE_DEBUG_NAME, SECURITY_DESCRIPTOR,
+        SetKernelObjectSecurity, SetSecurityDescriptorDacl, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
     };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::PCWSTR;
     let mut c = sleeper();
     let pid = c.id();
     let (mut nobody, mut about) = ([0u32; 2], SECURITY_DESCRIPTOR::default());
+    // SAFETY: a right of this very program, given up; no pointer outlives its call.
+    unsafe {
+        let mut ours = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut ours).unwrap();
+        // (its attributes are 0: switched off)
+        let mut without = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        LookupPrivilegeValueW(PCWSTR::null(), SE_DEBUG_NAME, &mut without.Privileges[0].Luid).unwrap();
+        AdjustTokenPrivileges(ours, false, Some(&without), 0, None, None).unwrap();
+        CloseHandle(ours).unwrap();
+    }
     // SAFETY: Windows' own way to write down that nobody may do anything, into memory of ours that's large
     // enough; and the handle is our child's.
     unsafe {
