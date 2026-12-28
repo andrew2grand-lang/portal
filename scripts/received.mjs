@@ -612,19 +612,22 @@ const CASES = [
       const body = page.locator('[data-asks="first"]').last()
       const shown = async (name) => (await key(name).count()) === 1 && key(name).isVisible()
       if (!(await shown('Leave them loose')) || (await page.getByRole('radio', { checked: true }).getAttribute('value')) === 'together') no('the line isn’t there')
-      const fits = await body.evaluate((el) => { const pane = el.parentElement; return pane.scrollHeight <= pane.clientHeight + 1 })
-      if (!fits) no('something has to scroll')
+      const fits = () => body.evaluate((el) => { const pane = el.parentElement; return pane.scrollHeight <= pane.clientHeight + 1 })
+      if (!(await fits())) no('something has to scroll')
       await key('Leave them loose').click()
       await key('Keep them together').waitFor({ timeout: 1500 }).catch(() => no('it doesn’t offer the way back'))
       await page.locator('[data-many-line] span:visible', { hasText: 'loose in Downloads' }).waitFor({ timeout: 1500 }).catch(() => no('it doesn’t say where they are'))
       await key('Keep them together').click()
       await key('Leave them loose').waitFor({ timeout: 1500 }).catch(() => no('it isn’t together again'))
-      // One of the pictures is the answer: in the Ithmo folder they lie side by side, and the line has nothing to say
-      await page.getByRole('radio', { name: /^Ithmo folder/ }).click()
-      await page.waitForTimeout(400)
-      if (await key('Leave them loose').count()) no('in the Ithmo folder the line is still there')
-      await page.getByRole('radio', { name: /^Loose/ }).click()
-      await key('Leave them loose').waitFor({ timeout: 1500 }).catch(() => no('back to Loose they’re not in one folder'))
+      // One of the pictures is the answer for what comes from now on, the one that's ticked already too: it moves
+      // nothing of these (they'd lie in Downloads, all 427), and the line stays as it is
+      for (const name of [/^Loose/, /^Ithmo folder/, /^New folder each time/, /^Loose/]) {
+        await page.getByRole('radio', { name }).click()
+        await page.waitForTimeout(400)
+        if (!(await page.getByRole('radio', { name, checked: true }).count())) no(`${name} isn’t what’s chosen`)
+        if (!(await shown('Leave them loose')) || (await page.locator('[data-many-line] span:visible', { hasText: 'loose in' }).count())) no(`${name} has moved them out of their folder`)
+        if (!(await fits())) no(`with ${name} something has to scroll`)
+      }
     },
   })),
   // Mission 12 §17, and its review: × on what was added to a send

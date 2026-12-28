@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 use super::Node;
-use super::xfer::{Transfer, find, find_mut, plural, size};
+use super::xfer::{find, find_mut, plural, size};
 use crate::events::{Asks, Direction, FromCloudView, ListedItem, TransferPhase};
 use crate::net::link::Link;
 use crate::news::News;
@@ -31,6 +31,9 @@ pub(super) struct Shows {
     began: Option<Instant>,
     /// Receiver: how much had arrived when it heard so. More by now: it's over.
     bytes: u64,
+    /// It has said that it takes long, and so Send the rest is there; and that was pressed.
+    slow: bool,
+    enough: bool,
 }
 
 impl Shows {
@@ -73,8 +76,9 @@ impl Node {
         };
         let begins = was.view.is_none_or(|v| v.over);
         if begins {
-            t.from_cloud = Shows { view: Some(now), told: None, began: Some(Instant::now()), bytes: 0 };
+            t.from_cloud = Shows { view: Some(now), began: Some(Instant::now()), ..Shows::default() };
         }
+        t.from_cloud.slow |= now.slow;
         let due = t.from_cloud.told.is_none_or(|at| at.elapsed() >= TOLD_EVERY);
         if begins || (due && was.view != Some(now)) {
             (t.from_cloud.view, t.from_cloud.told) = (Some(now), Some(Instant::now()));
@@ -144,12 +148,17 @@ impl Node {
         };
         let items: Vec<ListedItem> = behind.iter().take(LISTED).map(item).collect();
         let files = behind.len() as u64;
+        // (Send the rest was pressed in the moment in which this became known: that's the answer)
+        let answered = t.from_cloud.enough;
         let rest = (planned.files.iter().filter(|f| f.behind.is_none()).count() as u64).saturating_sub(files);
         let place = behind.first().and_then(|(_, b)| b.cloud).unwrap_or(CloudPlace::Other);
         let why = items.first().map(|i| i.why.clone()).unwrap_or_default();
         let asks = Asks::Cloud { place, files, rest, items };
         (t.not_here, t.from_cloud, t.asks) = (behind, Shows::default(), Some(asks.clone()));
         self.pause(tid);
+        if answered && self.send_the_rest(tid).is_ok() {
+            return;
+        }
         if find(&self.transfers, tid).is_some_and(|t| t.phase == TransferPhase::Paused) {
             self.ask_person(tid, asks);
             let what = format!("{} didn’t come from {}", plural(files, "file", "files"), place.name());
@@ -157,17 +166,21 @@ impl Node {
         }
     }
 
-    /// Send the rest: what didn't come stays behind, and is named at the end. (Also while it's still waited for, when that
-    /// takes long.)
+    /// Send the rest: what didn't come stays behind, and is named at the end. Also while it's still waited for, once that
+    /// takes long; and then a press counts whatever has come since the key was drawn. (Was it the last one? Then the rest
+    /// is all of it.)
     pub(super) fn send_the_rest(&mut self, tid: TransferId) -> Result<(), String> {
-        let slow = |t: &&Transfer| t.phase == TransferPhase::Running && t.from_cloud.view.is_some_and(|v| v.slow);
-        if find(&self.transfers, tid).filter(slow).is_some_and(|t| send::enough(&t.coming)) {
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return Err("It isn’t there any more.".into()) };
+        let asks = t.phase == TransferPhase::Paused && matches!(t.asks, Some(Asks::Cloud { .. }));
+        let waits = |v: FromCloudView| v.over || t.active();
+        if !asks && t.from_cloud.slow && t.from_cloud.view.is_some_and(waits) {
+            t.from_cloud.enough = true;
+            send::enough(&t.coming);
             return Ok(());
         }
-        let asks = |t: &&mut Transfer| t.phase == TransferPhase::Paused && matches!(t.asks, Some(Asks::Cloud { .. }));
-        let Some(t) = find_mut(&mut self.transfers, tid).filter(asks) else {
+        if !asks {
             return Err("It isn’t waiting for that any more.".into());
-        };
+        }
         let Some(planned) = t.planned.clone() else { return Err("It isn’t there any more.".into()) };
         let mut plan = (*planned).clone();
         leave_behind(&mut plan, &std::mem::take(&mut t.not_here));

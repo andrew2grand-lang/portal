@@ -292,6 +292,26 @@ async fn added_when_everything_is_out_but_not_there_they_still_join() {
     on_pc.one_transfer_over_once("the PC").await;
 }
 
+/// …also when the drive over there stands still for a few seconds just then, as one does that's busy or asleep.
+#[tokio::test]
+async fn a_drive_that_stands_still_at_the_end_parts_nothing() {
+    let pause = Some((4 * MB as u64, Duration::from_secs(5)));
+    let mut two = Two::with(|_| {}, |c| c.fault_write_pause = pause).await;
+    let (on_mac, on_pc) = (watch(&two.mac.core), watch(&two.pc.core));
+    let film = two.file("film.mov", 14 * MB);
+    two.mac.core.send(&two.pc.id().await, vec![film]).await.unwrap();
+    // (a little over 4 MB get in, and the 9 others are out: 8 fit into the sender's queue alone)
+    two.pc.wait_for("4 MB", |s| s.transfer().is_some_and(|t| t.bytes >= 4 * MB as u64)).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    two.add(vec![two.file("second.mov", 3 * MB)]).await;
+    let (sent, got) = two.both_done().await;
+    assert_eq!((sent.items.len(), got.items.len()), (2, 2), "it's one send");
+    assert_eq!((sent.earlier, got.earlier), (None, None), "and one transfer");
+    two.arrived(&["film.mov", "second.mov"]);
+    on_mac.one_transfer_over_once("the Mac").await;
+    on_pc.one_transfer_over_once("the PC").await;
+}
+
 /// Closes Ithmo there and opens it again. `next`: what goes next is as it was
 /// saved a moment before (as when it goes down before it's saved again).
 async fn reopened(node: TestNode, next: Option<Vec<u8>>) -> TestNode {
@@ -717,6 +737,35 @@ async fn what_was_taken_off_isnt_sent_again() {
         let s = two.mac.wait_for_within(LONG, "once more", again).await;
         let names: Vec<_> = view(&s).items.iter().map(|i| i.name.clone()).collect();
         assert_eq!(names, ["film.mov", "b.mov"], "joined: {joined}");
+        two.mac.cancel().await;
+    }
+}
+
+/// The same file was chosen twice, and one of the two is taken off: Send again sends the other one.
+#[tokio::test]
+async fn chosen_twice_and_taken_off_once_its_still_sent_again() {
+    for with_the_film in [true, false] {
+        let mut two = Two::new().await;
+        let (film, a) = (two.file("film.mov", 24 * MB), two.file("a.mov", 30 * MB));
+        let (first, more) =
+            if with_the_film { (vec![film, a.clone()], vec![a]) } else { (vec![film], vec![a.clone(), a]) };
+        let n = more.len();
+        two.mac.core.send(&two.pc.id().await, first).await.unwrap();
+        two.pc.wait_for("4 MB", |s| s.transfer().is_some_and(|t| t.bytes >= 4 * MB as u64)).await;
+        two.add(more).await;
+        let joined = |s: &Snapshot| s.transfer().is_some_and(|t| t.added.as_ref().is_some_and(|a| a.joined.len() == n));
+        let s = two.mac.wait_for_within(LONG, "they've joined", joined).await;
+        let (tid, last) = (view(&s).id, added(&s).joined[n - 1].id);
+        two.mac.core.take_off(tid, Some(vec![last])).await.unwrap();
+        two.mac.cancel().await;
+        let cancelled = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Cancelled);
+        two.mac.wait_for("cancelled", cancelled).await;
+        two.pc.wait_for("cancelled there", cancelled).await;
+        two.mac.send_again().await.unwrap();
+        let again = |s: &Snapshot| s.transfer().is_some_and(|t| t.id != tid && !t.items.is_empty());
+        let s = two.mac.wait_for_within(LONG, "once more", again).await;
+        let names: Vec<_> = view(&s).items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, ["film.mov", "a.mov"], "with the film: {with_the_film}");
         two.mac.cancel().await;
     }
 }

@@ -140,6 +140,7 @@ impl Node {
             into,
             from,
             write_limit: self.cfg.fault_write_limit,
+            write_pause: self.cfg.fault_write_pause,
             stall: self.cfg.stall,
             finish_delay: self.cfg.fault_finish_delay,
             move_delay: self.cfg.fault_move_delay,

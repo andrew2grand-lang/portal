@@ -61,10 +61,11 @@ pub struct PutAway {
     left: Vec<PathBuf>,
     /// Another one was chosen: it isn't in the right place yet, whatever that's called.
     elsewhere: bool,
-    /// More than fifty at once, with "Loose": they're in one folder…
+    /// More than fifty at once, with "Loose": they're in one folder, unless Settings or somebody here has said that they
+    /// stay loose.
     many: bool,
-    /// …unless Settings or somebody here has said that they stay loose.
-    apart: bool,
+    /// With the first delivery ever: the picture that's chosen, for all from now on.
+    way: Place,
     /// These had to get a number where they are now.
     numbered: Vec<TakenName>,
     note: Option<String>,
@@ -132,26 +133,24 @@ impl PutAway {
     pub fn view(&self) -> Option<PutAwayView> {
         self.asks.map(|asks| PutAwayView {
             many: asks == Asks::Many,
-            chosen: self.wanted,
+            chosen: if asks == Asks::First { self.way } else { self.wanted },
             answered: self.answered,
             ticked: self.ticked,
             folder: self.name.clone(),
             loose: name_of(&self.base),
             moving: self.moving.is_some(),
             note: self.note.clone(),
-            together: match self.wanted {
-                _ if asks == Asks::Many || !self.many => None,
-                Place::Together => Some(true),
-                Place::Loose => Some(false),
-                // (in the Ithmo folder, or in one of their own already)
-                Place::AppFolder | Place::Numbered => None,
-            },
+            together: (asks == Asks::First && self.many).then(|| self.together()),
         })
     }
 
-    /// Where these go with this way of receiving: so many go into one folder instead of lying loose.
-    fn place_for(&self, way: Place) -> Place {
-        if way == Place::Loose && self.many && !self.apart { Place::Together } else { way }
+    /// The first delivery's answer: from now on it's this way, and these go along. (So many at once stay as they are,
+    /// in their folder or loose: only the key in the line about them is about them.)
+    fn answer(&mut self, way: Place) {
+        (self.way, self.answered) = (way, true);
+        if !self.many {
+            self.wanted = way;
+        }
     }
 
     /// Many at once, in one folder of their own (or on their way there).
@@ -345,7 +344,7 @@ impl Node {
             left: Vec::new(),
             elsewhere: false,
             many,
-            apart: wanted != Place::Together,
+            way: mode.into(),
             base,
             app,
             name,
@@ -370,9 +369,7 @@ impl Node {
         let put = find_mut(&mut self.transfers, tid).and_then(|t| t.put_away.as_mut());
         let Some(put) = put else { return Err("That isn’t here any more.".into()) };
         // With the first question: the key in the line about so many at once. It's about these, and answers nothing
-        let these = put.asks == Some(Asks::First)
-            && put.many
-            && (place == Place::Together || place == Place::Loose && put.wanted == Place::Together);
+        let these = put.asks == Some(Asks::First) && put.many && matches!(place, Place::Together | Place::Apart);
         let mode = match (put.asks, place) {
             _ if these => None,
             (Some(Asks::Many), Place::Loose | Place::Together) => None,
@@ -383,12 +380,12 @@ impl Node {
         };
         // "Do this whenever more than 50 arrive" was ticked here: it means what's chosen last
         let many = (mode.is_none() && put.ticked).then(|| every_time(place));
-        if these || put.asks == Some(Asks::Many) {
-            (put.wanted, put.apart) = (place, place == Place::Loose);
+        if mode.is_some() {
+            put.answer(place);
         } else {
-            put.wanted = put.place_for(place);
+            put.wanted = if place == Place::Apart { Place::Loose } else { place };
+            put.answered |= !these;
         }
-        put.answered |= !these;
         // The first delivery ever: this is how it's done from now on
         let receive_dir = mode.map(|m| put.dir_for(m).clone());
         let chosen_dir = chosen(&put.base);
@@ -416,7 +413,8 @@ impl Node {
         if let Some(p) = asked {
             (p.base, p.app) = (base, app);
             p.left.extend(std::mem::take(&mut p.made).into_iter().map(|(_, folder)| folder));
-            (p.wanted, p.answered, p.elsewhere) = (p.place_for(mode.into()), true, true);
+            p.answer(mode.into());
+            p.elsewhere = true;
         }
         let place_asked = Some(true);
         self.cmd_settings(SettingsPatch { receive_dir, chosen_dir: chosen(&dir), place_asked, ..Default::default() });
@@ -440,8 +438,8 @@ impl Node {
         let s = self.store.settings();
         let (mode, dir) = (s.receive_mode.unwrap_or_default(), s.receive_dir.clone());
         for p in self.transfers.iter_mut().filter_map(|t| t.put_away.as_mut()) {
-            if p.asks == Some(Asks::First) && (p.wanted != p.place_for(mode.into()) || *p.dir_for(mode) != dir) {
-                p.asks = p.many.then_some(Asks::Many).filter(|_| matches!(p.wanted, Place::Loose | Place::Together));
+            if p.asks == Some(Asks::First) && (p.way != mode.into() || *p.dir_for(mode) != dir) {
+                p.asks = p.many.then_some(Asks::Many);
                 self.dirty = true;
             }
         }
@@ -469,14 +467,16 @@ impl Node {
         let slow = self.cfg.fault_put_away_delay;
         let Some(p) = self.put_away_of(tid).filter(|p| p.moving.is_none() && !p.there()) else { return };
         (p.moving, p.note, p.elsewhere) = (Some(p.wanted), None, false);
-        let (wanted, many, saving) = (p.wanted, p.asks != Some(Asks::First), p.saving.take());
+        // (so many are loose in the folder that's said there, whatever was chosen for those that follow)
+        let in_base = p.many || p.asks != Some(Asks::First);
+        let (wanted, saving) = (p.wanted, p.saving.take());
         let (peer, from, base, name) = (p.peer.clone(), p.from.clone(), p.base.clone(), p.name.clone());
         let (mut things, lines) = (p.things.clone(), p.lines.clone());
         let before = p.made.iter().find(|(place, _)| *place == wanted).map(|(_, dir)| dir.clone());
         let made: Vec<PathBuf> = p.made.iter().map(|(_, dir)| dir.clone()).chain(p.left.clone()).collect();
         let goal = match wanted {
-            Place::Loose if many => Goal::Folder(base),
-            Place::Loose | Place::AppFolder => Goal::Folder(self.receive_dir_for(Some(peer))),
+            Place::Loose | Place::Apart if in_base => Goal::Folder(base),
+            Place::Loose | Place::Apart | Place::AppFolder => Goal::Folder(self.receive_dir_for(Some(peer))),
             Place::Together => Goal::Own(base, name),
             Place::Numbered => Goal::Numbered(self.store.settings().receive_dir.clone(), from),
         };
