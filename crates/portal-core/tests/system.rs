@@ -26,15 +26,16 @@ use tokio::time::sleep;
 
 const S: Duration = Duration::from_secs(1);
 
-/// What the tile says: connected, or how looking for it goes and why it isn't there.
-type Tile = (bool, Option<(ReachState, WhyAway)>);
+/// What the tile says: connected, or how looking for it goes and why it isn't there; and whether something
+/// could be pressed for it before that (`arriving`).
+type Tile = (bool, Option<(ReachState, WhyAway)>, bool);
 
 fn tile(s: &Snapshot) -> Tile {
     let p = s.peers.iter().find(|p| p.paired).expect("paired");
-    (p.online, p.reach.as_ref().map(|r| (r.state, r.why)))
+    (p.online, p.reach.as_ref().map(|r| (r.state, r.why)), p.arriving)
 }
 
-const ASLEEP: Tile = (false, Some((ReachState::Unreachable, WhyAway::Asleep)));
+const ASLEEP: Tile = (false, Some((ReachState::Unreachable, WhyAway::Asleep)), false);
 
 /// A MacBook that sleeps and wakes, and the PC beside it.
 struct Beside {
@@ -104,6 +105,21 @@ impl Beside {
         (seen, task)
     }
 
+    /// …and for almost three seconds from the moment that the PC is let in, whenever its next try is.
+    async fn is_reached_for_three_seconds(&mut self) {
+        sleep(3 * S).await;
+        self.slept.fetch_add(180_000, Ordering::Relaxed);
+        self.connections();
+        self.ways.iter().for_each(Front::heal);
+        let woke = Instant::now();
+        while self.connections() == 0 {
+            assert!(woke.elapsed() < 30 * S, "never connected");
+            sleep(Duration::from_millis(10)).await;
+        }
+        sleep(Duration::from_millis(2900)).await;
+        self.ways.iter().for_each(Front::cut); // (without a word)
+    }
+
     fn connections(&mut self) -> usize {
         self.pc.drain_logs().iter().filter(|l| l.contains("Connected to MacBook Pro")).count()
     }
@@ -142,13 +158,11 @@ async fn a_shut_mac_that_wakes_for_a_moment_never_shows_as_there() {
 async fn one_that_wakes_for_three_seconds_never_shows_as_there_either() {
     let mut b = Beside::start(false).await;
     b.lid_shut().await;
-    b.connections();
     let (seen, watching) = b.watch();
-    for _ in 0..2 {
-        b.wakes_for(3 * S).await;
+    for _ in 0..3 {
+        b.is_reached_for_three_seconds().await;
         sleep(9 * S).await; // (that it has gone silent again isn't noticed at once)
     }
-    assert!(b.connections() >= 1, "they were connected underneath");
     assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
     watching.abort();
 }
@@ -165,6 +179,21 @@ async fn one_that_was_held_up_doesnt_say_that_its_asleep() {
     let said = b.pc.drain_logs();
     assert!(!said.iter().any(|l| l.contains("closed")), "{said:#?}");
     assert!(paired_online(&b.pc.core.snapshot().await.unwrap()), "and it's there");
+}
+
+/// …but it looks for whoever is away at once, as after a change of network: a sleep that the system's clocks don't
+/// tell of would look just like this. (Its window is closed: after half a minute it tries only every 30 s and less.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_was_held_up_looks_who_is_there() {
+    let mut b = Beside::start(true).await;
+    b.mac.core.set_showing(false).await;
+    b.ways.iter().for_each(Front::cut);
+    b.mac.wait_for_within(60 * S, "that the PC is gone", |s| !paired_online(s)).await;
+    sleep(34 * S).await;
+    let before = b.mac.core.link_stats().await.sent.tries;
+    b.mac.core.fault_busy(Duration::from_millis(6500)).await;
+    sleep(S * 17 / 2).await;
+    assert!(b.mac.core.link_stats().await.sent.tries > before, "it doesn't wait for its timetable");
 }
 
 /// Only the screen waits for the five seconds: a send that waits for that Mac goes on within a second of its
@@ -192,9 +221,16 @@ async fn a_send_that_waits_goes_on_within_a_second_of_a_short_wake() {
     b.pc.wait_for_within(20 * S, "the rest", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
 }
 
-/// A person who presses something for that computer never waits for the five seconds.
+/// A person who presses something for that computer never waits for the five seconds. The window learns after
+/// three of them that something can be pressed for it, and draws nothing else for that; the core takes it at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_press_for_it_shows_it_at_once() {
+    for at_once in [true, false] {
+        pressed_for_one_that_is_just_back(at_once).await;
+    }
+}
+
+async fn pressed_for_one_that_is_just_back(at_once: bool) {
     let mut b = Beside::start(false).await;
     b.lid_shut().await;
     b.connections();
@@ -205,9 +241,11 @@ async fn a_press_for_it_shows_it_at_once() {
         assert!(started.elapsed() < 10 * S, "never connected");
         sleep(Duration::from_millis(20)).await;
     }
-    let now = b.pc.core.snapshot().await.unwrap();
-    assert_eq!(tile(&now), ASLEEP, "not yet");
-    assert!(now.peers[0].arriving, "and the window knows that a press would go there");
+    assert_eq!(tile(&b.pc.core.snapshot().await.unwrap()), ASLEEP, "not yet");
+    if !at_once {
+        let can = b.pc.wait_for_within(7 * S, "that something can be pressed", |s| tile(s) != ASLEEP).await;
+        assert_eq!(tile(&can), (ASLEEP.0, ASLEEP.1, true), "that, and nothing else yet");
+    }
     let file = b.pc.dir.path().join("a.txt");
     std::fs::write(&file, "hello").unwrap();
     b.pc.core.send(&b.mac.id().await, vec![file]).await.expect("it goes, whatever the tile says");
