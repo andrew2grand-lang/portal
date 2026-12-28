@@ -1148,6 +1148,7 @@ impl Node {
                 if t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
                     let (now, bytes) = (std::time::Instant::now(), t.moved_bytes());
                     t.asked_amid = Some(Amid { asked: now, bytes, since: now });
+                    link.close(); // (as it was)
                 } else if let Some(again) = t.resume_from.clone() {
                     link.try_send(again);
                 }
