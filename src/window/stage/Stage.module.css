@@ -514,7 +514,7 @@
   height: var(--d);
   border: 1px solid var(--well-ring-inner);
 }
-.drop:hover:not(:disabled) .rings span {
+.drop:hover:not(:disabled, [data-grey]) .rings span {
   scale: 1.03;
 }
 .drop[data-over] .rings span {
@@ -560,22 +560,25 @@
   width: calc(var(--tile) * 0.34);
   height: calc(var(--tile) * 0.34);
 }
-.drop:hover:not(:disabled) .dropTile {
+.drop:hover:not(:disabled, [data-grey]) .dropTile {
   translate: 0 -2px;
 }
 .drop[data-over] .dropTile {
   translate: 0 -4px;
 }
 /* Nothing can receive (board 4): the tile greyed, no light under it */
-.drop:disabled .dropTile::before {
+.drop:disabled .dropTile::before,
+.drop[data-grey] .dropTile::before {
   background: var(--drop-tile-off-skirt);
 }
-.drop:disabled .dropFace {
+.drop:disabled .dropFace,
+.drop[data-grey] .dropFace {
   background: var(--drop-tile-off-face);
   box-shadow: var(--drop-tile-off-bevel);
   color: var(--drop-tile-off-text);
 }
-.drop:disabled .dropGlow {
+.drop:disabled .dropGlow,
+.drop[data-grey] .dropGlow {
   opacity: 0;
 }
 

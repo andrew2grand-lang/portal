@@ -10,8 +10,8 @@ import { names } from '../../engine/words'
 import { allAsleep, versionAdvice } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { Recent } from './History'
-import { targets } from './where'
-import { sendListTitle, underWay } from '../../engine/views'
+import { shownTargets, targets } from './where'
+import { canGet, sendListTitle, underWay } from '../../engine/views'
 import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
@@ -53,10 +53,12 @@ export function IdleView() {
   // Mission 10 §10: a grid of tiles, or today's list (src/brand.ts READY_LAYOUT)
   if (world.queue.length > 0) return readyLayout === 'list' ? <QueueView /> : <ReadyGrid />
   const paired = world.peers.filter((p) => p.paired)
-  const { to, busy, away } = targets(world)
+  const { to, busy, away } = shownTargets(world)
   const chosen = [...to, ...busy]
   // Nothing paired is connected: nothing can receive (board 4)
   const none = !paired.some((p) => p.status === 'connected')
+  // (one that has just come back can be pressed for, before anything shows it as there)
+  const nobody = !paired.some(canGet)
   // A computer's name stays on one line ("MacBook / Pro" read as two, Review 07)
   const one = (p: Peer) => p.name.replace(/ /g, '\u00a0')
   const title = none
@@ -88,7 +90,8 @@ export function IdleView() {
         className={s.drop}
         data-drop=""
         hidden={!!asleep}
-        disabled={none}
+        disabled={nobody}
+        data-grey={none && !nobody ? '' : undefined}
         data-over={world.dragOver && !none ? '' : undefined}
         onClick={() => dispatch({ type: 'pickFiles' })}
       >
@@ -112,10 +115,10 @@ export function IdleView() {
       <NextList />
       <div className={s.idleKeys} data-main-keys="">
         {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
-        <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
+        <Key size="lg" variant="ink" lit icon={<FileIcon />} grey={none && !asleep} disabled={nobody && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files
         </Key>
-        <Key size="lg" icon={<FolderIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+        <Key size="lg" icon={<FolderIcon />} grey={none && !asleep} disabled={nobody && !asleep} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
           Add folder
         </Key>
       </div>
@@ -147,7 +150,8 @@ function QueueView() {
   const counting = items.some((i) => i.kind === null)
   const files = ready.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
   const bytes = ready.reduce((n, i) => n + (i.bytes ?? 0), 0)
-  const { to, busy, away } = targets(world)
+  const { to, busy, away } = shownTargets(world)
+  const takes = targets(world)
   const dest = to.length
     ? `to ${names(to.map((p) => p.name))}`
     : busy.length
@@ -219,7 +223,7 @@ function QueueView() {
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <Actions>
         {paired.length ? (
-          <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+          <Key variant="ink" lit icon={<ArrowUpRightIcon />} grey={!to.length && !busy.length} disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
             {to.length || !busy.length ? 'Send' : 'Send next'}
           </Key>
         ) : (

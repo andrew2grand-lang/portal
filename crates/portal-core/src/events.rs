@@ -241,6 +241,9 @@ pub enum Place {
     AppFolder,
     /// In a new folder for each delivery.
     Numbered,
+    /// Only said, never where something is: so many at once, with the first delivery's question, are to lie loose after
+    /// all. (The key in the line about them. `Loose` is the picture, and that's about what comes from now on.)
+    Apart,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -249,7 +252,8 @@ pub struct PutAwayView {
     /// More than fifty at once: loose, or together. Else the first delivery
     /// ever: loose, in the Ithmo folder or numbered, from now on.
     pub many: bool,
-    /// What was pressed last; while it's `moving`, they're on their way there.
+    /// What was pressed last; while it's `moving`, they're on their way there. (So many at once stay where `together`
+    /// says, whatever is chosen with the first delivery ever.)
     pub chosen: Place,
     /// Somebody has pressed one of them here.
     pub answered: bool,

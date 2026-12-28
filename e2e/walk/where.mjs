@@ -240,6 +240,15 @@ export async function many(t) {
       const { savedTo } = (await t.transfer(studio)).result
       return savedTo !== arrivals && areIn(t, first, savedTo, { gone: side })
     }, { ms: 20_000 })
+    // The picture that's ticked already: that's the answer for what follows, and these stay where they are
+    const { result: { savedTo: kept }, putAway } = await t.transfer(studio)
+    if (!(await isChosen(t, 'Loose')) || putAway.answered) throw new Error('it’s answered already, or another one is chosen')
+    await page.press(on('Loose', 'radio'), 'it’s answered, and nothing moves', async () => {
+      const { putAway: now } = await t.transfer(studio)
+      return now.answered && !now.moving
+    })
+    if ((await t.transfer(studio)).result.savedTo !== kept) throw new Error('the picture has moved them out of their folder')
+    await areIn(t, first, kept, { gone: side })
     await page.press(on('Done'), 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
   })
 }

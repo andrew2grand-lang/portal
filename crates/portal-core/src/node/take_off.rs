@@ -10,6 +10,7 @@
 //! receiver throws away its part of it. Up to 20 MB are out before they're there: it throws those away, too.
 
 use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::join::More;
@@ -335,13 +336,30 @@ impl Node {
         for j in t.added.joined.iter_mut().filter(|j| items.contains(&j.item)) {
             j.off = whose.contains(j.thing.name.as_str());
         }
-        // Send again doesn't bring them back
+        // Send again doesn't bring them back. One entry goes for each, the last one: the same file can have been chosen
+        // twice. (Those that joined last stand at the end of all, and in a list of their own.)
         let from = planned.sources();
-        let gone: Vec<&std::path::Path> = whose.iter().filter_map(|name| from.get(name).copied()).collect();
-        let stays = |path: &std::path::PathBuf| !gone.contains(&path.as_path());
-        t.paths.retain(stays);
-        if let Some(joined) = &mut t.joined {
-            joined.paths.retain(stays);
+        let forget = |paths: &mut Vec<PathBuf>, within: usize, path: &Path| {
+            if let Some(n) = paths[..within].iter().rposition(|p| p == path) {
+                paths.remove(n);
+            }
+        };
+        for item in items {
+            let name = planned.offer.items.get(*item).map(|i| i.name.as_str()).filter(|n| whose.contains(n));
+            let Some(path) = name.and_then(|n| from.get(n).copied()) else { continue };
+            let all = t.paths.len();
+            match &mut t.joined {
+                Some(j) if *item >= j.before.items => {
+                    let n = j.paths.len();
+                    forget(&mut j.paths, n, path);
+                    forget(&mut t.paths, all, path);
+                }
+                Some(j) => {
+                    let before_those = all.saturating_sub(j.paths.len());
+                    forget(&mut t.paths, before_those, path);
+                }
+                None => forget(&mut t.paths, all, path),
+            }
         }
         let rest = Arc::new(rest);
         t.planned = Some(rest.clone());

@@ -15,7 +15,7 @@ use crate::proto::{CloudPlace, Named, NotSent, Offer, SkipNote, SkipReason, Summ
 
 /// Is it one that somebody wanted over there?
 pub fn wanted(n: &SkipNote) -> bool {
-    matches!(n.reason, SkipReason::Unreadable | SkipReason::Gone) && !is_taken(n)
+    counts(n) && !is_taken(n)
 }
 
 /// One of them, by the path it would have gone under.
@@ -31,6 +31,11 @@ enum Why {
     Stayed(SkipReason, Option<NotSent>, Option<CloudPlace>),
     /// It had arrived, and wasn't there any more when it was to be saved.
     Vanished,
+}
+
+/// Was it counted as a file when it was offered? (Links and what a system makes for itself weren't.)
+fn counts(n: &SkipNote) -> bool {
+    matches!(n.reason, SkipReason::Unreadable | SkipReason::Gone)
 }
 
 fn is_taken(n: &SkipNote) -> bool {
@@ -53,7 +58,8 @@ pub fn first_ones(notes: &[SkipNote]) -> Vec<SkipNote> {
 /// …how many files somebody took off, and which things those were.
 pub fn taken_off(notes: &[SkipNote]) -> Named {
     let things = things_taken_off(notes);
-    let count = notes.iter().filter(|n| n.path.first().is_some_and(|top| things.contains(top))).count() as u64;
+    let of_those = |n: &&SkipNote| n.path.first().is_some_and(|top| things.contains(top));
+    let count = notes.iter().filter(of_those).filter(|n| counts(n)).count() as u64;
     let mut paths: Vec<Vec<String>> = things.into_iter().map(|thing| vec![thing]).collect();
     paths.sort();
     paths.truncate(LISTED);
@@ -101,17 +107,22 @@ impl Missed {
         let of_those = |path: &[String]| path.first().is_some_and(|top| taken.contains(top));
         // Counted, not taken from the names: only the first ones of those are said. (An older version doesn't count
         // what was taken off: then it's what this side knows of)
-        let off = s.taken_off.count.max(left.notes.iter().filter(|n| of_those(&n.path)).count() as u64);
+        let (files, links): (Vec<_>, Vec<_>) = left.notes.iter().filter(|n| of_those(&n.path)).partition(|n| counts(n));
+        let off = s.taken_off.count.max(files.len() as u64);
         let on_the_way = offer.file_count.saturating_sub(s.files).saturating_sub(off);
         let late = s.skipped.saturating_sub(offer.skipped.len() as u64);
-        let not_wanted = late.saturating_sub(on_the_way.saturating_sub(s.missing.count).saturating_add(off));
+        let files_late = on_the_way.saturating_sub(s.missing.count).saturating_add(off);
+        // (nor is a link in something that was taken off worth a word)
+        let not_wanted = late.saturating_sub(files_late).saturating_sub(links.len() as u64);
         let (before, others): (Vec<_>, Vec<_>) = before.iter().filter(|n| !of_those(&n.path)).partition(|n| wanted(n));
         let notes = left.notes.iter().filter(|n| wanted(n) && !of_those(&n.path));
         let stayed = before.iter().copied().chain(notes);
         let stayed = stayed.map(|n| Miss { path: n.path.clone(), why: Why::Stayed(n.reason, n.why, n.cloud) });
         let gone = left.gone.iter().map(|p| Miss { path: p.clone(), why: Why::Vanished });
         let list: Vec<Miss> = stayed.chain(gone).collect();
-        let alone = list.iter().filter(|m| m.path.len() == 1).map(|m| m.path[0].clone());
+        // (one that was left out before never was in the offer: what's called so there is another one)
+        let offered = list.iter().skip(before.len());
+        let alone = offered.filter(|m| m.path.len() == 1).map(|m| m.path[0].clone());
         Self {
             files: before.len() as u64 + on_the_way,
             whole: alone.chain(taken.iter().cloned()).collect(),
@@ -417,7 +428,7 @@ mod tests {
             two.items(PC).iter().map(|i| &*i.why).collect::<Vec<_>>(),
             ["It was moved or deleted on MacBook Pro.", "It couldn’t be read on MacBook Pro."]
         );
-        assert!(two.has("0") && !two.has("Trip"), "the folder is there, with less in it");
+        assert!(!two.has("0"), "it was never offered: what has that name in the offer is another one");
     }
 
     /// More than the report has room for (50): every one counts, and has its reason, on both computers.
@@ -429,6 +440,8 @@ mod tests {
             let off = |i| note(&format!("Trip/{i:03}.jpg"), Unreadable, Some(NotSent::TakenOff), None);
             let mut notes: Vec<SkipNote> = (0..n).map(off).collect();
             notes.push(note("Trip/deep/x.jpg", Unreadable, None, None));
+            // (links don't count as files: one in the folder that was taken off hides none of the others)
+            notes.push(note("Trip/ln", Symlink, None, None));
             notes.push(note("Tools/ln", Symlink, None, None));
             notes.push(note("b.mov", Unreadable, Some(NotSent::NoAccess), None));
             let report = Summary {
@@ -468,6 +481,9 @@ mod tests {
         let m = Missed::of(&offer, &[], &s, &Left { notes, ..Left::default() });
         assert_eq!((m.files, m.on_purpose, m.items(PC).len()), (101, 0, LISTED));
         assert!((0..101).all(|i| m.has(&i.to_string())), "none of them is in History");
+        let inside = Left { notes: vec![note("Trip/b", SkipReason::Unreadable, None, None)], ..Left::default() };
+        let m = Missed::of(&offer, &[], &Summary { files: 103, skipped: 1, ..Summary::default() }, &inside);
+        assert!(m.files == 1 && !m.has("Trip"), "the folder is there, with less in it");
     }
 
     #[test]

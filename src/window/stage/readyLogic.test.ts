@@ -381,10 +381,11 @@ describe('the wide window: how the tiles stand', () => {
         const give = stripFor(view, pitch, cellHeight)
         const strip = (view + give) % pitch
         expect(give, `${view}`).toBeLessThanOrEqual(GIVES)
-        // (a tile that's cut: with its name in view it looks as if that were all)
-        expect(strip >= STRIP && strip <= cellHeight - 24, `${view} px + ${give}: ${strip} of the next row`).toBe(true)
+        // (its picture is cut, too: whole, with only its name missing, it looked like the last row, above all in dark)
+        const picture = cellHeight - 24
+        expect(strip >= STRIP && strip <= picture - 20, `${view} px + ${give}: ${strip} of the next row, its picture ${picture}`).toBe(true)
       }
-    expect([332, 400, 310].map((view) => stripFor(view, 170, 146))).toEqual([26, 0, -18])
+    expect([332, 400, 310, 292].map((view) => stripFor(view, 170, 146))).toEqual([26, 0, -38, -20])
   })
 })
 

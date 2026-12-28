@@ -493,20 +493,51 @@ async fn eight_that_never_answer_dont_hold_up_the_others_for_good() {
     let tid = view(&two.mac.core.snapshot().await.unwrap()).id;
     assert!(two.mac.core.send_the_rest(tid).await.is_err(), "nobody has been asked yet");
     let four = |s: &Snapshot| view(s).from_cloud.is_some_and(|c| c.files == 4);
-    two.mac.wait_for("the other four have come", four).await;
-    let slow = |s: &Snapshot| view(s).from_cloud.is_some_and(|c| c.slow);
-    let s = two.mac.wait_for("it says that it takes long", slow).await;
+    let s = two.mac.wait_for("the other four have come", four).await;
+    // It said that it takes long before those were asked for, and that stays: the eight still don't answer. (The key for
+    // the rest goes with it, so it's there as soon as there is a rest.)
     let c = view(&s).from_cloud.unwrap();
-    assert_eq!((c.files, c.of, c.rest, view(&s).phase), (4, 12, 5, TransferPhase::Running));
-    tokio::time::sleep(3 * S).await;
-    let s = two.mac.core.snapshot().await.unwrap();
-    assert!(from_cloud(&s) && view(&s).asks.is_none(), "it still waits, and nobody has given them up");
+    assert_eq!((c.slow, c.files, c.of, c.rest, view(&s).phase), (true, 4, 12, 5, TransferPhase::Running));
+    // Also when the connection goes and comes back
+    two.cut();
+    two.mac.wait_for_within(LONG, "it's gone", |s| view(s).shown == Some(Shown::Reconnecting)).await;
+    two.heal();
+    two.mac.wait_for_within(LONG, "it goes on", |s| view(s).phase == TransferPhase::Running && from_cloud(s)).await;
+    for _ in 0..15 {
+        tokio::time::sleep(200 * MS).await;
+        let s = two.mac.core.snapshot().await.unwrap();
+        assert!(from_cloud(&s) && view(&s).asks.is_none(), "it still waits, and nobody has given them up");
+        assert!(view(&s).from_cloud.is_some_and(|c| c.slow && c.rest == 5), "{:?}", view(&s).from_cloud);
+    }
     two.mac.core.send_the_rest(tid).await.unwrap();
     let (sent, got) = two.ends().await;
     for t in [&sent, &got] {
         let m = t.missed.as_ref().unwrap();
         assert_eq!((t.phase, m.files, m.of), (TransferPhase::Done, 8, 13));
         assert!(m.items.iter().all(|i| i.why.contains("didn’t answer")), "{:?}", m.items);
+    }
+}
+
+/// Send the rest, pressed in the moment in which the last one comes after all: there's nothing to say no to, and all of
+/// it goes.
+#[tokio::test]
+async fn send_the_rest_counts_also_when_the_last_one_has_just_come() {
+    let cloud = InCloud::with([(name(0), 4 * S, None), (name(1), 100 * MS, None)]);
+    // (then they're on their way for two seconds: so long the window shows what the key was about)
+    let slow = |c: &mut Config| (c.fault_cloud_slow, c.fault_rate) = (Some(S), Some(3 * MB as u64));
+    let mut two = Two::with(cloud, slow, |_| {}).await;
+    for i in 0..3 {
+        two.file(&format!("Client photos/{}", name(i)), &vec![i as u8; 2 * MB]);
+    }
+    two.send(vec![two.out().join("Client photos")]).await;
+    let slow = |s: &Snapshot| s.transfer().is_some_and(|t| t.from_cloud.is_some_and(|c| c.slow && c.rest == 2));
+    let s = two.mac.wait_for("it says that it takes long", slow).await;
+    let here = |s: &Snapshot| view(s).from_cloud.is_some_and(|c| c.over);
+    two.mac.wait_for("the last one has come", here).await;
+    two.mac.core.send_the_rest(view(&s).id).await.expect("the press counts");
+    let (sent, got) = two.ends().await;
+    for t in [&sent, &got] {
+        assert_eq!((t.phase, t.missed.is_none(), t.result.as_ref().unwrap().files), (TransferPhase::Done, true, 3));
     }
 }
 

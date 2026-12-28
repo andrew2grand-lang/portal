@@ -12,7 +12,7 @@
 //!   window for that is one that no program finds when it asks all of Ithmo's windows to close.
 //! - [`stay`] and [`hear_closing`]: "End task" and taskkill ask politely first. The framework's hidden
 //!   windows went by that, and with them the program was deaf; they stay now. And it's known when it was.
-//! - [`session_ends`]: the same windows hear when the computer is being shut down.
+//! - [`session_ends`] and [`when_it_does`]: the same windows hear when the computer is being shut down.
 
 use std::time::Duration;
 
@@ -55,7 +55,10 @@ impl State {
 }
 
 #[cfg(windows)]
-pub use imp::{Asked, Runs, Turn, Whole, asked_to_end, hear, hear_closing, session_ends, stay, there, who, whole_ones};
+pub use imp::{
+    Asked, Runs, Turn, Whole, asked_to_end, hear, hear_closing, session_ends, stay, there, when_it_does, who,
+    whole_ones,
+};
 
 #[cfg(windows)]
 mod imp {
@@ -336,13 +339,30 @@ mod imp {
     /// may hold it up. Then it's known from Windows.)
     const SAYS_WITHIN: Duration = Duration::from_secs(20);
 
+    /// What this program does when the session ends.
+    static LAST: OnceLock<fn()> = OnceLock::new();
+
+    /// The session ends, and this is done first, on the window thread. The framework hears of the end only after
+    /// that: while a window is being built it can't, and it ends the program on the spot, without a word to
+    /// anybody. `does` may be called more than once.
+    pub fn when_it_does(does: fn()) {
+        let _ = LAST.set(does);
+    }
+
     fn hear_of_the_session(message: u32, w: WPARAM) {
-        let mut asked = SESSION_ASKED.lock().unwrap_or_else(|e| e.into_inner());
-        match message {
-            WM_QUERYENDSESSION => *asked = Some(Instant::now()),
-            WM_ENDSESSION if w.0 == 0 => *asked = None,
-            _ => {}
-        }
+        let asked = match (message, w.0) {
+            (WM_QUERYENDSESSION, _) => Some(Instant::now()),
+            // (nothing comes of it)
+            (WM_ENDSESSION, 0) => None,
+            (WM_ENDSESSION, _) => {
+                if let Some(does) = LAST.get() {
+                    does();
+                }
+                return;
+            }
+            _ => return,
+        };
+        *SESSION_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = asked;
     }
 
     /// Is the computer being shut down, or its person being logged out, right now?

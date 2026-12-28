@@ -71,6 +71,8 @@ pub(super) struct Transfer {
     pub resuming: bool,
     /// When this side last asked to continue (asked again until answered).
     pub asked: Option<Instant>,
+    /// Receiver: the sender asked what already arrived while bytes were coming (`resume::out_of_step`).
+    pub asked_amid: Option<super::resume::Amid>,
     /// Receiver: the `resume_from` it sent, repeated if the sender asks again.
     pub resume_from: Option<Msg>,
     /// Sender: the receiver asked to continue on a new link while the run
@@ -283,6 +285,7 @@ impl Transfer {
             paused_at: None,
             paused_for: Duration::ZERO,
             resuming: false,
+            asked_amid: None,
             asked: None,
             resume_from: None,
             pending: None,
@@ -378,7 +381,7 @@ impl Transfer {
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
-        self.asked = None;
+        (self.asked, self.asked_amid) = (None, None);
         (self.asks, self.gone_from) = (None, None);
         // (whoever had to look at it there has)
         self.waiting_there = false;
@@ -838,10 +841,15 @@ impl Node {
         let missed = Missed::before(&planned.skipped);
         // …and when it was added to a send that's there: not all of that went, which is no failure of it
         if planned.files.is_empty() && !missed.is_empty() && t.earlier.is_some() {
-            let (name, notes) = (t.peer_name.clone(), planned.skipped.clone());
+            let (name, notes, from_next) = (t.peer_name.clone(), planned.skipped.clone(), t.from_next.is_some());
             (t.offer, t.planned) = (Some(planned.offer.clone()), Some(Arc::new(planned)));
             self.say_left_out(&notes, &name);
-            return self.on_sent(tid, Ok(Summary::default()));
+            self.on_sent(tid, Ok(Summary::default()));
+            // (it isn't in what's next any more: after a restart it would come up again)
+            if from_next {
+                self.save_next(None);
+            }
+            return;
         }
         if planned.files.is_empty() && !missed.is_empty() {
             return self.nothing_went(tid, missed, Direction::Out);
@@ -1023,7 +1031,8 @@ impl Node {
         let reserved = self.reserved_incoming();
         let mut available = self.free_space().map(|free| free.saturating_sub(reserved));
         if let Some(a) = available.as_mut().filter(|a| **a < needed) {
-            *a = a.saturating_add(self.make_room(needed - *a));
+            // (what's only kept goes once this is accepted: `make_room`)
+            *a = a.saturating_add(self.kept_in_all());
         }
         if let Some(available) = available.filter(|a| *a < needed) {
             decline(DeclineReason::NoSpace { needed, available });
@@ -1159,6 +1168,9 @@ impl Node {
     /// saved state is flushed to disk, which can take seconds on a busy
     /// Mac), then the receive starts and the sender is told (Mission 08 §1.3).
     fn accept_offer(&mut self, tid: TransferId, auto: bool) {
+        // (this one is among what's reserved)
+        let missing = self.free_space().map_or(0, |free| self.reserved_incoming().saturating_sub(free));
+        self.make_room(missing);
         let peer = find(&self.transfers, tid).map(|t| t.peer.clone());
         let numbered = self.store.settings().receive_mode.unwrap_or_default() == crate::store::ReceiveMode::Numbered;
         let base = self.store.settings().receive_dir.clone();
@@ -1746,6 +1758,8 @@ impl Node {
                     self.nothing_went(tid, missed, Direction::Out);
                     return self.after_sent(tid, &peer_id);
                 }
+                // (of a later part none did: what stayed is named, and "Sent 0 of 1" is said nowhere)
+                let none = summary.files == 0 && !missed.is_empty();
                 // What was left out on purpose, before the offer and while it was sent
                 let skipped = missed.on_purpose;
                 let mut notes = t.notes.clone();
@@ -1809,19 +1823,23 @@ impl Node {
                     );
                 }
                 self.look_for_cover(tid, things);
-                self.record_history(tid, None);
+                if !none {
+                    self.record_history(tid, None);
+                }
                 let checked = checked_words(summary.files, all, &changing, Some(&name));
                 let sent = find(&self.transfers, tid).map(|t| t.count_words(summary.files)).unwrap_or_default();
                 self.say_apart(changing);
                 if let Some(words) = checked {
                     self.say("verify", words, Some("BLAKE3".into()), None);
                 }
-                self.say(
-                    "sent",
-                    format!("Sent {sent} ({}) to {name}", size(summary.bytes)),
-                    Some(moved_words(summary.bytes, kept, secs)),
-                    None,
-                );
+                if !none {
+                    self.say(
+                        "sent",
+                        format!("Sent {sent} ({}) to {name}", size(summary.bytes)),
+                        Some(moved_words(summary.bytes, kept, secs)),
+                        None,
+                    );
+                }
             }
             Err(why) if t.cancelled_here => {
                 self.journal.end(tid, &t.peer, Ending::Cancelled);
@@ -2027,6 +2045,8 @@ impl Node {
                     self.nothing_went(tid, missed, Direction::In);
                     return self.after_received(tid, &peer_id);
                 }
+                // (as in `on_sent`: of a later part none came)
+                let none = s.files == 0 && !missed.is_empty();
                 let all_skips = t.skips_with(&r.left);
                 let skipped = missed.on_purpose;
                 let mut notes = Vec::new();
@@ -2105,7 +2125,7 @@ impl Node {
                     t.unsaved = items.filter(|i| places.of(&i.name).is_none()).map(|i| i.name.clone()).collect();
                 }
                 self.look_for_cover(tid, things);
-                let line = self.record_history(tid, Some(&r));
+                let line = (!none).then(|| self.record_history(tid, Some(&r))).flatten();
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.line = line;
                 let (files, bytes) = (s.files, s.bytes);
@@ -2140,12 +2160,14 @@ impl Node {
                 if let Some(words) = checked {
                     self.say("verify", words, Some(format!("BLAKE3, {}", plural(files, "file", "files"))), None);
                 }
-                self.say(
-                    "saved",
-                    format!("Saved {what} in {}", short_dir(&r.saved_in)),
-                    Some(format!("{}, {receive_dir}", size(bytes))),
-                    None,
-                );
+                if !none {
+                    self.say(
+                        "saved",
+                        format!("Saved {what} in {}", short_dir(&r.saved_in)),
+                        Some(format!("{}, {receive_dir}", size(bytes))),
+                        None,
+                    );
+                }
             }
             Err(why) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took

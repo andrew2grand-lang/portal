@@ -299,6 +299,9 @@ const LOOKS: Duration = Duration::from_millis(100);
 
 /// Everything is out: the other side is asked this often how much of it is there.
 const AT_THE_END: Duration = Duration::from_millis(25);
+/// …and when no more of it has come there for so long, it hears that this was all. (A drive that's busy, or was
+/// asleep, stands still for some seconds: what's added then still belongs to it.)
+const STANDS_STILL: Duration = Duration::from_secs(10);
 
 pub type AskCore = Box<dyn Fn(Ask) + Send + Sync>;
 
@@ -437,7 +440,7 @@ impl Run {
             self.during(tokio::time::sleep(AT_THE_END)).await?;
             if self.progress.acked() != there {
                 (there, since) = (self.progress.acked(), Instant::now());
-            } else if since.elapsed() >= SAYS_SO.min(self.stall) {
+            } else if since.elapsed() >= STANDS_STILL.min(self.stall) {
                 return Ok(None); // (nothing more comes there: it hears that this was all)
             }
         }
@@ -454,8 +457,10 @@ impl Run {
         let from = start.file as usize;
         // Files that joined a send whose own are out already
         let added = from > 0;
-        // (after a drop: the same list, so that it goes on counting where it was)
-        let before = self.coming.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.needs.clone());
+        // (after a drop: the same list, so that it goes on counting where it was, and what it has said still holds)
+        let of = |w: &Waits| (w.needs.clone(), (w.silent.clone(), w.enough));
+        let (before, said) = self.coming.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(of).unzip();
+        let (silent, enough) = said.unwrap_or_default();
         let (cloud, list) = (self.cloud.clone(), planned.clone());
         let look = move || {
             let needs = before.unwrap_or_else(|| Arc::new(needs(&cloud, &list, from)));
@@ -478,7 +483,7 @@ impl Run {
         let goes = planned.files.iter().skip(from).filter(|f| f.behind.is_none()).count();
         let (came, enough) = match fetching {
             Ok(fetching) => {
-                self.waits_for(Some(Waits { needs: needs.clone(), fetching, enough: false }));
+                self.waits_for(Some(Waits { needs: needs.clone(), fetching, silent, enough }));
                 let (link, tid, progress) = (self.link.clone(), self.tid, self.progress.clone());
                 let every = SAYS_SO.min(self.stall / 4);
                 let what = Wanted { place, added, goes, patience: self.patience };
@@ -636,14 +641,17 @@ struct Need {
 pub struct Waits {
     needs: Arc<Vec<Need>>,
     fetching: Fetching,
+    /// These didn't answer for a long time (by their place in the list), and still don't.
+    silent: Vec<usize>,
     /// The person here has pressed Send the rest: what isn't here by now stays behind.
     enough: bool,
 }
 
-/// Send the rest, while the others are still waited for. False: nothing is.
-pub fn enough(waiting: &Waiting) -> bool {
-    let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
-    waiting.as_mut().map(|w| w.enough = true).is_some()
+/// Send the rest, while the others are still waited for.
+pub fn enough(waiting: &Waiting) {
+    if let Some(w) = waiting.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        w.enough = true;
+    }
 }
 
 fn needs(cloud: &Cloud, planned: &Planned, from: usize) -> Vec<Need> {
@@ -674,30 +682,32 @@ async fn wait(
     every: Duration,
 ) -> (Vec<Fetched>, bool) {
     let mut said: Option<Instant> = None;
-    // How far they were when one more came, or more of one; and whether that's long ago
-    let (mut far, mut since, mut slow) = ((0, 0), Instant::now(), false);
+    // How far they were when one more came, or more of one
+    let (mut far, mut since) = ((0, 0), Instant::now());
     loop {
         let (now, all, over, enough) = {
-            let waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(w) = waiting.as_ref() else { return (Vec::new(), false) };
-            let mut all: Vec<Fetched> = w.fetching.look().collect();
-            let mut now = so_far(&w.needs, &all, what);
+            let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(Waits { needs, fetching, silent, enough }) = waiting.as_mut() else { return (Vec::new(), false) };
+            let mut all: Vec<Fetched> = fetching.look().collect();
+            let mut now = so_far(needs, &all, what);
             let settled = all.iter().filter(|f| !matches!(f, Fetched::Comes(_))).count();
             if (settled, now.bytes) != far {
-                (far, since, slow) = ((settled, now.bytes), Instant::now(), false);
+                (far, since) = ((settled, now.bytes), Instant::now());
             } else if since.elapsed() >= what.patience {
-                (since, slow) = (Instant::now(), true);
-                w.fetching.more();
+                since = Instant::now();
+                *silent = fetching.more();
             }
-            now.slow = slow;
-            if w.enough {
+            // (nobody waits for one that was taken off meanwhile)
+            let comes = |f: &Fetched, n: &Need| matches!(f, Fetched::Comes(_)) && !off.has(n.at as u64);
+            // It takes long until these have come or been left, however many others come meanwhile
+            silent.retain(|i| comes(&all[*i], &needs[*i]));
+            now.slow = !silent.is_empty();
+            if *enough {
                 let silent = Fetched::Not(Some(NotSent::CloudSilent));
                 all.iter_mut().filter(|f| matches!(f, Fetched::Comes(_))).for_each(|f| *f = silent);
             }
-            // (nobody waits for one that was taken off meanwhile)
-            let comes = |(f, n): (&Fetched, &Need)| matches!(f, Fetched::Comes(_)) && !off.has(n.at as u64);
-            let over = !all.iter().zip(&*w.needs).any(comes);
-            (now, all, over, w.enough)
+            let over = !all.iter().zip(&**needs).any(|(f, n)| comes(f, n));
+            (now, all, over, *enough)
         };
         progress.set_coming(Some(now));
         if over || said.is_none_or(|at| at.elapsed() >= every) {

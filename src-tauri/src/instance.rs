@@ -683,6 +683,17 @@ pub fn hear_closing(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Windows: the session ends. What `RunEvent::Exit` does for that comes too late, or never, when it ends while
+/// a window is being built (WebView2 has gone before Ithmo and the window is made anew; or the pop-up's first
+/// one). Goodbye is said once, whoever hears of the end first.
+#[cfg(windows)]
+fn session_ends() {
+    if let Some(app) = APP.get() {
+        crate::shell::session_ends(app);
+        crate::window_place::save();
+    }
+}
+
 #[cfg(windows)]
 fn was_asked_to_close() {
     let before = ASKED_TO_CLOSE.lock().unwrap_or_else(|e| e.into_inner()).replace(Instant::now());
@@ -709,6 +720,7 @@ pub fn running(app: &tauri::AppHandle) {
     {
         let _ = APP.set(app.clone());
         stay_when_asked_to_close();
+        portal_sys::one::when_it_does(session_ends);
     }
     ASKED.store(can_be_asked(app, id), Ordering::SeqCst);
     RUNNING.store(true, Ordering::SeqCst);

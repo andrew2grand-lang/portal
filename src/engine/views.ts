@@ -82,31 +82,37 @@ export function sending(w: World): boolean {
 /** Something can go to it this moment. (One that was away shows as there once it has stayed for five
     seconds; whoever presses something for it doesn't wait for that: Mission 12 §21) */
 export const canGet = (p: Pick<Peer, 'status' | 'arriving'>) => p.status === 'connected' || !!p.arriving
+/** …and what's on the screen says so only then. A Mac with its lid shut is awake for a moment every few minutes:
+    nothing to look at changes for that, or it flickers. Until then a key is grey, and can be pressed. */
+const showsAsThere = (p: Pick<Peer, 'status'>) => p.status === 'connected'
 
 /** The ticked devices: where the next files go now, which are busy with a
     transfer (connected this moment or not: it goes on by itself, and they go
-    with it or after it), and which aren't connected */
-export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
+    with it or after it), and which aren't connected. For what a press does; what's drawn: `shownTargets` */
+export function targets(w: World, can: (p: Peer) => boolean = canGet): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
   const free = chosen.filter((p) => !busyWith(w, p.id))
   return {
-    to: free.filter(canGet),
+    to: free.filter(can),
     busy: chosen.filter((p) => busyWith(w, p.id)),
-    away: free.filter((p) => !canGet(p)),
+    away: free.filter((p) => !can(p)),
   }
 }
 
 /** Who Send clipboard goes to: every ticked computer that's connected, busy or not. A copy doesn't wait for
     a transfer, it goes in between (Mission 12, item 18) */
-export function clipTargets(w: World): { to: Peer[]; away: Peer[] } {
+export function clipTargets(w: World, can: (p: Peer) => boolean = canGet): { to: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
-  return { to: chosen.filter(canGet), away: chosen.filter((p) => !canGet(p)) }
+  return { to: chosen.filter(can), away: chosen.filter((p) => !can(p)) }
 }
+/** The same, as the screen says it */
+export const shownTargets = (w: World) => targets(w, showsAsThere)
+export const shownClipTargets = (w: World) => clipTargets(w, showsAsThere)
 
 /** The send list's title: "Ready to send" only when something can go now;
     else what the ticked computer is busy with (Mission 05 §1.5) */
 export function sendListTitle(w: World): string {
-  const { to, busy } = targets(w)
+  const { to, busy } = shownTargets(w)
   if (to.length || !busy.length) return 'Ready to send'
   if (busy.length > 1) return `Busy with ${names(busy.map((p) => p.name))}.`
   const p = busy[0]

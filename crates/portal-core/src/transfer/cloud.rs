@@ -281,11 +281,18 @@ pub struct Fetching {
 }
 
 impl Fetching {
-    /// None has come for a long time: the next ones are asked for beside those.
-    pub fn more(&self) {
+    /// None has come for a long time: the next ones are asked for beside those. Which hold it up, by their place in the
+    /// list: those that were asked for. (None was, with others' in the way: all that wait.)
+    pub fn more(&self) -> Vec<usize> {
         let mut all = held(&self.cloud.0.all);
+        let which = |is: Now| -> Vec<usize> {
+            self.ones.iter().enumerate().filter(|(_, o)| *held(&o.now) == is).map(|(i, _)| i).collect()
+        };
+        let asked = which(Now::Comes);
+        let silent = if asked.is_empty() { which(Now::Waits) } else { asked };
         all.more += AT_ONCE;
         self.cloud.go_on(&mut all);
+        silent
     }
 
     /// Which are here, by their place in the list; how many bytes of each; and which didn't come, and why.

@@ -240,12 +240,16 @@ export type CoreReceiveMode = 'loose' | 'app_folder' | 'numbered'
 export type CoreMany = 'folder' | 'loose'
 /** Where a delivery can be put, once it's there */
 export type CorePlace = CoreReceiveMode | 'together'
+/** What can be pressed. `apart`: so many at once, with the first delivery's question, loose after all (the key in the
+    line about them; `loose` is the picture, and that's about what comes from now on) */
+export type CorePressed = CorePlace | 'apart'
 
 /** What Received asks (Mission 11 §4.5, §8.2) */
 export interface CorePutAway {
   /** More than fifty at once: loose or together. Else the first delivery ever: where files go from now on */
   many: boolean
-  /** What was pressed last; while it's `moving`, they're on their way there */
+  /** What was pressed last; while it's `moving`, they're on their way there. (So many at once stay where `together`
+      says, whatever is chosen with the first delivery ever) */
   chosen: CorePlace
   /** Somebody has pressed one of them here */
   answered: boolean
@@ -701,9 +705,10 @@ export const core = {
   ready: () => invoke<string[]>('portal_ready'),
   /** That's what's there now */
   keepReady: (paths: string[]) => invoke<void>('portal_keep_ready', { paths }),
-  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. `leftOut`: marked, and
-      not on a disk; `folders`: folders that were marked and aren't among the paths (null: Windows didn't say) */
-  pick: () => invoke<{ paths: string[]; leftOut: number; folders: number | null } | null>('portal_pick'),
+  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. What was picked waits for
+      `takeStaged`, also when this page is loaded anew while the dialog is open. `leftOut`: marked, and not on a disk;
+      `folders`: folders that were marked and weren't handed over (null: Windows didn't say) */
+  pick: () => invoke<{ leftOut: number; folders: number | null } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
@@ -732,7 +737,7 @@ export const core = {
   /** Mission 08 §6.1: a delivery's files on the clipboard, as files */
   copyReceived: (id: TransferId) => invoke<string | null>('portal_copy_received', { transferId: id }),
   /** One of the pictures on Received: this delivery goes there, and with the first one ever, all after it */
-  putAway: (id: TransferId, place: CorePlace) => invoke<void>('portal_put_away', { transferId: id, place }),
+  putAway: (id: TransferId, place: CorePressed) => invoke<void>('portal_put_away', { transferId: id, place }),
   /** Mission 08 §2.6: "Not now" to "Send your copies to <device>?" */
   clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */

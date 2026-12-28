@@ -682,6 +682,13 @@
   }
  },
  {
+  "cmd": "portal_put_away",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "place": "apart"
+  }
+ },
+ {
   "cmd": "portal_clip_not_now",
   "args": {
    "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

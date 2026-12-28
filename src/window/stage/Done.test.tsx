@@ -179,6 +179,14 @@ describe('the first delivery ever', () => {
     expect(text).toContain('Where should files go from now on?')
     expect(text).toContain('It couldn’t be moved. It’s where it was.')
   })
+  it('and so many at once: whichever picture is chosen, a line of its own says where these are', () => {
+    for (const [together, says, key] of [[true, 'That’s a lot at once, so they’re in one folder.', 'Leave them loose'], [false, 'They’re loose in Downloads.', 'Keep them together']] as const) {
+      const { html, text, keys } = first({ items: files(427), putAway: ask({ many: false, chosen: 'app_folder', answered: true, together }), settings: { receiveMode: 'app_folder', receiveDir: '/Users/sam/Downloads/Ithmo' } })
+      expect(html).toMatch(/aria-checked="true" aria-label="Ithmo folder"/)
+      expect(text).toContain(says)
+      expect(keys).toContain(key)
+    }
+  })
   it('follows what’s pressed', () => {
     const app = first({ putAway: ask({ many: false, chosen: 'app_folder' }), settings: { receiveMode: 'app_folder', receiveDir: '/Users/sam/Downloads/Ithmo' } })
     expect(app.text.replace(/\n/g, '')).toContain('Files go to Downloads/Ithmo')
@@ -198,6 +206,14 @@ describe('Sent', () => {
 
 /* Mission 12 §37 */
 describe('a part of it went', () => {
+  it('of none it isn’t said how many: an empty folder went, and the one file didn’t', () => {
+    const none: Missed = { files: 1, of: 1, items: [{ path: 'plan.pdf', why: 'It was moved or deleted.' }] }
+    for (const out of [true, false]) {
+      const { text } = draw({ out, missed: none, result: { files: 0, bytes: 0 } })
+      expect(text).not.toContain('0 of 1')
+      expect(text).toContain('plan.pdf')
+    }
+  })
   const two = { files: 2, of: 27, items: [{ path: 'Trip/IMG_04.jpg', why: 'Another app has it open.' }, { path: 'Trip/IMG_12.jpg', why: 'It was moved or deleted.' }] }
   const trip = [{ ...file('Trip'), kind: 'folder' as const }] as unknown as ReturnType<typeof files>
   it('counts, and names what’s missing with the reason, before Done', () => {

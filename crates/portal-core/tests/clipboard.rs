@@ -1118,6 +1118,15 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
         tokio::time::sleep(Duration::from_millis(1100)).await;
         mac_clip.set_front(ithmo, None);
     };
+    // Pressed at once, sooner than Ithmo looks by itself: it's no older than the last look (the second walk on a Mac)
+    let at_once = async |mac: &TestNode, words: &str| {
+        mac_clip.copy_from_page(text(words), None);
+        let sent = mac.core.send_clipboard(None).await.unwrap();
+        assert_eq!(sent.to, ["Desk PC"], "{words}: {sent:?}");
+        arrives(&pc_clip, holds(&text(words))).await;
+    };
+    mac_clip.set_front(ithmo, None);
+    at_once(&mac, "ls, at once").await;
     // Copied while it's shared, and only then is the switch pressed: Ithmo saw it come
     copied_in(terminal, "ls 1").await;
     arrives(&pc_clip, holds(&text("ls 1"))).await;
@@ -1136,6 +1145,11 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
             assert_eq!(sent.to, ["Desk PC"], "{app:?}, {time}: {sent:?}");
             arrives(&pc_clip, holds(&text(&format!("{words}, {time}")))).await;
         }
+        at_once(&mac, &format!("ls, at once, {time}")).await;
+        // (by the shortcut, with the browser still in front)
+        mac_clip.set_front(chrome, None);
+        mac_clip.copy_from_page(text("hunter21"), None);
+        assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
         copied_in(chrome, "hunter22").await;
         let asks = mac.core.send_clipboard(None).await.unwrap();
         assert!(asks.private.is_some_and(|p| p.guessed && p.app.is_some()), "a password from Chrome's own window");
@@ -1492,6 +1506,44 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     assert!(!waits(shot("Downloads", 46)).await);
     comes(46).await;
     assert!(waits(shot("Desktop", 47)).await, "and no other place with it");
+}
+
+/// The second walk on a Mac: of two files copied together the first went across, as a picture. An app writes one thing
+/// after the other, and on a Mac nothing says that there's more to come. A password's mark can be the last of them.
+#[tokio::test]
+async fn a_copy_thats_still_being_written_is_read_once_its_all_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["one.png", "two.png"].map(|name| dir.path().join(name));
+    files.iter().for_each(|f| std::fs::write(f, png_of(40)).unwrap());
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mac_clip = Arc::new(clip);
+        let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+        let theirs = pc_clip.clone();
+        let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+        let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+        pair(&mut mac, &mut pc).await;
+        let idp = pc.id().await;
+        send_mine(&mut mac, &idp, true).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        pc_clip.copy(text("what the PC has now"));
+        let mark = Read::Private { marker: "org.nspasteboard.ConcealedType".into(), source: None };
+        for (what, whole) in [("two files", Read::Files(files.to_vec())), ("a password", mark)] {
+            // (wherever between two looks it falls)
+            for nth in 0..12 {
+                match &whole {
+                    Read::Files(all) => mac_clip.copy_files(all[..1].to_vec()),
+                    _ => mac_clip.copy_from_page(text(&format!("hunter {nth}")), None),
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                mac_clip.goes_on(whole.clone());
+                tokio::time::sleep(Duration::from_millis(995)).await;
+                let there = pc_clip.current();
+                assert!(holds(&text("what the PC has now"))(&there), "{what}, time {nth}: {there:?}: {mac_clip:?}");
+            }
+        }
+        mac_clip.copy(text("and what's whole goes as ever"));
+        arrives(&pc_clip, holds(&text("and what's whole goes as ever"))).await;
+    }
 }
 
 /// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.

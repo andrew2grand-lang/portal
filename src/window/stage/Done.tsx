@@ -170,8 +170,8 @@ function SuccessWords({ word, p, open, children }: { word: string; p: Session['p
 /** What there is of it: all, or only what went (Mission 12 §37) */
 const bytesOf = ({ payload, result, missed }: Session) => (missed && result ? result.bytes : payload.totalBytes)
 
-/** "Sent", or "Sent 25 of 27" */
-const counted = (word: string, missed?: Missed) => (missed ? `${word} ${missed.of - missed.files} of ${missed.of}` : word)
+/** "Sent", or "Sent 25 of 27". (An empty folder went, and the only file didn't: no "Sent 0 of 1") */
+const counted = (word: string, missed?: Missed) => (missed && missed.of > missed.files ? `${word} ${missed.of - missed.files} of ${missed.of}` : word)
 
 /** "1.2 GB from Desk PC · saved in sam/Downloads". With a question under it it's one line
     whatever is chosen: only its words change, and nothing moves under the pointer. Where they're
