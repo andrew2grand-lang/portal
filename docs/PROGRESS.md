@@ -13,11 +13,8 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **The way back in:**
 
-1. **Lanes.** Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point: `docs/progress-12/`.
-   - **1, 4 and 5 are closed** (02:30, 03:03, 02:33): all items, both reviews, everything pushed and merged into `mission-12-all`. Their runs are read. (5 has two leftovers in WebKit from the common window run.)
-   - 2: everything is mended and pushed (`b60699a6`), its last runs are going. 3: seven points of its second look (pressing the ticked "Loose" poured a big first delivery into Downloads).
-   - Local copies from the pause at 23:22, not needed any more: `mission-12-pause-1` to `-5`.
-2. **`mission-12-all`** (worktree `m12-merge`): `e093d0a5` is pushed and being judged (check 52201558645, ui 52201557907). After it, only here so far: lanes 1 and 5's last points, and the decisions 758 to 767.
+1. **Lanes: all five have finished their last points** (28 Dec, 02:30 to 03:55), and everything is merged into `mission-12-all`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point, what isn't proved, and how to carry on: `docs/progress-12/`.
+2. **`mission-12-all`** (worktree `m12-merge`) is being judged: core 52210334767 and walk 52210337703 on `20b540e8`; the whole window and the second Mac run (branch `mission-12-macs-2`) on the state after it, which differs only in the wide grid's rows and two checks.
 3. **What was open and serious at the pause:**
    - **Case 15: mended** (`1cd34241`): a file changed at the sender during a gap; "Done" came a minute late, the file itself was right. New in this mission, with `09bcf068`; the owner never had it (0 of 20 on beta.5's state).
    - **Case 17: mended** (`node/resume.rs`): 0 of 40 on Linux, 0 of 20 on Windows since (52175717612, 52175732315).
@@ -74,9 +71,11 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
 | `wifi.rs`, a_slow_link_with_latency…, Windows | 13.9 of 16 MB/s, 14.4 wanted (52167536735); 12.8 (52179050680) | measured alone: 0 of 30 red on beta.5's state, 0 of 30 on today's (52203163783, 52203166874, 52203170050, 52203173003). Only slow while other tests share the computer |
 | `outages.rs` case 17, lane 2's branch | 3 of 40 red with item 35, 0 of 40 before it (52169421760, 52169442723) | **Ithmo's own, new in this mission:** open, lane 2 has it |
+| `launch.rs`, Windows, lane 3's last check (52207524654) | 1 of 34 starts connected after 7.1 s, 5 allowed | once; watched in the common checks |
+| `resume.rs`, a_dropped_connection_pauses…, Linux (52201346337) | both sides were connected again after 2 ms, before the receiver had counted a loss; everything arrived | the test's, as lane 3 reads it; once; watched |
 | The walk, stuck on History, Linux, lane 4's branch | once; the next walk went through | not looked into; watched in the common walks |
 | The walk, "It crashes once more at the same place while receiving: now it asks first", Linux, `bde16e6` | the screen said "Received" | once, not since; watched |
-| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
+| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860). **Once more** on 28 Dec (52205137105: "no reply in time" for 15 s); the whole file 12 times each on beta.5's state and on today's: 0 red (52207234820, 52207237800). It starts twelve Ithmos at once: GitHub's computer |
 | `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | 0 of 12 each since (52161591861, 52161595374): a slow moment |
 | The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | **Ithmo's own, mended by lane 2:** the goodbye was read, the other was dialled again at once, let in by the program that was just ending, and gone 30 ms later without a word. Two tests that were red before |
 
