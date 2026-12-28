@@ -83,11 +83,11 @@ export async function away(t) {
       await until('it says so', rests, 20_000)
       await page.press({ name: 'Try again now', place: way }, 'it says that it tries', says(`Trying to reach ${studio.name}…`), { ms: 2000 })
       await until('nobody was there: at rest again', rests, 20_000)
-      // (pressed first, and then the line is back: Ithmo also tries by itself every second, and on a fast computer all
-      // of it is there 0.2 s later. The press would get whatever stands on the next screen, "Done" on a Mac.)
+      // (pressed first, and then the line is back: Ithmo also tries by itself every second, so afterwards the key can be
+      // gone before the mouse gets there, as on Windows)
       await page.press({ name: 'Try again now', place: way }, 'it says that it tries', says(`Trying to reach ${studio.name}…`), { ms: 2000 })
       line.heal()
-      await until('it goes on', async () => (await page.on(out ? 'Sent' : 'Received')) || (await shown()) === 'moving' || (await phase()) === 'running', 10_000)
+      await until('it goes on', async () => (await shown()) === 'moving' || (await phase()) === 'done', 10_000)
       line.rate = Infinity
       await all(id)
     })
