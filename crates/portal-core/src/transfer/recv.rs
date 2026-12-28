@@ -22,6 +22,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::finish::{self, Archive, Placed, Undone};
 use super::journal::{InState, Journal, Partial, Saved};
+use super::left_out::{self, Left};
 use super::put_away::{self, Thing};
 use super::send::Off;
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
@@ -58,6 +59,8 @@ pub struct RecvCtx {
     pub may_grow: MayGrow,
     /// What was taken off again, here or there: until all of it is here, that counts.
     pub off: Off,
+    /// Tests: a version before beta.6, which reads no reason why something was left out.
+    pub older: bool,
 }
 
 /// Asks the core whether files may join: this is the offer with them.
@@ -66,6 +69,7 @@ pub type MayGrow = Box<dyn Fn(Offer, oneshot::Sender<bool>) + Send + Sync>;
 #[derive(Debug, Default)]
 pub struct Received {
     pub summary: Summary,
+    pub left: Left,
     /// The folder the files were saved in.
     pub saved_in: PathBuf,
     /// Final top-level paths, in order.
@@ -105,13 +109,15 @@ impl Received {
             long_paths: long.len() as u64,
             saved_in: Some(state.receive_dir.display().to_string()),
             renames: renames.iter().take(LISTED).map(note).collect(),
-            skips: late.notes.iter().take(LISTED).cloned().collect(),
+            skips: left_out::first_ones(&late.notes),
             missing: Named::of(&missing),
             changing: Named::of(&state.changing),
+            taken_off: left_out::taken_off(&late.notes),
         };
         let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
             summary,
+            left: Left { notes: late.notes.clone(), gone: missing, off: Vec::new() },
             things: placed.saved.iter().map(|p| Thing::landed(p)).collect(),
             own_folder: state.own_folder.then(|| state.receive_dir.clone()),
             folder_name: put_away::free_name(&state.receive_dir, &folder_name),
@@ -422,6 +428,7 @@ struct Run {
     unsaved: bool,
     may_grow: MayGrow,
     off: Off,
+    older: bool,
     links: Option<bool>,
 }
 
@@ -450,6 +457,7 @@ async fn receive(
         unsaved: false,
         may_grow,
         off,
+        older: ctx.older,
         links: None,
     };
     // It goes on: that it runs again, and from where, is written down. After
@@ -732,6 +740,7 @@ impl Run {
                 path.first().into_iter().for_each(|thing| _ = self.off.thing(thing));
             }
             Msg::Skip { idx, path, size, reason, why, cloud, .. } => {
+                let (why, cloud) = if self.older { (None, None) } else { (why, cloud) };
                 if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
                     return Err(protocol("skip out of order"));
                 }

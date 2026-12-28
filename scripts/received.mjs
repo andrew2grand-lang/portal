@@ -11,6 +11,7 @@
 //     too, and Help's key brings the question back;
 //   - whatever is chosen, only the words change: the cards stay where they are;
 //   - Settings has the same three pictures, and each saves what it says;
+//   - what was added to a send: × turns red and nothing moves, and the keyboard is never lost;
 //   - a delivery that's done shows from every page (Mission 12, item 10), not in the middle of somebody's
 //     typing or press, and Done leads back to that page as it was.
 // The core's own side is tested in crates/portal-core/tests/{copy,put_away}.rs.
@@ -600,6 +601,45 @@ const CASES = [
       if ((await at()) !== 'Devices') no(`back in Settings, the keyboard is on “${await at()}”`)
     },
   },
+  // Mission 12 §17, and its review: × on what was added to a send
+  ...[552, 420].map((width) => ({
+    name: `what was added: × turns red and nothing beside it moves, ${width} wide; the keyboard stays there until the last one, and is on the list’s own key then`,
+    query: '&still=1',
+    mock: 'added',
+    size: { width, height: width === 552 ? 780 : 560 },
+    run: async (page, no) => {
+      const row = page.getByRole('button', { name: /^Remove (?!the )/ })
+      const all = page.getByRole('button', { name: /^Remove the \d+ added/ })
+      // (where everything in the list's box stands; what's hidden under the red key has its place)
+      const places = () => page.evaluate(() => [...document.querySelector('[class*="_addedBox"]').parentElement.querySelectorAll('*')].filter((e) => !e.closest('[class*="_remove"], [class*="_spin"], svg')).map((e) => { const r = e.getBoundingClientRect(); return [e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width)].join(' ') }).join('\n'))
+      const turns = async (key, what) => {
+        const before = await places()
+        await key.first().click()
+        await page.waitForTimeout(400)
+        const now = (await places()).split('\n')
+        const moved = before.split('\n').filter((line, i) => line !== now[i])
+        if (moved.length) no(`${what}: ${moved.length} things move, ${moved[0]}`)
+        if (!(await page.getByRole('button', { name: /: press again$/ }).count())) no(`${what}: it doesn’t ask`)
+      }
+      await turns(all, 'the line’s ×')
+      await page.keyboard.press('Escape')
+      const show = page.getByRole('button', { name: 'Show what was added' })
+      await show.click()
+      await page.waitForTimeout(600)
+      await turns(row, 'a row’s ×')
+      await page.keyboard.press('Escape')
+      const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)
+      for (let left = await row.count(); left; left--) {
+        await row.first().focus()
+        await page.keyboard.press('Enter')
+        await page.waitForTimeout(500)
+        await page.keyboard.press('Enter')
+        await page.waitForTimeout(500)
+        const at = await has()
+        if (left > 1 ? !/^Remove /.test(at) : !/^(Show all|Hide|Sending)/.test(at)) no(`with ${left - 1} left the keyboard is on ${at}`)
+      }
+    },
+  })),
   {
     name: 'it comes over Settings where nothing had the keyboard, and after Done by the keyboard that’s on the title',
     query: '&still=1',
