@@ -257,6 +257,10 @@ export interface FromCloud {
   total: number
   added: boolean
   over: boolean
+  /** On the computer that sends: none has come for ten minutes. They're still waited for… */
+  slow?: boolean
+  /** …and so many could go without them */
+  rest?: number
 }
 
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
@@ -392,6 +396,8 @@ export interface PutAway {
   moving: boolean
   /** "2 files stayed in Downloads." */
   note?: string
+  /** With the first delivery ever, when that's more than fifty at once: they're in one folder, or loose (Mission 12 §5) */
+  together?: boolean
 }
 
 /** An item a done screen names: "Docs/link.txt", "a link (shortcut): links aren’t sent" */

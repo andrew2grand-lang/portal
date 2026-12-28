@@ -43,13 +43,50 @@ Branch `mission-12-files`. Brief and plan: see `docs/PLAN-12.md`.
 
 (Nothing.)
 
+## The review of c1f5fe76, point by point
+
+Each was looked up in the code first; all fifteen were right. "Red first" is a run of the new tests on the code as it was.
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 1 a missing file nobody mentions, once more than 50 stayed | Each side counts from all it knows (`left_out::Left`), not from the 50 names in the report; the report names first what somebody misses, and says on its own how much was taken off (`Summary.taken_off`, `tests/proto.rs`, `docs/PROTOCOL.md`) | Red first: 52174734879. Green: 52174753701. `nothing_lost`: 60 and 101 left out, both sides, History; a folder of 60 and of 101 taken off beside one that can't be read |
+| 2 the reason lost with beta.4 and beta.5 | The sender goes by its own list. The made-up older version drops the reasons as the real ones do | Red first: 52174734879 (`join`, its own ×). Green: 52174753701. With the real cores: two new cases in `old_version` (36 and 37), @OLD@ |
+| 3 something added that can't be sent vanishes | It joins the send as missing, on both sides; with an older version it's said here | Red first and green: as 1 |
+| 4 Send again sends what was taken off | It's taken out of what was picked, too | `join`: `what_was_taken_off_isnt_sent_again`, waiting and joined; @GREEN@ |
+| 5 more than 50 offered, fewer arrive: no way back | The way back is there whenever they're in their folder | `put_away` (not on Windows: the test locks files with permissions); @GREEN@ |
+| 6 no room after a drop: what's here counts as missing | Only the others have no room | `cloud`: `whats_here_already_needs_no_room_after_a_drop`; @GREEN@ |
+| 7 a chosen folder called Ithmo leads to its parent | The chosen folder itself is saved (`chosen_dir`); settings from before still open | `put_away`, unit tests with every way to every other; @GREEN@ |
+| 8 "Couldn't read" of a link and of what was taken off | Each has its own words, and what was taken off isn't said twice | `nothing_lost`, `report`; 52174753701 |
+| 9 a cloud that never answers | After ten minutes without one more the next eight are asked for, it says "iCloud is taking its time.", and Send the rest stands beside Cancel. Nothing is given up by itself | `cloud`: eight that never answer, four behind them; window tests, `overlap` in Chrome and WebKit, pictures; @GREEN@. The ten minutes are two seconds in the test |
+| 10 the keyboard after the last added one | On the list's own key, or the title | Red on the old component, green in Chrome and WebKit (`received.mjs`, this Mac) |
+| 11 an empty folder that's first | It stands on both sides | `received`; @GREEN@ |
+| 12 the drive is asked each time the window is drawn | Once, when they're added | unit test in `node/next.rs`; @GREEN@ |
+| 13 "Show" jumps when × turns | The red key lies over the place of both | `frames.mjs` `add-while-sending` in Chrome and WebKit, red before (52174099367) |
+| 14 `old_version`: a fast computer | The film is held with Pause while things are added | @OLD@ |
+| 15 closed when all of it had arrived | It's in History (new test); the other test closes surely in the middle now | `join`; @GREEN@ |
+| §5: first delivery with more than 50 | One folder, and the first question, with one line about the folder and its way back, which answers nothing | `put_away`, `received.mjs`, pictures at 552 x 780 and 420 x 560, light and dark; the walk: @WALK@ |
+| 37: named also when a question stands there | The first name with its reason, and Show | `Done.test.tsx`, `overlap`, pictures |
+| 36: a listing that hangs | The window goes on, Cancel is there at once | `cloud`; @GREEN@ |
+| 8 on Windows | The three choices pass in the real app on Windows and Linux | e2e 52171367993 |
+| 20: the first one chosen | The offer says it (`Offer.chosen`) | 52173455563 (Linux), 52173458523 (Windows): `received`, `lib`, `proto` |
+
+Not seen red first: 4, 5, 6, 7, 9, 11, 12 (their tests came with the repair; each was read in the code before), and 20's order in the offer (the run for it, 52173488858, ended on a mistake in its command).
+
 ## Red checks, and what they were
 
 - **The walk of 5836b61** (e2e 52154110597, both systems): "History: × and the right mouse button": nobody's code. Only some parts were walked, `history` without `recent`, and `seventh.txt` is sent in `recent`. Written down in `e2e/smoke.mjs`.
 - **The walk of all six items** (e2e 52168503281, Linux): "Devices: incoming files": the test's, as I read it: it looks 150 ms after pressing the gear and presses again if the page is still the old one, and the second press closes Settings; the picture shows the app in order, with Settings closed. Read from the code and the picture, not repeated. Mended in `e2e/lib/trip.mjs`. Every check of items 15, 16, 17, 7 and 8 passed there. Windows was cancelled.
 - **`the_shelf_goes_both_ways_and_the_lock_with_it`** (`old_version`, this Mac): red once ("timed out waiting for paired") while this Mac was very busy, green in the five rounds beside it. Not looked into further.
 
+- **The walk of 14537fbf** (e2e 52171367993): on Linux every check passes. On Windows `popup` ended early ("no pop-up is on screen"): I had walked it without the parts before it (`tray`, `appearing`, `small`, `menu`); the common walk is the one to go by.
+- **`ui` 52171372247** on my side branch: "Clipboard markers" (Windows): Firefox, words typed into the address bar: lane 4's. "The window in WebKit": cancelled runs around it, not read further; the same suites ran here (`received`, `frames`, `overlap` for my cases).
+
 ## For the next one who carries on
 
+- **In the smallest window (420 x 560) one case still scrolls:** a computer's very first delivery, more than fifty, and some of them missing. The folder bar is under the fold there; everything else fits.
+- Added files that wait for a cloud that never answers: the line says so, and × takes them off; Send the rest is only there before the send begins.
+- 2.5 GB of my own output lie in the session's task folder (`bl6qsg1n1.output`, a command that read what it wrote; stopped after a minute). `rm` isn't allowed here, so it's still there.
+- The side branch `mission-12-files-try` had, for a few pushes, the name of the owner's own folder from his screenshot in made-up paths ("/Users/sam/Desktop/…"). It's out of everything that was pushed to `mission-12-files`; the side branch's old commits still have it.
+- `keep-wip-…` branches are local copies of unfinished states: nothing in them that isn't here.
 - `skip` with `idx: 0` before `done`, and `take_off` from the sender: the comments in `proto.rs` don't say it yet (not my file); `docs/PROTOCOL.md` does.
 - A test in `old_version` needs the word `add` in `fixtures/beta4/driven.rs` and `beta5/driven.rs`: whoever keeps a built one has to build it again (`check.yml`, "long outages", does).

@@ -1468,7 +1468,7 @@ impl Node {
                 }
                 // (with whatever joined it since)
                 let n = match n {
-                    Some(n) => super::next::NextUp { paths, ..n },
+                    Some(n) => n.with(paths),
                     None => super::next::NextUp { round, ..self.next_up(peer, paths, age) },
                 };
                 self.requeue_next(n);
@@ -1769,7 +1769,10 @@ impl Node {
                 let renamed_list = renamed_items(&summary.renames);
                 // (both computers show the same one of them: Mission 12 §20)
                 let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
-                let things = cover::things(offer, |name| sources.get(name).copied().filter(|_| !missed.has(name)));
+                // (an empty folder has no file to tell it by)
+                let picked = |name: &str| t.paths.iter().find(|p| p.file_name().is_some_and(|n| n == name));
+                let source = |name: &str| sources.get(name).copied().or_else(|| picked(name).map(PathBuf::as_path));
+                let things = cover::things(offer, |name| source(name).filter(|_| !missed.has(name)));
                 t.result = Some(ResultView {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture

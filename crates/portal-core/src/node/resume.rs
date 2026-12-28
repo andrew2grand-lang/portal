@@ -203,6 +203,7 @@ impl Node {
             }),
             cloud,
             coming: t.coming.clone(),
+            patience: self.cfg.fault_cloud_slow.unwrap_or(crate::transfer::cloud::PATIENCE),
             off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());

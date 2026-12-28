@@ -503,7 +503,7 @@ export function sessionOf(t: CoreTransfer): Session {
         }
       : undefined,
     missed: t.missed ?? undefined,
-    putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
+    putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined, together: t.putAway.together ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     cloud: t.cloud ?? undefined,

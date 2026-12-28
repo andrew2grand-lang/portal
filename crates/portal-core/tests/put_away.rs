@@ -1068,15 +1068,72 @@ async fn chosen_in_settings_its_never_asked() {
     assert_eq!(two.send(one).await.put_away, None);
 }
 
-/// A first delivery that's also a big one: that comes first, and the other with the next.
+/// A new computer's first delivery has more than fifty loose files (Mission 12 §5): they're in one folder, and the first
+/// question comes with it (Mission 11 §8.2 had put it off to the next one). What's said about the folder has its way
+/// back; that's about these, and answers nothing.
 #[tokio::test]
-async fn never_both_questions_at_once() {
-    let mut two = Two::at_first().await;
+async fn a_big_first_delivery_is_in_one_folder_and_brings_the_first_question() {
+    let mut two = Two::as_it_comes().await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
     let many = two.files(0..51);
     let got = two.send(many).await;
-    assert!(got.put_away.expect("asked").many);
-    two.pc.core.put_away(got.id, Place::Numbered).await.expect_err("that isn't one of these two");
+    let p = got.put_away.clone().expect("asked");
+    assert_eq!((p.many, p.chosen, p.together, p.answered), (false, Place::Together, Some(true), false));
+    assert!(is_the_folder(&p.folder), "{p:?}");
+    assert_eq!(names(&two.pc.received().join(&p.folder)).len(), 51, "never loose");
+
+    let loose = two.choose(got.id, Place::Loose).await.put_away.unwrap();
+    assert_eq!((loose.together, loose.answered, two.there().len()), (Some(false), false, 51));
+    let back = two.choose(got.id, Place::Together).await.put_away.unwrap();
+    assert_eq!((back.together, back.answered, two.there()), (Some(true), false, vec![back.folder.clone()]));
+
+    // One of the pictures: from now on, and these go along
+    let apart = two.choose(got.id, Place::AppFolder).await.put_away.unwrap();
+    assert_eq!((apart.together, apart.answered, two.mode().await), (None, true, ReceiveMode::AppFolder));
+    assert_eq!((names(&two.pc.received().join("Ithmo")).len(), two.there()), (51, vec!["Ithmo".to_owned()]));
+    // Back to Loose: so many are in one folder then
+    two.pc.core.put_away(got.id, Place::Loose).await.unwrap();
+    let there = |s: &Snapshot| asked(s).is_some_and(|p| p.together == Some(true) && !p.moving);
+    let folder = view(&two.pc.wait_for_within(LONG, "together again", there).await).put_away.unwrap().folder;
+    assert_eq!((two.mode().await, two.there()), (ReceiveMode::Loose, vec![folder]));
     two.pc.core.dismiss(got.id).await;
     let one = two.files(60..61);
-    assert!(!two.send(one).await.put_away.expect("asked now").many);
+    assert_eq!(two.send(one).await.put_away, None, "it's answered");
+}
+
+/// More than fifty were to come, and fewer did (Mission 12 §37): they're in their folder, and the way back is there.
+#[cfg(unix)]
+#[tokio::test]
+async fn when_fewer_than_fifty_come_of_more_the_way_back_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut two = Two::as_it_comes().await;
+    let files = two.files(0..51);
+    files[..10].iter().for_each(|f| std::fs::set_permissions(f, PermissionsExt::from_mode(0o000)).unwrap());
+    let got = two.send(files).await;
+    let p = got.put_away.clone().expect("the way back is offered");
+    assert_eq!((p.many, p.chosen, names(&two.pc.received().join(&p.folder)).len()), (true, Place::Together, 41));
+    two.choose(got.id, Place::Loose).await;
+    assert_eq!(two.there().len(), 41);
+    two.choose(got.id, Place::Together).await;
+    assert_eq!(names(&two.pc.received().join(&p.folder)).len(), 41);
+}
+
+/// A folder of one's own that's called Ithmo: it's that one with each of the three, never the one it's in; also after
+/// a restart, and Received in another way.
+#[tokio::test]
+async fn a_chosen_folder_called_ithmo_is_the_one() {
+    let two = Two::at_first().await;
+    let own = two.pc.dir.path().join("Desktop/Ithmo");
+    std::fs::create_dir_all(&own).unwrap();
+    let now = async |two: &Two| {
+        let me = two.pc.core.snapshot().await.unwrap().me;
+        (PathBuf::from(me.receive_dir), me.receive_mode, me.receive_chosen)
+    };
+    two.pc.core.receive_into(own.clone(), None).await.unwrap();
+    for mode in
+        [ReceiveMode::Loose, ReceiveMode::AppFolder, ReceiveMode::Numbered, ReceiveMode::AppFolder, ReceiveMode::Loose]
+    {
+        two.setting(SettingsPatch { receive_mode: Some(mode), ..Default::default() }).await;
+        assert_eq!(now(&two).await, (own.clone(), mode, true));
+    }
 }

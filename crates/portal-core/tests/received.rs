@@ -209,6 +209,26 @@ fn picture(px: u32) -> Vec<u8> {
     png
 }
 
+/// An empty folder that was chosen first stands there on both computers. (It has no file to tell it by.)
+#[tokio::test]
+async fn an_empty_folder_that_was_chosen_first_stands_on_both() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    let addr = mac.addr().parse().unwrap();
+    common::pair_ours(&mut mac, &mut pc, addr).await;
+    let out = mac.dir.path().join("out");
+    std::fs::create_dir_all(out.join("New folder")).unwrap();
+    std::fs::write(out.join("a.png"), picture(400)).unwrap();
+    mac.core.send(&pc.id().await, vec![out.join("New folder"), out.join("a.png")]).await.unwrap();
+    for node in [&mut mac, &mut pc] {
+        node.wait_for("done", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+        tokio::time::sleep(Duration::from_millis(600)).await; // (a picture would be there by now)
+        let r = node.core.snapshot().await.unwrap().transfers[0].result.clone().unwrap();
+        assert_eq!((r.cover.as_deref(), r.picture), (Some("New folder"), false), "{}", node.name);
+        assert!(Path::new(&r.first.unwrap()).is_dir(), "{}", node.name);
+    }
+}
+
 /// Both computers show the same one, the first that was chosen, whatever it's called; and never one of a few pixels,
 /// which vanished behind the tick (637 files, 26 Dec): then the next one that was chosen, or the drawing (Mission 12
 /// §20). The smallest lands first.

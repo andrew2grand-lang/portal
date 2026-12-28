@@ -180,6 +180,8 @@ pub struct SendCtx {
     /// that goes on after a drop finds it as it was (Mission 12 §36).
     pub cloud: Cloud,
     pub coming: Waiting,
+    /// (`cloud::PATIENCE`)
+    pub patience: Duration,
     pub off: Off,
 }
 
@@ -305,7 +307,7 @@ const LAST_WORD: Duration = Duration::from_secs(2);
 
 pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
     let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, grown, ask, .. } = ctx;
-    let (cloud, coming, off) = (ctx.cloud, ctx.coming, ctx.off);
+    let (cloud, coming, off, patience) = (ctx.cloud, ctx.coming, ctx.off, ctx.patience);
     off.begins(start.file);
     if link.info().can_take_off {
         // (also after a restart: what was out by then)
@@ -314,8 +316,21 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
         taken.filter_map(|f| f.rel.first()).for_each(|thing| _ = off.thing(thing));
     }
     let tid = planned.offer.tid;
-    let mut run =
-        Run { link: link.clone(), tid, inbound, cancel, progress, stall, ask, cloud, coming, off, all_out: false };
+    let link_now = link.clone();
+    let mut run = Run {
+        link: link_now,
+        tid,
+        inbound,
+        cancel,
+        progress,
+        stall,
+        ask,
+        cloud,
+        coming,
+        patience,
+        off,
+        all_out: false,
+    };
     let sent = run.send(planned, start, grown, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
     // (after a drop it goes on, and finds what it waits for where it was)
     if !matches!(sent, Err(Failure::Lost | Failure::Unknown)) {
@@ -348,6 +363,7 @@ struct Run {
     ask: AskCore,
     cloud: Cloud,
     coming: Waiting,
+    patience: Duration,
     off: Off,
     /// The receiver has heard that this is all, and saves it.
     all_out: bool,
@@ -442,22 +458,30 @@ impl Run {
             let left = || needs.iter().filter(|n| cloud.has(&n.src));
             let bytes: u64 = left().map(|n| n.size).sum();
             let room = left().next().and_then(|n| cloud.room(&n.src)).is_none_or(|room| room >= bytes);
-            let fetching = (room && !needs.is_empty()).then(|| cloud.ask(needs.iter().map(|n| n.src.clone())));
+            // (without room for the rest: what has come by now is here all the same)
+            let fetching = if room {
+                Ok(cloud.ask(needs.iter().map(|n| n.src.clone())))
+            } else {
+                let no_room = Fetched::Not(Some(NotSent::CloudNoRoom));
+                Err(needs.iter().map(|n| if cloud.has(&n.src) { no_room } else { Fetched::Here }).collect())
+            };
             (needs, fetching)
         };
         let work = tokio::task::spawn_blocking(look);
         let (needs, fetching) = self.during(work).await?.map_err(|_| Failure::Lost)?;
         let Some(first) = needs.first() else { return Ok(planned) };
         let place = left_out::cloud_of(&first.src);
-        let came = match fetching {
-            Some(fetching) => {
-                self.waits_for(Some(Waits { needs: needs.clone(), fetching }));
+        let goes = planned.files.iter().skip(from).filter(|f| f.behind.is_none()).count();
+        let (came, enough) = match fetching {
+            Ok(fetching) => {
+                self.waits_for(Some(Waits { needs: needs.clone(), fetching, enough: false }));
                 let (link, tid, progress) = (self.link.clone(), self.tid, self.progress.clone());
                 let every = SAYS_SO.min(self.stall / 4);
-                let all = wait(link, tid, progress, self.coming.clone(), self.off.clone(), (place, added), every);
+                let what = Wanted { place, added, goes, patience: self.patience };
+                let all = wait(link, tid, progress, self.coming.clone(), self.off.clone(), what, every);
                 self.during(all).await?
             }
-            None => vec![Fetched::Not(Some(NotSent::CloudNoRoom)); needs.len()],
+            Err(as_it_is) => (as_it_is, false),
         };
         let mut arrivals = Arrivals::default();
         for (n, f) in needs.iter().zip(came) {
@@ -481,10 +505,10 @@ impl Run {
             arrivals
         });
         let mut arrivals = self.during(work).await?.map_err(|_| Failure::Lost)?;
-        // The person here decides about what didn't come, unless there's nothing to decide: none of it can go. And
+        // The person here decides about what didn't come, unless there's nothing to decide: none of it can go, or they
+        // have (Send the rest, while it was waited for). And
         // what was added holds up nothing that has gone already: it's named at the end.
-        let goes = planned.files.iter().skip(from).filter(|f| f.behind.is_none()).count();
-        let asks = !added && !arrivals.behind.is_empty() && goes > arrivals.behind.len();
+        let asks = !added && !enough && !arrivals.behind.is_empty() && goes > arrivals.behind.len();
         let not_here = if asks { std::mem::take(&mut arrivals.behind) } else { Vec::new() };
         let planned = self.core(|reply| Ask::Fetched(arrivals.clone(), reply)).await?;
         self.progress.set_coming(None);
@@ -607,6 +631,14 @@ struct Need {
 pub struct Waits {
     needs: Arc<Vec<Need>>,
     fetching: Fetching,
+    /// The person here has pressed Send the rest: what isn't here by now stays behind.
+    enough: bool,
+}
+
+/// Send the rest, while the others are still waited for. False: nothing is.
+pub fn enough(waiting: &Waiting) -> bool {
+    let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
+    waiting.as_mut().map(|w| w.enough = true).is_some()
 }
 
 fn needs(cloud: &Cloud, planned: &Planned, from: usize) -> Vec<Need> {
@@ -615,47 +647,76 @@ fn needs(cloud: &Cloud, planned: &Planned, from: usize) -> Vec<Need> {
     all.filter(|(_, src, _)| cloud.has(src)).map(|(at, src, size)| Need { at, src: src.to_owned(), size }).collect()
 }
 
-/// Waits until each of them is here or won't come, and tells both sides how far they are, `every` so often.
+/// What a send waits for, as both sides are told.
+#[derive(Clone, Copy)]
+struct Wanted {
+    place: CloudPlace,
+    added: bool,
+    /// So many files are to go, with those that are here.
+    goes: usize,
+    patience: Duration,
+}
+
+/// Waits until each of them is here or won't come, and tells both sides how far they are, `every` so often. Or until
+/// somebody has had enough (true): what still comes stays behind. Nothing is given up by itself.
 async fn wait(
     link: Link,
     tid: TransferId,
     progress: Progress,
     waiting: Waiting,
     off: Off,
-    (place, added): (CloudPlace, bool),
+    what: Wanted,
     every: Duration,
-) -> Vec<Fetched> {
+) -> (Vec<Fetched>, bool) {
     let mut said: Option<Instant> = None;
+    // How far they were when one more came, or more of one; and whether that's long ago
+    let (mut far, mut since, mut slow) = ((0, 0), Instant::now(), false);
     loop {
-        let (now, all, over) = {
+        let (now, all, over, enough) = {
             let waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(w) = waiting.as_ref() else { return Vec::new() };
-            let all: Vec<Fetched> = w.fetching.look().collect();
+            let Some(w) = waiting.as_ref() else { return (Vec::new(), false) };
+            let mut all: Vec<Fetched> = w.fetching.look().collect();
+            let mut now = so_far(&w.needs, &all, what);
+            let settled = all.iter().filter(|f| !matches!(f, Fetched::Comes(_))).count();
+            if (settled, now.bytes) != far {
+                (far, since, slow) = ((settled, now.bytes), Instant::now(), false);
+            } else if since.elapsed() >= what.patience {
+                (since, slow) = (Instant::now(), true);
+                w.fetching.more();
+            }
+            now.slow = slow;
+            if w.enough {
+                let silent = Fetched::Not(Some(NotSent::CloudSilent));
+                all.iter_mut().filter(|f| matches!(f, Fetched::Comes(_))).for_each(|f| *f = silent);
+            }
             // (nobody waits for one that was taken off meanwhile)
             let comes = |(f, n): (&Fetched, &Need)| matches!(f, Fetched::Comes(_)) && !off.has(n.at as u64);
             let over = !all.iter().zip(&*w.needs).any(comes);
-            (so_far(&w.needs, &all, place, added), all, over)
+            (now, all, over, w.enough)
         };
         progress.set_coming(Some(now));
         if over || said.is_none_or(|at| at.elapsed() >= every) {
             said = Some(Instant::now());
             if link.info().can_cloud {
-                let Coming { files, of, bytes, total, .. } = now;
+                let Coming { place, added, files, of, bytes, total, .. } = now;
                 link.try_send(Msg::FromCloud { tid, on: !over, place, files, of, bytes, total, asks: false, added });
             }
             // (a sign of life for the run over there, which answers it; an older version hears nothing else)
             link.try_send(Msg::Progress { tid, bytes: progress.bytes() });
         }
         if over {
-            return all;
+            return (all, enough);
         }
         tokio::time::sleep(LOOKS).await;
     }
 }
 
-fn so_far(needs: &[Need], all: &[Fetched], place: CloudPlace, added: bool) -> Coming {
-    let of = needs.len() as u64;
-    let mut now = Coming { place, files: 0, of, bytes: 0, total: needs.iter().map(|n| n.size).sum(), added };
+fn so_far(needs: &[Need], all: &[Fetched], what: Wanted) -> Coming {
+    let (of, total) = (needs.len() as u64, needs.iter().map(|n| n.size).sum());
+    let Wanted { place, added, goes, .. } = what;
+    let mut now = Coming { place, files: 0, of, bytes: 0, total, added, slow: false, rest: 0 };
+    // (of a bundle several files can be needed)
+    let mut not_yet: Vec<usize> = Vec::new();
     for (n, f) in needs.iter().zip(all) {
         now.bytes += match f {
             Fetched::Here => n.size,
@@ -663,7 +724,11 @@ fn so_far(needs: &[Need], all: &[Fetched], place: CloudPlace, added: bool) -> Co
             Fetched::Not(_) => 0,
         };
         now.files += u64::from(*f == Fetched::Here);
+        if *f != Fetched::Here && not_yet.last() != Some(&n.at) {
+            not_yet.push(n.at);
+        }
     }
+    now.rest = goes.saturating_sub(not_yet.len()) as u64;
     now
 }
 

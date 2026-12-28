@@ -136,6 +136,12 @@ function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Se
         </Key>
       </>
     )
+  } else if (state.key === 'rest') {
+    main = (
+      <Key size="sm" onClick={() => dispatch({ type: 'sendTheRest', id: x.id })}>
+        Send the rest
+      </Key>
+    )
   } else if (state.key === 'resume') {
     main = <Key size="sm" variant="ink" icon={<PlayIcon weight="fill" />} aria-label={`Resume ${doing}`} title="Resume" onClick={() => dispatch({ type: 'resume', id: x.id })} />
   } else if (state.key === 'pause' || x.phase === 'offer') {

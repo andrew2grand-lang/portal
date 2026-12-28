@@ -49,6 +49,9 @@ pub(super) struct Ends {
 pub struct SettingsPatch {
     pub device_name: Option<String>,
     pub receive_dir: Option<std::path::PathBuf>,
+    /// (with `receive_dir`, by the core itself: which folder was chosen for it)
+    #[serde(skip)]
+    pub chosen_dir: Option<std::path::PathBuf>,
     pub skip_junk: Option<bool>,
     pub auto_update: Option<bool>,
     /// "Get test builds"
@@ -536,7 +539,7 @@ impl Node {
                 s.device_name = n.clone();
             }
             if let Some(d) = &patch.receive_dir {
-                s.receive_dir = d.clone();
+                (s.receive_dir, s.chosen_dir) = (d.clone(), patch.chosen_dir.clone());
             }
             if let Some(j) = patch.skip_junk {
                 s.skip_junk = j;
@@ -561,9 +564,8 @@ impl Node {
             }
             if let Some(m) = patch.receive_mode {
                 // In the same folder: the Ithmo folder is one inside it
-                let was = s.receive_mode.unwrap_or_default();
-                if patch.receive_dir.is_none() && m != was {
-                    s.receive_dir = super::put_away::receive_dir_as(was, &s.receive_dir, m);
+                if patch.receive_dir.is_none() && m != s.receive_mode.unwrap_or_default() {
+                    (s.receive_dir, s.chosen_dir) = super::put_away::receive_dir_as(s, m);
                 }
                 s.receive_mode = Some(m);
                 s.ask_place = false;

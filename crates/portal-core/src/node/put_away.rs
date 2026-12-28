@@ -22,7 +22,7 @@ use crate::events::{Direction, Place, PutAwayView, TakenName, Tone, TransferPhas
 use crate::ids::HistoryId;
 use crate::model::DeviceId;
 use crate::proto::TransferId;
-use crate::store::{Many, ReceiveMode};
+use crate::store::{Many, ReceiveMode, Settings};
 use crate::transfer::LISTED;
 use crate::transfer::put_away::{self, Finished, MANY, Moved, Thing};
 
@@ -61,6 +61,10 @@ pub struct PutAway {
     left: Vec<PathBuf>,
     /// Another one was chosen: it isn't in the right place yet, whatever that's called.
     elsewhere: bool,
+    /// More than fifty at once, with "Loose": they're in one folder…
+    many: bool,
+    /// …unless Settings or somebody here has said that they stay loose.
+    apart: bool,
     /// These had to get a number where they are now.
     numbered: Vec<TakenName>,
     note: Option<String>,
@@ -135,7 +139,19 @@ impl PutAway {
             loose: name_of(&self.base),
             moving: self.moving.is_some(),
             note: self.note.clone(),
+            together: match self.wanted {
+                _ if asks == Asks::Many || !self.many => None,
+                Place::Together => Some(true),
+                Place::Loose => Some(false),
+                // (in the Ithmo folder, or in one of their own already)
+                Place::AppFolder | Place::Numbered => None,
+            },
         })
+    }
+
+    /// Where these go with this way of receiving: so many go into one folder instead of lying loose.
+    fn place_for(&self, way: Place) -> Place {
+        if way == Place::Loose && self.many && !self.apart { Place::Together } else { way }
     }
 
     /// Many at once, in one folder of their own (or on their way there).
@@ -205,36 +221,41 @@ fn every_time(place: Place) -> Many {
     if place == Place::Together { Many::Folder } else { Many::Loose }
 }
 
-/// Where things lie loose with this receive folder, and where the Ithmo folder
-/// is, or would be: one inside it. (Until Mission 12 a folder that somebody chose
-/// while they had the Ithmo folder was that itself: it stays both.)
-fn loose_and_app(mode: ReceiveMode, now: &Path) -> (PathBuf, PathBuf) {
-    let is_ithmos = now.file_name().is_some_and(|n| n == crate::consts::APP_NAME);
-    match (mode, now.parent()) {
-        (ReceiveMode::AppFolder, _) if now == default_dir(mode) => (default_dir(ReceiveMode::Loose), now.to_owned()),
-        (ReceiveMode::AppFolder, Some(base)) if is_ithmos => (base.to_owned(), now.to_owned()),
-        (ReceiveMode::AppFolder, _) => (now.to_owned(), now.to_owned()),
-        _ => (now.to_owned(), now.join(crate::consts::APP_NAME)),
+/// Where things lie loose with these settings, and where the Ithmo folder is, or
+/// would be. (Until Mission 12 a folder that somebody chose while they had the
+/// Ithmo folder was that itself: it stays both.)
+fn loose_and_app(s: &Settings) -> (PathBuf, PathBuf) {
+    let mode = s.receive_mode.unwrap_or_default();
+    match &s.chosen_dir {
+        Some(base) => in_there(base),
+        None if s.receive_dir == default_dir(mode) => in_there(&default_dir(ReceiveMode::Loose)),
+        None if mode == ReceiveMode::AppFolder => (s.receive_dir.clone(), s.receive_dir.clone()),
+        None => in_there(&s.receive_dir),
     }
 }
 
-/// The receive folder for another way of receiving, in the same folder (Mission 12 §16).
-pub(super) fn receive_dir_as(was: ReceiveMode, now: &Path, mode: ReceiveMode) -> PathBuf {
-    let (base, app) = loose_and_app(was, now);
-    if mode == ReceiveMode::AppFolder { app } else { base }
+/// The two for a folder that was chosen: the Ithmo folder is one inside it. (One that's called so already gets no
+/// second one.)
+fn in_there(base: &Path) -> (PathBuf, PathBuf) {
+    let is_one = base.file_name().is_some_and(|n| n == crate::consts::APP_NAME);
+    (base.to_owned(), if is_one { base.to_owned() } else { base.join(crate::consts::APP_NAME) })
 }
 
-/// …and for the folder that somebody picked: with "Ithmo folder" the one inside it, unless it's one of that name.
-fn picked(mode: ReceiveMode, dir: PathBuf) -> PathBuf {
-    if dir.file_name().is_some_and(|n| n == crate::consts::APP_NAME) && mode == ReceiveMode::AppFolder {
-        return dir;
-    }
-    receive_dir_as(ReceiveMode::Loose, &dir, mode)
+/// As it's saved: Downloads is nobody's choice.
+fn chosen(base: &Path) -> Option<PathBuf> {
+    Some(base.to_owned()).filter(|base| *base != default_dir(ReceiveMode::Loose))
+}
+
+/// The receive folder for another way of receiving, in the same folder, and that one (Mission 12 §16).
+pub(super) fn receive_dir_as(s: &Settings, mode: ReceiveMode) -> (PathBuf, Option<PathBuf>) {
+    let (base, app) = loose_and_app(s);
+    let chosen = chosen(&base);
+    (if mode == ReceiveMode::AppFolder { app } else { base }, chosen)
 }
 
 /// Did somebody choose a folder of their own?
-pub(super) fn is_chosen(mode: ReceiveMode, now: &Path) -> bool {
-    loose_and_app(mode, now).0 != default_dir(ReceiveMode::Loose)
+pub(super) fn is_chosen(s: &Settings) -> bool {
+    loose_and_app(s).0 != default_dir(ReceiveMode::Loose)
 }
 
 /// Can files be saved in there? If not, why, in a sentence. (Asks the drive.)
@@ -289,22 +310,24 @@ impl Node {
         let Some(dir) = things.first().and_then(|t| t.at.parent()).map(Path::to_owned) else { return };
         let s = self.store.settings();
         let mode = s.receive_mode.unwrap_or_default();
-        let (base, app) = loose_and_app(mode, &s.receive_dir);
-        let many = things.len() > MANY && mode == ReceiveMode::Loose;
+        let (base, app) = loose_and_app(s);
         // (somebody may have chosen another folder while it came)
         let within = |t: &Thing| t.at.parent().is_some_and(|p| p == base || own.iter().any(|o| p == o));
+        // (so many were to come, and they're in a folder of their own: also when some of them stayed behind)
+        let many = mode == ReceiveMode::Loose && (things.len() > MANY || !own.is_empty()) && things.iter().all(within);
         // One such question at a time, also when two deliveries came at once
         let first = s.ask_place && !self.transfers.iter().any(Transfer::asks_first);
         let asks = match () {
-            _ if many && things.iter().all(within) => Some(Asks::Many),
-            _ if first && own.is_empty() => Some(Asks::First),
+            // (with the first delivery ever: one line under that question says it, and has the way back)
+            _ if first && (many || own.is_empty()) => Some(Asks::First),
+            _ if many => Some(Asks::Many),
             // (a big first part in its folder, and no more than that to say)
             _ if own.is_empty() => return,
             _ => None,
         };
         let place = if own.is_empty() { mode.into() } else { Place::Together };
         // (with "One folder", a send that was many only in all its parts isn't in it yet)
-        let wanted = if asks == Some(Asks::Many) && s.many == Many::Folder { Place::Together } else { place };
+        let wanted = if many && s.many == Many::Folder { Place::Together } else { place };
         let mut made: Vec<_> = own.iter().map(|f| (Place::Together, f.clone())).collect();
         if place == Place::Numbered {
             made.push((place, dir.clone()));
@@ -321,6 +344,8 @@ impl Node {
             ticked: false,
             left: Vec::new(),
             elsewhere: false,
+            many,
+            apart: wanted != Place::Together,
             base,
             app,
             name,
@@ -344,7 +369,12 @@ impl Node {
     pub(super) fn cmd_put_away(&mut self, tid: TransferId, place: Place) -> Result<(), String> {
         let put = find_mut(&mut self.transfers, tid).and_then(|t| t.put_away.as_mut());
         let Some(put) = put else { return Err("That isn’t here any more.".into()) };
+        // With the first question: the key in the line about so many at once. It's about these, and answers nothing
+        let these = put.asks == Some(Asks::First)
+            && put.many
+            && (place == Place::Together || place == Place::Loose && put.wanted == Place::Together);
         let mode = match (put.asks, place) {
+            _ if these => None,
             (Some(Asks::Many), Place::Loose | Place::Together) => None,
             (Some(Asks::First), Place::Loose) => Some(ReceiveMode::Loose),
             (Some(Asks::First), Place::AppFolder) => Some(ReceiveMode::AppFolder),
@@ -353,11 +383,23 @@ impl Node {
         };
         // "Do this whenever more than 50 arrive" was ticked here: it means what's chosen last
         let many = (mode.is_none() && put.ticked).then(|| every_time(place));
-        (put.wanted, put.answered) = (place, true);
+        if these || put.asks == Some(Asks::Many) {
+            (put.wanted, put.apart) = (place, place == Place::Loose);
+        } else {
+            put.wanted = put.place_for(place);
+        }
+        put.answered |= !these;
         // The first delivery ever: this is how it's done from now on
         let receive_dir = mode.map(|m| put.dir_for(m).clone());
+        let chosen_dir = chosen(&put.base);
         if mode.is_some() || many.is_some() {
-            self.cmd_settings(SettingsPatch { receive_mode: mode, receive_dir, many, ..Default::default() });
+            self.cmd_settings(SettingsPatch {
+                receive_mode: mode,
+                receive_dir,
+                chosen_dir,
+                many,
+                ..Default::default()
+            });
         }
         self.dirty = true;
         self.put_there(tid);
@@ -368,14 +410,16 @@ impl Node {
     /// (`tid`) where Received asks about the first delivery: that one goes there, too, as with the pictures.
     pub(super) fn cmd_receive_into(&mut self, dir: PathBuf, tid: Option<TransferId>) {
         let mode = self.store.settings().receive_mode.unwrap_or_default();
-        let receive_dir = Some(picked(mode, dir));
+        let (base, app) = in_there(&dir);
+        let receive_dir = Some(if mode == ReceiveMode::AppFolder { app.clone() } else { base.clone() });
         let asked = tid.and_then(|tid| self.put_away_of(tid)).filter(|p| p.asks == Some(Asks::First));
-        if let (Some(p), Some(dir)) = (asked, &receive_dir) {
-            (p.base, p.app) = loose_and_app(mode, dir);
+        if let Some(p) = asked {
+            (p.base, p.app) = (base, app);
             p.left.extend(std::mem::take(&mut p.made).into_iter().map(|(_, folder)| folder));
-            (p.wanted, p.answered, p.elsewhere) = (mode.into(), true, true);
+            (p.wanted, p.answered, p.elsewhere) = (p.place_for(mode.into()), true, true);
         }
-        self.cmd_settings(SettingsPatch { receive_dir, place_asked: Some(true), ..Default::default() });
+        let place_asked = Some(true);
+        self.cmd_settings(SettingsPatch { receive_dir, chosen_dir: chosen(&dir), place_asked, ..Default::default() });
         self.dirty = true;
         if let Some(tid) = tid {
             self.put_there(tid);
@@ -396,8 +440,8 @@ impl Node {
         let s = self.store.settings();
         let (mode, dir) = (s.receive_mode.unwrap_or_default(), s.receive_dir.clone());
         for p in self.transfers.iter_mut().filter_map(|t| t.put_away.as_mut()) {
-            if p.asks == Some(Asks::First) && (p.wanted != mode.into() || *p.dir_for(mode) != dir) {
-                p.asks = None;
+            if p.asks == Some(Asks::First) && (p.wanted != p.place_for(mode.into()) || *p.dir_for(mode) != dir) {
+                p.asks = p.many.then_some(Asks::Many).filter(|_| matches!(p.wanted, Place::Loose | Place::Together));
                 self.dirty = true;
             }
         }
@@ -464,7 +508,7 @@ impl Node {
         let (goal, lines) = (p.moving.take().unwrap_or(p.wanted), p.lines.clone());
         let before = p.numbered.clone();
         // (nobody pressed anything: Settings says so)
-        let by_itself = p.asks != Some(Asks::First) && !p.answered;
+        let by_itself = goal == Place::Together && !p.answered;
         let (moved, what, why, tone) = match went {
             Err(e) => {
                 p.note = Some(match p.things.len() {
@@ -480,8 +524,9 @@ impl Node {
                 p.things = things;
                 p.note = p.left_behind(&stayed, gone);
                 // Nothing of it is there any more: that's said once, and there's nothing left to choose
-                if gone == p.things.len() && p.asks == Some(Asks::Many) {
-                    p.asks = None;
+                if gone == p.things.len() {
+                    p.asks = p.asks.filter(|asks| *asks == Asks::First);
+                    p.many = false;
                 }
                 if new {
                     p.made.retain(|(place, _)| *place != goal);
@@ -503,7 +548,9 @@ impl Node {
         };
         // Pressed again meanwhile? Else it's where it could be brought to
         let again = p.wanted != goal || p.elsewhere;
-        if !again && p.asks != Some(Asks::First) {
+        let these =
+            p.many && matches!((goal, p.place), (Place::Loose | Place::Together, Place::Loose | Place::Together));
+        if !again && (p.asks != Some(Asks::First) || these) {
             p.wanted = p.place;
         }
         let copies = std::mem::take(&mut p.copy);
@@ -594,37 +641,49 @@ impl Node {
 mod tests {
     use super::*;
 
+    /// With this way of receiving, into this folder; `chosen`: the one it was made in.
+    fn settings(mode: ReceiveMode, dir: &Path, chosen: Option<&Path>) -> Settings {
+        let (receive_mode, receive_dir, chosen_dir) = (Some(mode), dir.to_owned(), chosen.map(Path::to_owned));
+        Settings { receive_mode, receive_dir, chosen_dir, ..Settings::default() }
+    }
+
     #[test]
     fn where_things_lie_loose_and_where_the_ithmo_folder_is() {
         use ReceiveMode::{AppFolder, Loose, Numbered};
         let (downloads, apart) = (default_dir(Loose), default_dir(AppFolder));
         for (mode, now) in [(Loose, &downloads), (AppFolder, &apart), (Numbered, &downloads)] {
-            assert_eq!(loose_and_app(mode, now), (downloads.clone(), apart.clone()), "{mode:?}");
+            let s = settings(mode, now, None);
+            assert_eq!(loose_and_app(&s), (downloads.clone(), apart.clone()), "{mode:?}");
+            assert!(!is_chosen(&s), "{mode:?}: Downloads is nobody's choice");
         }
-        // One of the person's own
-        let own = Path::new("/Users/sam/Desktop/From the PC").to_owned();
-        for mode in [Loose, Numbered] {
-            assert_eq!(loose_and_app(mode, &own), (own.clone(), own.join("Ithmo")));
+        // One of the person's own, from before Mission 12: also when it's called Ithmo
+        for own in ["/Users/sam/Desktop/From the PC", "/Users/sam/Desktop/Ithmo"].map(Path::new) {
+            for mode in [Loose, Numbered] {
+                assert_eq!(loose_and_app(&settings(mode, own, None)), in_there(own));
+            }
+            let s = settings(AppFolder, own, None);
+            assert_eq!(loose_and_app(&s), (own.to_owned(), own.to_owned()), "it's all in one place already");
+            assert_eq!(receive_dir_as(&s, Loose), (own.to_owned(), Some(own.to_owned())), "never the one it's in");
         }
-        assert_eq!(loose_and_app(AppFolder, &own), (own.clone(), own), "it's all in one place already");
     }
 
-    /// Mission 12 §16: there's one folder, and three ways to receive in it.
+    /// Mission 12 §16: there's one folder, and three ways to receive in it. Whatever it's called: one named Ithmo gets no
+    /// second one inside it, and never leads to the folder it's in.
     #[test]
     fn another_way_or_another_folder_leads_where_the_bar_says() {
         use ReceiveMode::{AppFolder, Loose, Numbered};
-        let own = Path::new("/Users/sam/Desktop/New arrivals");
-        for (mode, dir) in [(Loose, own.to_owned()), (AppFolder, own.join("Ithmo")), (Numbered, own.to_owned())] {
-            assert_eq!(picked(mode, own.to_owned()), dir, "{mode:?}");
-            assert!(is_chosen(mode, &dir), "{mode:?}");
-            for next in [Loose, AppFolder, Numbered] {
-                assert_eq!(receive_dir_as(mode, &dir, next), picked(next, own.to_owned()), "{mode:?} to {next:?}");
+        for (own, app) in [("Desktop/New arrivals", "Desktop/New arrivals/Ithmo"), ("Desktop/Ithmo", "Desktop/Ithmo")] {
+            let [own, app] = [own, app].map(|p| Path::new("/Users/sam").join(p));
+            let dir = |mode| if mode == AppFolder { &app } else { &own };
+            for mode in [Loose, AppFolder, Numbered] {
+                let s = settings(mode, dir(mode), chosen(&own).as_deref());
+                assert!(is_chosen(&s), "{mode:?}");
+                for next in [Loose, AppFolder, Numbered] {
+                    let there = (dir(next).clone(), Some(own.clone()));
+                    assert_eq!(receive_dir_as(&s, next), there, "{mode:?} to {next:?}");
+                }
             }
-            assert!(!is_chosen(mode, &default_dir(mode)), "{mode:?}: Downloads is nobody's choice");
         }
-        // One that's called so already gets no second one inside it
-        let its_own = Path::new("/Users/sam/Desktop/Ithmo").to_owned();
-        assert_eq!(picked(AppFolder, its_own.clone()), its_own);
     }
 
     #[test]
