@@ -579,6 +579,46 @@ const CASES = [
       await received.waitFor({ timeout: 6500 }).catch(() => no('it never comes'))
     },
   })),
+  // The first walk on a Mac (item 39): it draws nothing while the window is closed or minimised
+  {
+    name: 'a page that’s turned while nobody sees the window is there at once when somebody opens it',
+    query: '&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      await page.addInitScript(() => {
+        const [draws, waits] = [window.requestAnimationFrame.bind(window), []]
+        window.requestAnimationFrame = (f) => (document.hidden ? waits.push(f) : draws(f))
+        // (the browser's own animations stand still then, too)
+        const [animates, stand] = [Element.prototype.animate, []]
+        Element.prototype.animate = function (...how) {
+          const it = animates.apply(this, how)
+          if (document.hidden) [it.playbackRate] = [0, stand.push(it)]
+          return it
+        }
+        window.shows = (on) => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => !on })
+          document.dispatchEvent(new Event('visibilitychange'))
+          if (on) for (const f of waits.splice(0)) draws(f)
+          if (on) for (const it of stand.splice(0)) it.playbackRate = 1
+        }
+      })
+      await page.reload()
+      await page.getByRole('heading', { name: /^Receiving from/ }).waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(700)
+      const pages = () => page.evaluate(() => [...document.querySelectorAll('[data-stage-view]')].map((el) => `${el.querySelector('h1, h2, h3')?.textContent} at ${Math.round(getComputedStyle(el).opacity * 100)} %`).join(', '))
+      await page.evaluate(() => window.shows(false))
+      await page.evaluate(() => window.__mock.finish())
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ state: 'attached', timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.waitForTimeout(300)
+      if ((await pages()) !== 'Received at 100 %') no(`somebody who opens the window sees ${await pages()}`)
+      await page.evaluate(() => window.shows(true))
+      await page.waitForTimeout(700)
+      if ((await pages()) !== 'Received at 100 %') no(`a moment later it’s ${await pages()}`)
+      // …and it goes on turning pages as ever
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ state: 'detached', timeout: 2000 }).catch(() => no('Done doesn’t lead back'))
+    },
+  },
   // The review of Mission 12
   {
     name: 'it comes over Settings while a send goes on, and Done leads back, with the keyboard where it was',
