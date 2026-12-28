@@ -13,7 +13,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **The way back in:**
 
-1. **Lanes: all five have finished their last points** (28 Dec, 02:30 to 03:55), and everything is merged into `mission-12-all`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point, what isn't proved, and how to carry on: `docs/progress-12/`.
+1. **Lanes: all five have finished their last points** (28 Dec, 02:30 to 03:34), and everything is merged into `mission-12-all`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point, what isn't proved, and how to carry on: `docs/progress-12/`.
 2. **`mission-12-all`** (worktree `m12-merge`) is being judged: core 52210334767 and walk 52210337703 on `20b540e8`; the whole window and the second Mac run (branch `mission-12-macs-2`) on the state after it, which differs only in the wide grid's rows and two checks.
 3. **What was open and serious at the pause:**
    - **Case 15: mended** (`1cd34241`): a file changed at the sender during a gap; "Done" came a minute late, the file itself was right. New in this mission, with `09bcf068`; the owner never had it (0 of 20 on beta.5's state).
@@ -22,7 +22,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
    - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Most are the walk's own; **one was Ithmo's, and serious:** while sharing was paused or off, every ordinary copy counted as "maybe a password"; mended (lane 4). **Not known yet:** why "Sent" was gone from the screen once although nobody had pressed Done (lane 2 found no cause in the code). The second Mac run has to show both.
    - **The whole core check is green** on `e093d0a5` (52201558645), for the first time with every item in it.
 4. **Then** green runs, `main`, the second Mac run. **There is the pause he asked for.**
-5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, lane 3's rows for DECISIONS, the version, the last round, and his question.
+5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, the version, the last round, and his question.
 **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
