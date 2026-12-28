@@ -566,7 +566,13 @@ await Promise.all(
         await page.addInitScript((seen) => localStorage.setItem('ithmo.tips.seen', seen), seen)
         // (the other computer is called Desk PC on both systems here: the words are what's looked at)
         await page.goto(`${base}?mock=${query}&os=${os}${query.includes('peer=') ? '' : '&peer=Desk PC'}`)
-        await key(page, 'Settings').waitFor({ timeout: 45_000 })
+        // (one page in some thousands never begins on GitHub's Windows, as overlap.mjs and frames.mjs know:
+        // it's said, and loaded once more. A second time it's a failure)
+        await key(page, 'Settings').waitFor({ timeout: 30_000 }).catch(async () => {
+          console.log(`  ${name} (${os}, ${theme}): nothing was there after 30 s, loaded once more; ${await page.evaluate(() => `${document.readyState}, ${document.body?.innerText.length} letters`).catch((e) => e.message)}`)
+          await page.reload()
+          await key(page, 'Settings').waitFor({ timeout: 45_000 })
+        })
         await page.waitForTimeout(400)
         await run(page)
       } catch (e) {

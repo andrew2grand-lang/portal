@@ -50,9 +50,9 @@ const page = (frame) => `<!doctype html><meta charset="utf-8"><title>-</title>
 <img id="w" width="300" height="60" alt="" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="60"><rect width="300" height="60" fill="#fff"/><text x="12" y="40" font-size="30" font-family="Arial">Meeting at four</text></svg>')}">
 ${Object.entries(KEYS).map(([name, does], i) => `<button id="k${i}" onclick="${does.replaceAll('"', '&quot;')}">${name}</button>`).join('\n')}
 ${frame ? `<iframe id="f" src="${frame}" allow="clipboard-write" width="600" height="160"></iframe>` : ''}`
-/** A page with one line of words */
+/** A page that's full of words: one is wherever somebody clicks */
 const PDF = (() => {
-  const words = 'BT /F1 28 Tf 60 700 Td (The quick brown fox jumps over the lazy dog) Tj ET'
+  const words = `BT /F1 28 Tf 30 TL 60 750 Td ${'(The quick brown fox jumps over the lazy dog) Tj T* '.repeat(24)}ET`
   const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 700 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${words.length}>>stream\n${words}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
   let all = '%PDF-1.4\n'
   const at = parts.map((part, i) => ((all += ''), [all.length, (all += `${i + 1} 0 obj${part}endobj\n`)][0]))
@@ -213,7 +213,9 @@ for (const { browser, mode, own, passwords, open } of configs) {
     }
     if (!mac) {
       await copied(which, 'Copy image in its menu', open_, () => fromMenu('i', /^copy image$/i))
-      await copied(which, 'Copy email address in its menu', open_, () => fromMenu('m', /^copy e-?mail address/i))
+      // (Edge and Chrome say the page, and mark it as private not even in a private window: it goes. Firefox says
+      // no page, and then it can't be told from a password: it stays, one press sends it)
+      await copied(which, 'Copy email address in its menu', browser !== 'Firefox', () => fromMenu('m', /^copy e-?mail address/i))
       if (browser !== 'Firefox') await copied(which, 'Copy text from image in its menu', open_, () => fromMenu('w', /copy text from image/i))
     }
     // Words from a PDF, as the browser shows it: by the keys a person presses, after a click into it
@@ -226,12 +228,20 @@ for (const { browser, mode, own, passwords, open } of configs) {
         await sleep(3000)
         await click(middle.x, middle.y)
         for (const key of ['a', 'c']) await pressed(key).then(() => sleep(600))
+        // (Edge's viewer marks nothing with that: the one word under two quick clicks)
+        if ((await inspect()).change !== change) break
+        for (let n = 0; n < 2; n++) await click(middle.x, middle.y)
+        await pressed('c').then(() => sleep(600))
       }
     })
     await p.goto(url)
     if (mode !== 'normal') continue
 
     // The browser's own window: its address bar, by the keys a person presses
+    const leaves = async () => {
+      for (let n = 0; n < 2; n++) await (mac ? sys.ask('keys', { key: String.fromCharCode(27), held: [] }) : sys.ask('keys', { codes: [0x1b] }))
+      await p.goto(url)
+    }
     await copied(which, 'address bar, the address', true, async () => {
       await work()
       for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
@@ -241,13 +251,15 @@ for (const { browser, mode, own, passwords, open } of configs) {
       // should): so what was copied is read again, and it's done anew, slower
       const instead = []
       for (const slowly of [250, 600, 1200]) {
+        // (what the address bar suggests lies over the page, and a click on it is a search)
+        await leaves()
         await put('hunter22')
         await work()
         for (const key of ['l', 'a', 'v', 'a', 'c']) await pressed(key).then(() => sleep(slowly))
         await sleep(300)
         const got = (await sys.clipboard()).text?.trim()
         if (got === 'hunter22') return instead.length ? `not before it had copied ${instead.join(' and ')}` : 'copied'
-        instead.push(/^https?:/.test(got ?? '') ? 'the page’s address' : got ? 'other words' : 'nothing')
+        instead.push(/^https?:/.test(got ?? '') ? 'a web address' : got ? 'other words' : 'nothing')
       }
       throw new Error(`the typed words were never copied, but ${instead.join(', ')}`)
     })
