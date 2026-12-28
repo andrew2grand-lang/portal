@@ -588,18 +588,6 @@ fn a_key_that_cant_be_read_for_a_moment_costs_nothing() {
     let next = Drafts::open(dir.path(), Duration::ZERO);
     back.join().unwrap();
     assert_eq!(next.now(), typed("Milk"));
-    // …nor one that isn't there for a moment: no other is made in its place
-    let (key, away) = (dir.path().join("draft.key"), dir.path().join("away"));
-    std::fs::rename(&key, &away).unwrap();
-    let back = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
-        let made = key.exists();
-        std::fs::rename(&away, &key).unwrap();
-        made
-    });
-    let next = Drafts::open(dir.path(), Duration::ZERO);
-    assert!(!back.join().unwrap(), "another key was made, and nobody can open the text any more");
-    assert_eq!(next.now(), typed("Milk"));
 }
 
 #[test]

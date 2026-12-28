@@ -58,28 +58,14 @@ pub struct NextUp {
     /// taken off (Mission 12 §17); until then it's its place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<u32>,
-    /// Which of the `paths` are folders: the drive is asked once, when they're added, and not each time the window is
-    /// drawn (it may be asleep, or a network's).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub folders: Vec<bool>,
 }
 
 /// A number for one thing that was added, the same for as long as it's here (`proto::AddedThing`).
 const PLACES: u32 = 20;
 
-fn folders(paths: &[PathBuf]) -> Vec<bool> {
-    paths.iter().map(|p| p.is_dir()).collect()
-}
-
 impl NextUp {
     pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
-        let folders = folders(&paths);
-        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, round: None, places: Vec::new(), folders }
-    }
-
-    /// The same, with these paths.
-    pub fn with(self, paths: Vec<PathBuf>) -> Self {
-        Self { folders: folders(&paths), paths, ..self }
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, round: None, places: Vec::new() }
     }
 
     /// Each thing, by its number.
@@ -91,15 +77,13 @@ impl NextUp {
     /// Without these: how many that were.
     pub fn take_off(&mut self, those: &dyn Fn(u64) -> bool) -> usize {
         let before = self.paths.len();
-        let folder = |i: usize| self.folders.get(i).copied().unwrap_or(false);
-        let left: Vec<(u32, (PathBuf, bool))> = self
+        let left: Vec<(u32, PathBuf)> = self
             .things()
-            .enumerate()
-            .filter(|(_, (thing, _))| !those(*thing))
-            .map(|(i, (thing, path))| ((thing & ((1 << PLACES) - 1)) as u32, (path.clone(), folder(i))))
+            .filter(|(thing, _)| !those(*thing))
+            .map(|(thing, path)| ((thing & ((1 << PLACES) - 1)) as u32, path.clone()))
             .collect();
         if left.len() < before {
-            (self.places, (self.paths, self.folders)) = left.into_iter().unzip();
+            (self.places, self.paths) = left.into_iter().unzip();
         }
         before - self.paths.len()
     }
@@ -178,9 +162,6 @@ impl Node {
             if n.id == NextId(0) {
                 self.next_id += 1;
                 n.id = NextId(self.next_id);
-            }
-            if n.folders.len() != n.paths.len() {
-                n.folders = folders(&n.paths); // (saved by an older version)
             }
             if n.crashes < 2 { self.next.items.push(n) } else { again.push(n) }
         }
@@ -415,31 +396,10 @@ impl Node {
                         .iter()
                         .map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
                         .collect(),
-                    folders: n.folders.iter().filter(|folder| **folder).count() as u64,
+                    folders: n.paths.iter().filter(|p| p.is_dir()).count() as u64,
                     waiting_for_paused: busy.is_some_and(|t| t.phase == TransferPhase::Paused),
                 }
             })
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The drive is asked once: it may be asleep, or a network's, and the window is drawn all the time.
-    #[test]
-    fn which_are_folders_is_known_from_when_they_were_added() {
-        let dir = tempfile::tempdir().unwrap();
-        let [a, trip, b] = ["a.txt", "Trip", "b.txt"].map(|n| dir.path().join(n));
-        std::fs::create_dir(&trip).unwrap();
-        [&a, &b].iter().for_each(|f| std::fs::write(f, "x").unwrap());
-        let mut n = NextUp::new(NextId(7), DeviceId::random(), vec![a.clone(), trip.clone(), b.clone()], 1);
-        std::fs::remove_dir(&trip).unwrap();
-        assert_eq!(n.folders, [false, true, false]);
-        let first = n.things().next().unwrap().0;
-        assert_eq!(n.take_off(&|thing| thing == first), 1);
-        assert_eq!((&n.paths, &n.folders, &n.places), (&vec![trip, b], &vec![true, false], &vec![1, 2]));
-        assert_eq!(n.with(vec![a]).folders, [false]);
     }
 }
