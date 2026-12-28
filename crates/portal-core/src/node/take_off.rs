@@ -401,7 +401,6 @@ mod tests {
             dir_count: 0,
             skipped: vec![],
             sender_role: Role::Both,
-            chosen: vec![],
         }
     }
 

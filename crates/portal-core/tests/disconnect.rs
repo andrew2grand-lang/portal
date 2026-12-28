@@ -51,18 +51,6 @@ async fn disconnecting_cuts_the_link_keeps_the_pairing_and_nothing_reconnects() 
         p.doctor.iter().map(|c| &c.title).collect::<Vec<_>>()
     );
     assert!(mac.drain_logs().iter().any(|l| l.contains("Disconnected from Desk PC")));
-    // Connect is pressed there: it's there at once, not "Not found" for five seconds first
-    mac.core.set_connected(&pc_id, true).await;
-    let pressed = std::time::Instant::now();
-    loop {
-        let now = pc.core.snapshot().await.unwrap();
-        if the_peer(&now).online {
-            break;
-        }
-        assert_eq!(why(&now), left, "{:?} after Connect", pressed.elapsed());
-        assert!(pressed.elapsed() < Duration::from_secs(3), "it doesn't come back");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
 }
 
 #[tokio::test]

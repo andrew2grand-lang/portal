@@ -35,7 +35,6 @@ net The network changed
 net Woke from sleep
 net going to sleep
 net awake for a moment; only what waits goes out
-net stood still for {n} s; looking at every connection
 net the system doesn't tell of {words}: {words}
 outage {computer}: {words}
 

@@ -26,7 +26,7 @@ use super::plan::{Behind, Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress, left_out};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, CloudPlace, Msg, Mtime, NotSent, SkipNote, SkipReason, Summary, TransferId};
+use crate::proto::{B32, CancelReason, CloudPlace, Msg, Mtime, NotSent, SkipReason, Summary, TransferId};
 
 enum ReadItem {
     Start {
@@ -515,9 +515,7 @@ impl Run {
             reader.all(&list.files, start)
         });
         let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
-        // (a part of the first one is there already, and counts already)
-        let half = (start.offset > 0).then_some((start.file, start.offset));
-        self.during(pump(link, tid, dirs, rx, self.progress.clone(), half, faults)).await?
+        self.during(pump(link, tid, dirs, rx, self.progress.clone(), faults)).await?
     }
 
     /// Asks the core. It may have to list files first: both sides hear
@@ -673,14 +671,12 @@ fn unexpected(msg: Msg) -> Failure {
     Failure::Protocol(format!("unexpected while sending: {msg:?}"))
 }
 
-/// `of`: the file that's going, and how much of it is out (all of that is in `progress`).
 async fn pump(
     link: Link,
     tid: TransferId,
     dirs: Vec<crate::proto::DirEntry>,
     mut rx: mpsc::Receiver<ReadItem>,
     progress: Progress,
-    mut of: Option<(u64, u64)>,
     faults: Faults,
 ) -> Result<(), Failure> {
     let lost = |_| Failure::Lost;
@@ -689,17 +685,17 @@ async fn pump(
     }
     let began = Instant::now();
     let mut sent = 0u64;
+    // The file that's going, and how much of it is out
+    let mut of: Option<(u64, u64)> = None;
     while let Some(item) = rx.recv().await {
         match item {
             ReadItem::Start { idx, rel, size, mtime, from, bundle } => {
-                // (the same one once more, or a part of it was there and it has changed since: only what
-                // it goes on from counts. Or it's never "all there" at the end: `Run::more`)
+                // (the same one once more: what went of it doesn't count)
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
-                    progress.set(progress.bytes().saturating_sub(went) + from);
+                    progress.set(progress.bytes().saturating_sub(went));
                 }
                 of = Some((idx, from));
                 progress.set_current(rel.last().map(String::as_str).unwrap_or_default());
-                progress.note_stayed(idx, None);
                 link.send_ordered(Msg::File { tid, idx, path: rel, size, mtime, from, bundle }).await.map_err(lost)?;
             }
             ReadItem::Chunk(bytes) => {
@@ -728,7 +724,6 @@ async fn pump(
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
                     progress.set(progress.bytes().saturating_sub(went));
                 }
-                progress.note_stayed(idx, Some(SkipNote { path: rel.clone(), reason, why, cloud }));
                 link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why, cloud }).await.map_err(lost)?;
                 progress.add(size);
             }
