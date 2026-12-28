@@ -396,6 +396,21 @@ export async function popup(t) {
       await forward(not, 'Open', 'the Send screen', () => page.on('Received'))
     },
   })
+  // "Arrived" waits until the bar in the window is full. Whoever has put the delivery away by then isn't told of it: it
+  // came up all the same, and was gone after 0.16 s, in three walks out of three (27 December)
+  await t.check('Put away before its bar is full: no pop-up comes for it any more', async () => {
+    try {
+      await o.gone()
+      await d.works()
+      await studio.send(files.file('put away at once.txt', 2000))
+      await studio.event('transfer', (x) => x.direction === 'out' && x.phase === 'done', 30_000)
+      await t.clear()
+      for (const since = Date.now(); Date.now() - since < 3500; await sleep(30))
+        if (await d.window()) throw new Error(`a pop-up came ${Date.now() - since} ms after it was put away: ${JSON.stringify(await d.whatever())}`)
+    } finally {
+      await d.rests()
+    }
+  })
 
   // ---- What was sent, and both ways at once (Mission 12, items 11 and 39) ----------------
   await studio.order('incoming always')

@@ -158,7 +158,7 @@ impl Stage {
     /// Answered somewhere else, taken back, or out of date: gone from here too.
     pub fn drop_if(&mut self, over: impl Fn(&News) -> bool, now: Instant) -> Vec<Act> {
         self.waiting.retain(|n| !over(n));
-        self.bars.retain(|(_, n)| !over(n));
+        // (left out: is the check red?)
         match &self.now {
             Some(s) if over(&s.news) => self.leave(now),
             _ => Vec::new(),
