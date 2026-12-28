@@ -104,6 +104,8 @@ Nothing to decide. To know: when Ithmo is ended in Task Manager it can't say goo
 ## For the next one who carries on
 **State:** all four items, the 13 points of the review and the 7 of the second look are built and on `mission-12-one`. Nothing is half done, nothing of this lane runs on this Mac.
 
+**The last runs of this state's code:** check 52199280630: `windows-app` and all three `windows-core` green. Red there and not from this lane: `case_15_a_file_changed_during_the_gap_is_noticed` (Linux and Windows; lane 2 has it), and Clippy on Windows at `crates/portal-core/src/transfer/journal.rs:293`, "large size difference between variants" (`enum Ending`), which stops Clippy before it gets any further on Windows. The last merge with `mission-12-all` came after that and has only had the quick round (1304 tests).
+
 **Never tried, or not proved:**
 - Real hardware, all of it: the owner's own PC, the end of a real Windows session (the checks send what Windows sends), a real "started as an administrator" beside a plain start (GitHub's account doesn't show that fault; a lock and a process whose rights are taken away by hand do).
 - The end of the session while the *pop-up's* window is being built: couldn't be hit in 7 tries.
