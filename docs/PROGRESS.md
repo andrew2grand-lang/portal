@@ -14,15 +14,15 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 **The way back in:**
 
 1. **Lanes.** Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (git-ignored, this Mac); what became of each point: `docs/progress-12/`.
-   - **1 and 5 are closed** (02:30, 02:33): all items, both reviews, everything pushed and merged into `mission-12-all` here. Their runs are read.
-   - 2: everything is mended and pushed (`b60699a6`), its last runs are going. 3: seven points of its second look (pressing the ticked "Loose" poured a big first delivery into Downloads). 4: ordinary copies held back on GitHub's Mac, a pop-up that's gone after 160 ms on Windows, and four more.
+   - **1, 4 and 5 are closed** (02:30, 03:03, 02:33): all items, both reviews, everything pushed and merged into `mission-12-all`. Their runs are read. (5 has two leftovers in WebKit from the common window run.)
+   - 2: everything is mended and pushed (`b60699a6`), its last runs are going. 3: seven points of its second look (pressing the ticked "Loose" poured a big first delivery into Downloads).
    - Local copies from the pause at 23:22, not needed any more: `mission-12-pause-1` to `-5`.
 2. **`mission-12-all`** (worktree `m12-merge`): `e093d0a5` is pushed and being judged (check 52201558645, ui 52201557907). After it, only here so far: lanes 1 and 5's last points, and the decisions 758 to 767.
 3. **What was open and serious at the pause:**
    - **Case 15: mended** (`1cd34241`): a file changed at the sender during a gap; "Done" came a minute late, the file itself was right. New in this mission, with `09bcf068`; the owner never had it (0 of 20 on beta.5's state).
    - **Case 17: mended** (`node/resume.rs`): 0 of 40 on Linux, 0 of 20 on Windows since (52175717612, 52175732315).
    - **Case 14b: the test's.** I had written "new with lane 2's repairs"; that was wrong. Measured crosswise: today's core on the test's old line 21 to 31 ms (52198190872), the core from before on the new, faster line just as slow (52198203130): GitHub's drive was still writing. It runs at 50 MB/s now.
-   - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Most are the walk's own; **not known yet:** why ordinary copies were held back as "it may be a password" (lane 4), and why "Sent" was gone from the screen once although nobody had pressed Done (lane 2 found no cause in the code). The second Mac run has to show both.
+   - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Most are the walk's own; **one was Ithmo's, and serious:** while sharing was paused or off, every ordinary copy counted as "maybe a password"; mended (lane 4). **Not known yet:** why "Sent" was gone from the screen once although nobody had pressed Done (lane 2 found no cause in the code). The second Mac run has to show both.
    - **The whole core check is green** on `e093d0a5` (52201558645), for the first time with every item in it.
 4. **Then** green runs, `main`, the second Mac run. **There is the pause he asked for.**
 5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, lane 3's rows for DECISIONS, the version, the last round, and his question.
@@ -74,6 +74,7 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
 | `wifi.rs`, a_slow_link_with_latency…, Windows | 13.9 of 16 MB/s, 14.4 wanted (52167536735); 12.8 (52179050680) | measured alone: 0 of 30 red on beta.5's state, 0 of 30 on today's (52203163783, 52203166874, 52203170050, 52203173003). Only slow while other tests share the computer |
 | `outages.rs` case 17, lane 2's branch | 3 of 40 red with item 35, 0 of 40 before it (52169421760, 52169442723) | **Ithmo's own, new in this mission:** open, lane 2 has it |
+| The walk, stuck on History, Linux, lane 4's branch | once; the next walk went through | not looked into; watched in the common walks |
 | The walk, "It crashes once more at the same place while receiving: now it asks first", Linux, `bde16e6` | the screen said "Received" | once, not since; watched |
 | `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
 | `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | 0 of 12 each since (52161591861, 52161595374): a slow moment |
