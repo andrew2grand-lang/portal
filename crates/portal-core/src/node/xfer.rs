@@ -381,6 +381,7 @@ impl Transfer {
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
+        self.cloud_anew();
         (self.asked, self.asked_amid) = (None, None);
         (self.asks, self.gone_from) = (None, None);
         // (whoever had to look at it there has)
@@ -499,6 +500,11 @@ impl Transfer {
         )
     }
 
+    /// Somebody has said yes to it, and it isn't over.
+    pub(super) fn has_begun(&self) -> bool {
+        matches!(self.phase, TransferPhase::Running | TransferPhase::Paused)
+    }
+
     /// Sender: all that stayed here, with the reasons this side knows, whatever the other one's report says of it: that
     /// names the first ones only, and an older version hands no reason back.
     fn stayed(&self, s: &Summary) -> Left {
@@ -528,6 +534,7 @@ impl Transfer {
 
     pub fn view(&self) -> TransferView {
         let offer = self.offer.as_ref();
+        let off = if self.active() { self.added.items_off() } else { HashSet::new() };
         // (over, but the rest of the same send is about to begin)
         let goes_on = self.goes_on();
         TransferView {
@@ -552,7 +559,7 @@ impl Transfer {
                             folder: i.kind == ItemKind::Folder,
                             bytes: i.bytes,
                             files: i.files,
-                            off: self.active() && self.added.is_off(at),
+                            off: off.contains(&at),
                         })
                         .collect()
                 })
