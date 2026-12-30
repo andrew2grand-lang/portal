@@ -66,7 +66,7 @@ impl Entry {
     }
 }
 
-/// See `History::moved`; also for entries that Undo may still put back.
+/// See `History::moved`.
 fn moved_in(entries: &mut [Entry], ids: &[HistoryId], moved: &[(PathBuf, PathBuf)]) {
     let to: HashMap<&Path, &PathBuf> = moved.iter().map(|(from, to)| (&**from, to)).collect();
     for item in entries.iter_mut().filter(|e| ids.contains(&e.id)).flat_map(|e| &mut e.items) {
