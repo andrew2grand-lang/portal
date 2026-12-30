@@ -13,24 +13,26 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
    **GitHub's Macs, the third run (52811414234, `c78a1547`):** green: starts and ends on the newest macOS and on 15, the long outages beside the real beta.4 and beta.5, the app as it's installed, the scanner, the outage table, the real clipboard, exFAT and FAT. The walk: 356 right, 1 not (the test's, table below). The window: 23 of 24 steps (the test's). The core: 1,172 right, 2 not (the test's), and the table of the core's answers didn't build (mended in `a21312eb`). macOS 15's core: GitHub had no Mac. **Nothing in Ithmo was wrong but the two names for phones.** What was red runs again on `a21312eb`: 52827476262 (core, app and macOS 15), 52826276049 (the walk's pop-up part). Since `c78a1547` only tests, documents and those two names have changed.
 
-**The way back in:**
+**The way back in (30 Dec, 21:40): Mission 12 is on `main`, version 0.6.0-beta.6, and NOT released: that's the owner's word** (`docs/RELEASING.md`: tag `v0.6.0-beta.6`; no tag, release or push to the downloads repo before it).
 
-1. **Everything is on `mission-12-all`** (`56c68b2d`, pushed; worktree `m12-merge`). It is **not on `main`**: the rule is "only when everything is green", and the last whole core check wasn't quite (below). The lanes' lists with every decision: `docs/design-refs-12/work/reviews/` (git-ignored, this Mac); what became of each point, what isn't proved, how to carry on: `docs/progress-12/`. Decisions 718 to 771 are written.
-2. **What was green, and where:**
+1. **What's in it:** all 45 items of the brief, line by line in `docs/progress-12/whole.md` (223 lines; 5 "partly", each with its reason); decisions 718 to 783; the lanes' files `docs/progress-12/`.
+2. **What was green, and where** (`c78a1547`, and after it only tests, documents and two names for phones):
 
-   | What | State | Result |
-   |---|---|---|
-   | Core, Windows and Linux | `20b540e8` | 52210334767: 10 of 10 jobs, with the long outages against the real beta.4 and beta.5 |
-   | …once more | `35b97f94` | 52224956380: 8 of 10. Red: outage case 9b, and `addresses.rs`, one_that_was_quit… (both in the table of rare failures: 9b was so in beta.5, too; the other came once and not in 30 rounds alone) |
-   | The walk through the real app | `35b97f94` | 52224929917: Windows and Linux, all of it, no key unpressed |
-   | The window, Edge, Chromium, WebKit | `15fe949c` | 52210637945: 22 of 22 |
-   | Mac: the walk | `15fe949c`, the clipboard part `b3a2de3d` | 52210645271: 351 right, 3 not; those three green since (52225070937, 39 of 39) |
-   | Mac: start and end, the newest macOS and 15 | `15fe949c` | green |
-   | Mac: the window, and the browsers' copies | `15fe949c`, `b3a2de3d` | green (52210645271; 52225074533: 65 ways tried, none wrong) |
-   | Mac: the core, newest macOS and 15 | `b3a2de3d` | 52225067641: 1,245 and 1,203 tests green, one red: the table of the core's answers. Mended in `56c68b2d`, **not seen green yet**, and the app's tests that come after it didn't run |
+   | What | Result |
+   |---|---|
+   | Core, Windows and Linux, with the long outages beside the real beta.4 and beta.5 | 52814691788: 10 of 10 |
+   | The window: Edge, Chromium, WebKit, every size and scaling | 52810703578: all of it |
+   | The walk through the real app, Windows and Linux, every key; starts and ends | 52811409052: all of it |
+   | The installer on Windows, and over the real beta.4 and beta.5 with settings of somebody's own | 52810707987: all 45 checks |
+   | GitHub's Macs: the core and the app's tests on the newest macOS and on 15 | 52827476262: 1,285 and 1,243, none wrong |
+   | …the walk | 52811414234: 356 right, 1 the test's; that part again: 52 right, none wrong (52826276049) |
+   | …the window in WebKit | 52811414234: 23 of 24 steps; the last one again: green (52825536014) |
+   | …the app as it's installed, starts and ends (also on 15), the scanner | 52811414234: green |
+   | The core for iOS and Android | 52813787102, 52813792329: builds |
+   | What doing nothing costs on a Mac | 52811424169: 0.15 % (beta.5: 0.16 %) |
 
-3. **First things after the pause:** (a) a core check on `56c68b2d`, and `check.yml -f mac=true` for the answers' table; (b) green: `mission-12-all` goes to `main`; (c) outage case 9b: found and mended on 30 Dec (table of rare failures).
-4. **Then the end of the brief (§6):** the review of the whole by fresh helpers (lane 3's seven last repairs and lane 5's two haven't had a second look), the contact sheets beside the refs, light and dark, the table of every *Do* and *Prove*, the version in all four files, the last full round with the third Mac run (`mac.yml -f build=true -f scan=true -f phones=true`) and the update from the real beta.4 and beta.5, and then his question. `CHANGELOG.md` and `docs/MANUAL-TESTS.md` are written on `mission-12-all`.
+3. **Not tried, because it can't be here:** the update inside the app from the real beta.5 (his step 1), and what stands under "Can't be tried here" below.
+4. **After his yes:** tag, release run, publish, then his test round (`docs/MANUAL-TESTS.md`, top). Steps 5, 7 and 10 want beta.6 on this Mac too: that needs his OK for a build here.
 5. **Item 2 stays open:** whether Ithmo's own tries make a Mac silent for 20 s. GitHub's Mac didn't let the test ask at all ("no route to host" from the first try on), so that was no answer. The change built for it stays out (local branch `mission-12-asks-first`).
 
 **What was open and serious at the first pause (27 Dec, 23:22), and what it was:**
@@ -74,6 +76,7 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
 | 5½ | Every item of the brief is built and together on `mission-12-all`, all five reviews done, GitHub's Macs started. (50 minutes of pause in it.) **Not as the brief has it for hour 6:** Stage 1 isn't on `main` yet, it waits for its green runs |
 | 13½ | All five lanes closed, both looks done, everything together; Windows, Linux and most of the Mac green. (3 hours and 10 minutes of pause in it.) **Not as the brief has it for hour 12:** not on `main` yet. The owner's pause |
+| 20½ | Going on after the pause (14:50 to 21:40 on 30 Dec): the review of the whole, about forty points mended, the contact sheets looked at twice, two full rounds, `main`. **Not as the brief has it for hour 18:** two and a half hours later; the first full round showed a fault of ours that no test had seen, so there was a second one |
 
 ## Checks that failed once (Mission 12): none is forgotten
 
