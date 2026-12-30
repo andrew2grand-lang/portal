@@ -115,7 +115,7 @@ const cases = [
   ].map(([name, query, wait]) => [name, query, steps(press('Add files'), async (p) => p.waitForTimeout(wait))]),
   // Mission 11 §3 (ref 02): the one Sending screen with a real load, its list opened, Cancel's question
   ['sending-many', 'sending&items=427&done=58'],
-  ['sending-many-open', 'sending&items=427&done=54&long=1', press('Show all')],
+  ['sending-many-open', 'sending&items=427&done=54&still=1', press('Show all')],
   ['sending-one', 'sending&items=1&done=4'],
   ['added-many', 'added&items=427&done=52'],
   ['reconnecting-many', 'reconnecting&items=427&done=57'],

@@ -25,6 +25,16 @@ import { relay } from './lib/relay.mjs'
 import { system } from './lib/system.mjs'
 import { addRule, freeze as freezeOnWindows, markFile, removeRules, rulesFor, rulesWrong, webviewFolder, webviews } from './windows.mjs'
 
+/** All that's on the page; a name in two parts (it's shortened in its middle) in one piece, as `says` in lib/inpage.mjs has it */
+const WORDS = `(() => {
+  let all = document.body.innerText
+  for (const head of document.querySelectorAll('[data-ellipsis]')) {
+    const tail = head.nextElementSibling
+    if (tail) all = all.replace(head.innerText + '\\n' + tail.innerText, () => head.textContent + tail.textContent)
+  }
+  return all
+})()`
+
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/launch.mjs runs only on GitHub Actions (it ends Ithmo processes and writes its settings)')
   process.exit(2)
@@ -211,7 +221,7 @@ async function oneIthmo() {
               setTimeout(() => not(new Error(`${expression.slice(0, 120)}: no answer`)), 10_000)
             })
           const invoke = (cmd, args = {}) => evaluate(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`)
-          return { invoke, text: () => evaluate('document.body.innerText'), close: () => line.close() }
+          return { invoke, text: () => evaluate(WORDS), close: () => line.close() }
         }),
     )
   }
