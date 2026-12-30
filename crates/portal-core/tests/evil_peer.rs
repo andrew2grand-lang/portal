@@ -340,7 +340,7 @@ async fn sizes_beyond_all_numbers_end_nothing() {
 /// "Taken off" is only heard of what was offered: other names aren't kept, nor saved with it.
 #[tokio::test]
 async fn names_that_nobody_offered_cant_be_taken_off() {
-    let mut evil = Evil::offers(Incoming::Always, &["x", "y"]).await;
+    let evil = Evil::offers(Incoming::Always, &["x", "y"]).await;
     evil.sends(0, vec!["x".into()]).await;
     for n in 0..500 {
         evil.leaves_out(0, &format!("zz-{n}"), Some(NotSent::TakenOff)).await;
