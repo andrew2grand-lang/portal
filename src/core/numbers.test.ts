@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { glideFor, newNumbers, share } from './numbers'
+import { FINISHING, glideFor, newNumbers, share } from './numbers'
 
 const MB = 1_000_000
 const n = (bytes: number, total: number) => ({ bytes: bytes * MB, total: total * MB })
@@ -20,6 +20,39 @@ describe('how a transfer’s numbers get to where they are', () => {
   it('the first time it’s seen, or with less motion wanted: at once', () => {
     expect(glideFor(n(0, 0), n(280, 633), false)).toEqual({ bytes: 0, total: 0 })
     expect(glideFor(n(331, 633), n(400, 1200), true)).toEqual({ bytes: 0, total: 0 })
+  })
+})
+
+describe('the time left, in words', () => {
+  // (the Mac's pictures: "Finishing…" beside a bar at 75 %. The core is done; what's drawn is still on its way)
+  it('“Finishing…” waits until the bar is at its end; until then the words before it stay', () => {
+    const live = newNumbers()
+    live.total.set(100 * MB)
+    live.bytes.set(75 * MB)
+    live.says('A few seconds left')
+    live.says(FINISHING)
+    expect(live.eta.get()).toBe('A few seconds left')
+    live.bytes.set(99.9 * MB)
+    expect(live.eta.get()).toBe('A few seconds left')
+    live.bytes.set(100 * MB)
+    expect(live.eta.get()).toBe(FINISHING)
+  })
+  it('newer words take its place, and it doesn’t come back', () => {
+    const live = newNumbers()
+    live.total.set(100 * MB)
+    live.bytes.set(75 * MB)
+    live.says(FINISHING)
+    live.says('About 1 min left')
+    live.bytes.set(100 * MB)
+    expect(live.eta.get()).toBe('About 1 min left')
+  })
+  it('at once with the bar at its end, and where there is nothing to count', () => {
+    const [full, empty] = [newNumbers(), newNumbers()]
+    full.total.set(100 * MB)
+    full.bytes.set(100 * MB)
+    full.says(FINISHING)
+    empty.says(FINISHING)
+    expect([full.eta.get(), empty.eta.get()]).toEqual([FINISHING, FINISHING])
   })
 })
 

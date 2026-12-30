@@ -2891,7 +2891,7 @@ pub fn behind(my_app: &str, my_proto: u32, their_app: Option<&str>, their_proto:
 /// owner's words): the older one updates itself, the newer one says where.
 pub fn update_advice(name: &str, behind: Behind) -> String {
     match behind {
-        Behind::Them => format!("{name} needs an update to work with this one."),
+        Behind::Them => format!("Update {APP_NAME} on {name}: Settings, then Check for updates."),
         Behind::Me => format!("Update this computer to use {APP_NAME} with {name}."),
         Behind::Neither => format!("{name} isn’t compatible with this version."),
     }

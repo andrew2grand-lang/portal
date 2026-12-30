@@ -163,7 +163,7 @@ function General() {
         <Switch
           checked={st.showPopups}
           onChange={(showPopups) => dispatch({ type: 'saveSettings', patch: { showPopups } })}
-          sub={`Small messages at the bottom of the screen while ${APP_NAME}’s window isn’t in front`}
+          sub={`Small messages at the bottom of the screen while ${APP_NAME} isn’t in front`}
         >
           Show pop-ups
         </Switch>

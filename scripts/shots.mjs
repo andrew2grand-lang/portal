@@ -169,8 +169,8 @@ const cases = [
   // Details: the bar at the bottom of the window (decision 474)
   ['details', 'online', press('Details')],
   // Report a problem (§11.2), from the ⓘ beside a speed, and saved
-  ['report', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'))],
-  ['report-saved', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'), press('Save report'))],
+  ['report', 'sending&still=1', steps(press('About this speed'), press('Report it'))],
+  ['report-saved', 'sending&still=1', steps(press('About this speed'), press('Report it'), press('Save report'))],
   [
     'add',
     'online&devices=2',

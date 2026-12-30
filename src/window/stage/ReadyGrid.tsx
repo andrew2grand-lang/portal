@@ -27,7 +27,7 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { shownTargets, targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useLargePicture } from './useLargePicture'
 import { useMore } from './useMore'
@@ -206,19 +206,13 @@ const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, fr
       </button>
     </>
   )
-  // a folder is a name, whole: a dot in it isn't an ending
-  const nameParts = item.kind === 'folder' ? { base: item.name, ext: '' } : splitExtension(item.name)
   const inner = (
     <>
       <div className={g.tileWrap} data-thumb={wantsPicture ? item.path : undefined}>
         {body}
       </div>
-      {/* A long name ends in "…" on purpose, before its ending (".jpg"); the full path is its title */}
-      <span className={g.name} title={item.path}>
-        {/* the part that gives way is the one marked as ending in "…" on purpose */}
-        <span className={g.nameBase} data-ellipsis="">{nameParts.base}</span>
-        {nameParts.ext && <span className={g.nameExt}>{nameParts.ext}</span>}
-      </span>
+      {/* Shortened in its middle, as every name is ("photo….jpg" had four dots); the full path is its title */}
+      <FileName className={g.name} name={item.name} title={item.path} />
     </>
   )
   return (

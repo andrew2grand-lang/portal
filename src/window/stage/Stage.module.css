@@ -210,7 +210,8 @@
 .pane[data-top] .paneBody {
   padding-top: var(--space-2);
 }
-.pane[data-closable] .head {
+/* (beside the × that floats over it; where keys stand there, it's in their row: 8 px from the last) */
+.pane[data-closable]:not([data-top]) .head {
   padding-right: var(--space-10);
 }
 
@@ -2370,7 +2371,7 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   text-decoration: underline;
-  text-decoration-color: var(--hairline-strong);
+  text-decoration-color: var(--text-3);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -2992,6 +2993,11 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   line-height: 1.4;
   text-wrap: pretty;
+}
+.speedPopAsks {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
 }
 .speedPopLink {
   margin: 0;

@@ -43,8 +43,8 @@ describe('statusWord', () => {
 
   it('says on each side which computer to update (Mission 09 §9.2’s words)', () => {
     expect(versionAdvice(['My MacBook Neo'], 'self')).toBe('Update this computer to use Ithmo with My MacBook Neo.')
-    expect(versionAdvice(['MacBook Air'], 'peer')).toBe('MacBook Air needs an update to work with this one.')
-    expect(versionAdvice(['MacBook Air', 'Desk PC'], 'peer')).toBe('MacBook Air and Desk PC need an update to work with this one.')
+    expect(versionAdvice(['MacBook Air'], 'peer')).toBe('Update Ithmo on MacBook Air: Settings, then Check for updates.')
+    expect(versionAdvice(['MacBook Air', 'Desk PC'], 'peer')).toBe('Update Ithmo on MacBook Air and Desk PC: Settings, then Check for updates.')
     expect(versionAdvice(['MacBook Air', 'Desk PC'], 'self')).toBe('Update this computer to use Ithmo with MacBook Air and Desk PC.')
   })
 

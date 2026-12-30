@@ -37,6 +37,6 @@ export function askWords(asks: Asks, self: string): AskWords {
     case 'cloud':
       return { line: `${plural(asks.files, 'file')} didn’t come from ${cloudName[asks.place]}.`, next: 'Try again, or send the rest.', key: 'Try again' }
     case 'away':
-      return { line: `“${asks.name}” isn’t there, so what arrives can’t be saved.`, next: 'Once it’s back it goes on, by itself or with Resume.', key: 'Resume' }
+      return { line: `The folder “${asks.name}” isn’t there, so nothing can be saved.`, next: 'Once it’s back it goes on, by itself or with Resume.', key: 'Resume' }
   }
 }

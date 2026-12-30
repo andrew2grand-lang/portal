@@ -62,6 +62,8 @@ link Trying {computer} now
 link Disconnected from {computer}; still paired
 link {computer} disconnected from this computer; still paired
 error {computer} reported a problem
+refuse Update Ithmo on {computer}: Settings, then Check for updates.
+# (up to 0.6.0-beta.5: a log has its lines for a while)
 refuse {computer} needs an update to work with this one.
 refuse Update this computer to use Ithmo with {computer}.
 refuse {computer} isn’t compatible with this version.

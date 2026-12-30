@@ -35,7 +35,7 @@ import type { CoreUi, LogRun } from './buildWorld'
 import { OPENS, watchPresses, whileWorking } from './working'
 import { moments, told } from './moment'
 import type { Shown } from './moment'
-import { glideFor, newNumbers } from './numbers'
+import { FINISHING, glideFor, newNumbers } from './numbers'
 import type { Amounts, Numbers } from './numbers'
 
 const MAX_LOG = 300
@@ -166,7 +166,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // What comes from the cloud first has numbers of its own: the send begins at 0 (Mission 12 §36)
         if (t.fromCloud) goTo(live(cloudNumbers(t.id)), t.fromCloud, reducedRef.current, wholes.current)
         // Done before (or without) a last progress report: nothing is left to wait for
-        if (over) l.eta.set(etaWords({ kind: 'finishing' }))
+        if (over) l.says(FINISHING)
         phases.set(t.id, t.phase)
       }
       for (const [id, l] of [...lives.current]) {
@@ -230,7 +230,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         const first = before.get(payload.id) ?? 0
         goTo(l, { bytes: first + payload.bytes, total: first + payload.total }, reducedRef.current, wholes.current)
         l.rate.set(payload.speed ?? 0)
-        l.eta.set(etaWords(payload.eta))
+        l.says(etaWords(payload.eta))
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
         if ('note' in words) note(words.note, true)

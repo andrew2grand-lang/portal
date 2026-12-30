@@ -260,8 +260,8 @@ export async function sending(t) {
 
   await check('Sending: about this speed, and where to report it', async () => {
     await start()
-    await page.press('About this speed', 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
-    await opensReport(t, /^Seems far too slow/, WAS_SLOW)
+    await page.press('About this speed', 'a small card says what it depends on', () => page.has('Report it'))
+    await opensReport(t, 'Report it', WAS_SLOW)
     await closesReport(t)
     await until('the transfer is on screen', () => page.on(under))
   })

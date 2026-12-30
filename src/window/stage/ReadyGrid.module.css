@@ -301,16 +301,6 @@
   text-align: center;
   white-space: nowrap;
 }
-/* The name gives way first ("black-noisy-backgro….jpg"), its ending never */
-.nameBase {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nameExt {
-  flex: none;
-}
-
 /* The × on a tile's top-right corner: where the pointer is, else on the current tile (Delete does the
    same); one at a time. While keys are used it's the current tile's, wherever the pointer lies.
    Always in the layout, only its opacity changes. */

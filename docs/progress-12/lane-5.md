@@ -64,6 +64,21 @@ all:** they have neither the places nor the computer, and Rust sends no note bec
 `place_for`, `Where::There`). Only the red number on the icon in the Dock or the taskbar tells. It was so in beta.5: the same `There`, the same
 header, an open page wins there, too (`views.ts`). With "Bring Ithmo forward when something arrives" the window comes to the front, and the page stays.
 
+### The review of the whole, and the Mac's pictures (30 Dec): 5.1 to 5.10
+
+| Point | Verified | Repair | Proof |
+|---|---|---|---|
+| 5.1 the Send key's words run over its edges in a wide window | right, from 15 letters on | Send grows with the name, Clear and Add keep their size; once the row is 720 px wide (the column) the name is cut in its middle and its end stays | `ready-grid.mjs`: 7, 15, 19, 22 and 58 letters, one, six and sixty items, at 900, 1274 and 1600 px (45 new cases); `overlap.mjs` `wide-1/6/60-name-19/58`, and a new rule: what a key at a screen's foot says stands inside it (red before) |
+| 5.2 the note counts files that didn't come | right; and only the last part of a send was counted | "25 of 27 arrived" and "2 didn't come: IMG_2042.heic and 1 more", the pop-up's words; all parts counted | `noteWords.test.ts` (red before) |
+| 5.3 "Finishing…" beside a bar that isn't full | right: from 98.5 % on in an ordinary send, from the start in a quick one | the words wait for the bar (`numbers.ts` `says`); until then the ones before them stay | `numbers.test.ts` (red before); in the preview, a send that's done at 20 %: never "Finishing…" before 100 |
+| 5.4 it doesn't say that it's the folder | half right: it did say "so what arrives can't be saved" | "The folder “…” isn't there, so nothing can be saved." | `asks.test.ts` |
+| 5.5 the last keys of Settings under the fade | right on a Mac at 552 × 780 (15 px out of view); on Windows it just fitted | the line under Show pop-ups says "Ithmo" instead of "Ithmo's window" and has room on one line: nothing scrolls | `window-note.mjs` Settings, both skins: 14 px clear at least |
+| 5.6 48 px too many before the × | right, on every page with a key there | `.pane[data-closable]:not([data-top]) .head` | `double-press.mjs` History: 8 px |
+| 5.7 a key with a question mark | right | "Seems far too slow?" is words, "Report it" the key | `key-names.test.ts` reads constants now (red before with the old words); `speedNote.test.ts`; the walk presses "Report it" |
+| 5.8 the line under "Show the 2 items left out" | right | the colour that "Change" on Clipboard has | pictures, dark and light |
+| 5.9 four dots; "they" without anybody | right, both | a tile's name is shortened in its middle as every other name is; "Your files go as soon as …" | pictures; `splitName.test.ts` |
+| 5.10 it doesn't say how to update | right | "Update Ithmo on Desk PC: Settings, then Check for updates.", in the window and in the core; a report still knows the old sentence, for logs that have it | `deviceWords.test.ts`, `versions.rs`, `report.rs` |
+
 ### Proofs of the first review
 
 The core's part of 2, 3, 4 and 6: the five new tests were red on `5bc39119` (run 52164934484) and are green with the repair (run 52165397410: `shelf`, `clipboard`, `lib`, `report`, CI on Linux). The reviewer's own script (`review-5/b.mjs`), run on the repaired state, says the right thing at every step.

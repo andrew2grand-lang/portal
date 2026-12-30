@@ -546,7 +546,19 @@ const CASES = [
       equal((await asked(p, 'portal_save_settings')).map((a) => a.patch), [patch], `“${name}” saves`)
       ok(!(await it.isChecked()), `“${name}” doesn’t show that it’s off`)
     }
-    ok(await p.getByText('Small messages at the bottom of the screen while Ithmo’s window isn’t in front').isVisible(), 'the line under Show pop-ups')
+    ok(await p.getByText('Small messages at the bottom of the screen while Ithmo isn’t in front').isVisible(), 'the line under Show pop-ups')
+    // At the size Ithmo opens at, all of General is in view: the last keys stand clear of the fade at its lower edge
+    for (const os of ['mac', 'win']) {
+      await p.goto(`${base}?mock=online&os=${os}`)
+      await press(p, 'Settings')
+      await p.waitForTimeout(500)
+      const foot = await p.getByRole('button', { name: 'Advanced', exact: true }).evaluate((k) => {
+        let box = k
+        while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+        return { clear: Math.round(box.getBoundingClientRect().bottom - k.getBoundingClientRect().bottom), hidden: box.scrollHeight - box.clientHeight }
+      })
+      ok(foot.clear >= 14 && foot.hidden <= 0, `${os}: Help, About and Advanced are under the fade: ${JSON.stringify(foot)}`)
+    }
   }],
 ]
 

@@ -16,7 +16,7 @@ describe('what a transfer asks', () => {
   })
   it('names the folder that isn’t there, on the receiver', () => {
     expect(askWords({ why: 'away', name: 'Stick' }, 'this PC')).toEqual({
-      line: '“Stick” isn’t there, so what arrives can’t be saved.',
+      line: 'The folder “Stick” isn’t there, so nothing can be saved.',
       next: 'Once it’s back it goes on, by itself or with Resume.',
       key: 'Resume',
     })

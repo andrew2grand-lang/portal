@@ -150,7 +150,7 @@ const helpOn = (topic) => async (p) => {
 const speedNote = (p) => pick(p, 'About this speed')
 const report = async (p) => {
   await speedNote(p)
-  await pick(p, 'Seems far too slow? Report it')
+  await pick(p, 'Report it')
 }
 // [name, query, optional interaction, { alone: with one other computer only }]: every state the window can be in
 // (with more of them Send goes to the others, and there's no page about the one that doesn't fit)

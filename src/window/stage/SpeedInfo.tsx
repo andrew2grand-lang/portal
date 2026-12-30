@@ -6,7 +6,7 @@ import { InfoIcon } from '@phosphor-icons/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePortal } from '../../engine/context'
-import { SPEED_REPORT, SPEED_TITLE, notePlace, speedNote } from '../../engine/speedNote'
+import { SPEED_ASKS, SPEED_REPORT, SPEED_TITLE, notePlace, speedNote } from '../../engine/speedNote'
 import type { Link } from '../../engine/types'
 import s from './Stage.module.css'
 
@@ -70,18 +70,21 @@ export function SpeedInfo({ link, about }: { link: Link; about: () => string }) 
           <div ref={note} className={s.speedPop} role="dialog" aria-label={SPEED_TITLE} tabIndex={-1} data-popover="speed">
             <p className={s.speedPopTitle}>{SPEED_TITLE}</p>
             <p className={s.speedPopText}>{speedNote(link)}</p>
-            <button
-              type="button"
-              className={s.speedPopLink}
-              onClick={() => {
-                close()
-                // (the keyboard comes back to the ⓘ after the sheet: this key is gone by then)
-                info.current?.focus()
-                dispatch({ type: 'openReport', about: about() })
-              }}
-            >
-              {SPEED_REPORT}
-            </button>
+            <p className={s.speedPopAsks}>
+              {SPEED_ASKS}{' '}
+              <button
+                type="button"
+                className={s.speedPopLink}
+                onClick={() => {
+                  close()
+                  // (the keyboard comes back to the ⓘ after the sheet: this key is gone by then)
+                  info.current?.focus()
+                  dispatch({ type: 'openReport', about: about() })
+                }}
+              >
+                {SPEED_REPORT}
+              </button>
+            </p>
           </div>,
           card,
         )}
