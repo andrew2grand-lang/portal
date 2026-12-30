@@ -97,7 +97,7 @@ How point 7 was read: "the key is there as soon as there's a rest" holds once it
 
 | Point | What became of it | Proof |
 |---|---|---|
-| 3.1 after a Pause the cloud's step stays for the whole send | The step is forgotten with the list, when the send runs again, on both sides. Found with it: the pause would have been taken off twice from how long it took | `cloud`: `whats_here_after_a_pause_is_sent_without_a_word_of_the_cloud`, paused here and there; with the real beta.4 and beta.5: `old_version`, `a_pause_until_the_cloud_is_through_with_an_older_version` (@OLD9@) |
+| 3.1 after a Pause the cloud's step stays for the whole send | The step is forgotten with the list, when the send runs again, on both sides. Found with it: the pause would have been taken off twice from how long it took | `cloud`: `whats_here_after_a_pause_is_sent_without_a_word_of_the_cloud`, paused here and there; with the real beta.4 and beta.5: `old_version`, `a_pause_until_the_cloud_is_through_with_an_older_version` (52771406227, both green; not seen red with them) |
 | 3.2 a drop as a cloud file joins | What's missing of the send itself goes first and waits for nothing; then the joined ones are waited for, and nobody is asked about them | `cloud`: `a_drop_as_one_from_the_cloud_joins_holds_up_nothing` |
 | 3.3 memory | Lists only once it has begun (the sender says its list again then); at most 65,536 things, things that were on earlier lists, and numbers taken off (an offer has no limit of its own but the 4 MiB of a message, which is about that many); names only if they were offered; sums that never wrap. Also: more files left out than were offered end the transfer, since each was kept with its name | `evil_peer`: seven new cases, one for each |
 | 3.4 threads | At most 64 at once | `cloud`: `never_more_than_64_are_asked_for_at_once` |
@@ -112,6 +112,9 @@ Seen, and left as it was (not in the decisions): a computer that asks again and 
 
 ## Red checks, and what they were
 
+- **`check` 52774889387** (the last state of the last round, with `mission-12-all` at 7e140e8e): green, all ten jobs: Clippy, both systems, and the long outages beside the real beta.4 and beta.5.
+- **`check` 52771406227** (the state before it, replaced by the next one before beta.5's ten gigabytes were through): Clippy, a needless `mut` in `evil_peer.rs`: mine, mended. `shelf`, `a_key_that_cant_be_read_for_a_moment_costs_nothing`, once on Windows: the draft came back empty where the key was locked for 0.3 s. Nothing of my lane touches it (lane 5's). Five times over on Windows it passed (52774894691), and in the next whole check, too.
+- **The walk of that state** (e2e 52771411548, Linux and Windows, from welcome to taken-and-gone): every check passes; red only for the keys of the parts that weren't walked.
 - **The walk of 5836b61** (e2e 52154110597, both systems): "History: × and the right mouse button": nobody's code. Only some parts were walked, `history` without `recent`, and `seventh.txt` is sent in `recent`. Written down in `e2e/smoke.mjs`.
 - **The walk of all six items** (e2e 52168503281, Linux): "Devices: incoming files": the test's, as I read it: it looks 150 ms after pressing the gear and presses again if the page is still the old one, and the second press closes Settings; the picture shows the app in order, with Settings closed. Read from the code and the picture, not repeated. Mended in `e2e/lib/trip.mjs`. Every check of items 15, 16, 17, 7 and 8 passed there. Windows was cancelled.
 - **`the_shelf_goes_both_ways_and_the_lock_with_it`** (`old_version`, this Mac): red once ("timed out waiting for paired") while this Mac was very busy, green in the five rounds beside it. Not looked into further.
@@ -130,6 +133,7 @@ Seen, and left as it was (not in the decisions): a computer that asks again and 
 
 ## For the next one who carries on
 
+- Runs of this lane are made on `mission-12-files-runs`, which begins at `mission-12-files`.
 - With so many at once a folder that's picked (Choose a folder…) still takes them along, in a folder of their own there: that key isn't one of the pictures.
 - **In the smallest window (420 x 560) one case still scrolls:** a computer's very first delivery, more than fifty, and some of them missing. The folder bar is under the fold there; everything else fits.
 - Added files that wait for a cloud that never answers: the line says so, and × takes them off; Send the rest is only there before the send begins.
