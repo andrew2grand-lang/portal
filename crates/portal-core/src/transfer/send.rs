@@ -22,7 +22,7 @@ use portal_sys::fs::{Stamp, stamp, stamp_of};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::cloud::{Cloud, Coming, Fetched, Fetching};
-use super::plan::{Before, Behind, Planned, PlannedFile};
+use super::plan::{Behind, Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress, left_out};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
@@ -175,8 +175,8 @@ pub struct SendCtx {
     pub stall: Duration,
     /// The running check, from this transfer's earlier runs.
     pub trail: Trail,
-    /// Files joined it on an earlier run: the receiver hears so first. (What there was before the last of them.)
-    pub joined: Option<Before>,
+    /// Files joined it on an earlier run: the receiver hears so first.
+    pub grown: bool,
     pub ask: AskCore,
     /// Files that are only in the cloud are asked for here, and what this transfer waits for of them: a run
     /// that goes on after a drop finds it as it was (Mission 12 §36).
@@ -311,7 +311,7 @@ pub type AskCore = Box<dyn Fn(Ask) + Send + Sync>;
 const LAST_WORD: Duration = Duration::from_secs(2);
 
 pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
-    let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, joined, ask, .. } = ctx;
+    let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, grown, ask, .. } = ctx;
     let (cloud, coming, off, patience) = (ctx.cloud, ctx.coming, ctx.off, ctx.patience);
     off.begins(start.file);
     if link.info().can_take_off {
@@ -337,7 +337,7 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
         off,
         all_out: false,
     };
-    let sent = run.send(planned, start, joined, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
+    let sent = run.send(planned, start, grown, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
     // (after a drop it goes on, and finds what it waits for where it was)
     if !matches!(sent, Err(Failure::Lost | Failure::Unknown)) {
         run.waits_for(None);
@@ -385,11 +385,10 @@ impl Run {
         &mut self,
         mut planned: Arc<Planned>,
         mut start: Start,
-        mut joined: Option<Before>,
+        mut grown: bool,
         leg: impl Fn(Arc<Planned>, Start) -> Leg,
     ) -> Result<Summary, Failure> {
         let (tid, link) = (self.tid, self.link.clone());
-        let mut grown = joined.is_some();
         loop {
             if grown {
                 self.during(link.send_ordered(Msg::Grown(planned.offer.clone()))).await?.map_err(|_| Failure::Lost)?;
@@ -401,14 +400,7 @@ impl Run {
                     planned = self.core(Ask::NotTaken).await?;
                 }
             }
-            // After a drop some of what was there before those joined can still be missing: that goes first, and waits
-            // for nothing that has joined it
-            if let Some(at) = joined.take().filter(|at| start.file < at.files as u64) {
-                let (own, dirs) = (Arc::new(planned.without_the_last(at)), start.dirs.max(at.dirs as u64));
-                self.leg(leg(own, start)).await?;
-                start = Start { dirs, file: at.files as u64, ..Default::default() };
-            }
-            planned = self.fetch_first(planned, &start, grown).await?;
+            planned = self.fetch_first(planned, &start).await?;
             self.leg(leg(planned.clone(), start)).await?;
             let Some(more) = self.more().await? else { break };
             let end = planned.size();
@@ -461,15 +453,10 @@ impl Run {
 
     /// What's only in the cloud is fetched first, all of it (Mission 12 §36), and here's the plan with that. No
     /// byte moves meanwhile, and both sides know why. Cancel, Pause and a lost connection are heard at once.
-    async fn fetch_first(
-        &mut self,
-        planned: Arc<Planned>,
-        start: &Start,
-        grown: bool,
-    ) -> Result<Arc<Planned>, Failure> {
+    async fn fetch_first(&mut self, planned: Arc<Planned>, start: &Start) -> Result<Arc<Planned>, Failure> {
         let from = start.file as usize;
         // Files that joined a send whose own are out already
-        let added = grown || from > 0;
+        let added = from > 0;
         // (after a drop: the same list, so that it goes on counting where it was, and what it has said still holds)
         let of = |w: &Waits| (w.needs.clone(), (w.silent.clone(), w.enough));
         let (before, said) = self.coming.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(of).unzip();
@@ -491,10 +478,7 @@ impl Run {
         };
         let work = tokio::task::spawn_blocking(look);
         let (needs, fetching) = self.during(work).await?.map_err(|_| Failure::Lost)?;
-        let Some(first) = needs.first() else {
-            self.progress.set_coming(None);
-            return Ok(planned);
-        };
+        let Some(first) = needs.first() else { return Ok(planned) };
         let place = left_out::cloud_of(&first.src);
         let goes = planned.files.iter().skip(from).filter(|f| f.behind.is_none()).count();
         let (came, enough) = match fetching {

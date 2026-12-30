@@ -366,7 +366,7 @@ function partOf(base: CoreTransfer, s: Scenario, os: Os, done: CoreResult): Core
   const on = out ? '' : ` on ${base.peerName}`
   const me = os === 'mac' ? 'this Mac' : 'this PC'
   const why = none ? (os === 'mac' && out ? `iCloud didn’t answer. Is ${me} online?` : `OneDrive isn’t running on ${out ? me : base.peerName}.`) : `iCloud didn’t answer${out ? `. Is ${me} online?` : `${on}.`}`
-  const names = none ? ['House plan.pdf'] : ['IMG_2042 the whole family by the lake at sunset.heic', 'Floor plan.dwg']
+  const names = none ? ['Getting started with OneDrive.pdf'] : ['IMG_2042 the whole family by the lake at sunset.heic', 'Floor plan.dwg']
   const named = (i: number) => names[i] ?? `IMG_${2050 + i}.heic`
   const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: none ? named(i) : `Client photos/${named(i)}`, why: i === 1 ? `Another app has it open${on}.` : why }))
   const total = none ? files : Math.max(27, files + 5)

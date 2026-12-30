@@ -199,8 +199,7 @@ impl Node {
         t.progress.set_acked(bytes);
         t.run();
         t.asked_more = None;
-        let joined = t.joined.as_ref().filter(|_| link.info().can_grow).map(|j| j.before);
-        let asks = self.internal_tx.clone();
+        let (grown, asks) = (t.joined.is_some() && link.info().can_grow, self.internal_tx.clone());
         let ctx = send::SendCtx {
             link: link.clone(),
             planned,
@@ -213,7 +212,7 @@ impl Node {
             faults,
             stall,
             trail: t.trail.clone(),
-            joined,
+            grown,
             ask: Box::new(move |ask| {
                 let asks = asks.clone();
                 tokio::spawn(async move { asks.send(Internal::Ask(tid, ask)).await });
@@ -232,12 +231,7 @@ impl Node {
             let _ = internal.send(Internal::Sent(tid, outcome)).await;
         });
         self.tell_link_speed(tid, "begins".into());
-        let peer = &link.info().hello.id;
-        self.waiting_changed(peer);
-        // (what was added while somebody there was asked: until the yes the list isn't heard)
-        if find(&self.transfers, tid).is_some_and(|t| !t.added.things.is_empty()) {
-            self.tell_added(peer);
-        }
+        self.waiting_changed(&link.info().hello.id);
         self.dirty = true;
     }
 
@@ -268,7 +262,6 @@ impl Node {
         if let Some(who) = manual {
             // (what it has asked the cloud for isn't waited for: for how long nobody knows)
             coming.lock().unwrap_or_else(|e| e.into_inner()).take();
-            t.from_cloud.forget();
             // A person paused it (Mission 07 §4.4.1): expected, so no notice;
             // it waits for Resume, here or there, and nothing else.
             t.pending = None;
@@ -1310,12 +1303,8 @@ impl Node {
     /// Something new was accepted, and there's no room for it: so much of what was only kept goes. Nothing
     /// does if all of it wasn't enough.
     pub(super) fn make_room(&mut self, missing: u64) {
-        // (asking for them reads each one's file)
-        if missing == 0 {
-            return;
-        }
         let parts = self.kept_parts();
-        if parts.iter().map(|(_, bytes)| bytes).sum::<u64>() < missing {
+        if missing == 0 || parts.iter().map(|(_, bytes)| bytes).sum::<u64>() < missing {
             return;
         }
         let mut free = 0;
