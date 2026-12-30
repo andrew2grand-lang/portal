@@ -134,6 +134,15 @@ export async function shelf(t) {
     await goes()
     await studio.order('decline')
     await until('turned down, it’s still there, and can go again', async () => (await page.has(file))?.off === false && (await inBox()).text === long)
+    // …and it's said here, with the way to the screen that shows it. (With another app in front it's a pop-up: its own part)
+    const open = { name: 'Open', place: 'Note “Transfer stopped”' }
+    const said = await until('a note says so', () => page.has(open), 5000).then(() => true, () => false)
+    if (!said && !win && !mac) throw new Error('nothing says that it was turned down')
+    if (said) {
+      await page.press(open, 'the Send screen says it', () => page.says(/declined/))
+      await t.go('Shelf', 'Shelf')
+      await until('back on the Shelf the text is still in its box', async () => (await page.has(file))?.off === false && (await inBox()).text === long)
+    }
     const id = await goes()
     await studio.order('accept')
     const { items, result } = await studio.event('transfer', (x) => x.id === id && x.phase === 'done', 30_000)
