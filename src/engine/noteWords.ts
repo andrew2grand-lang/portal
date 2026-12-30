@@ -258,7 +258,7 @@ export type Guess = 'password' | 'unsaid' | 'picture'
 /** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other. `guessed`: nobody
     marked it, and this is why it stayed (Mission 12, item 24) */
 export function privateNote(app: string | undefined, count: number, guessed?: Guess): NoteWords {
-  const asks = `${app ?? 'The app you copied this from'} asks other apps not to share what you copy there.`
+  const asks = `${app ? `“${app}”` : 'The app you copied this from'} asks other apps not to share what you copy there.`
   const line = app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`
   return {
     kind: 'clipboard',
@@ -274,7 +274,7 @@ export function privateNote(app: string | undefined, count: number, guessed?: Gu
 function heldLine(app: string | undefined, guessed: Guess): string {
   if (guessed === 'picture') return `It’s a picture from ${app ?? 'the browser'} itself, not from a web page.`
   if (!app) return 'Ithmo didn’t see where it was copied.'
-  return guessed === 'unsaid' ? `${app} doesn’t say where it was copied.` : `You copied it in ${app} itself, not on a web page.`
+  return guessed === 'unsaid' ? `“${app}” doesn’t say where it was copied.` : `You copied it in ${app} itself, not on a web page.`
 }
 
 /** Files are on the clipboard ("2 files on the clipboard", says the core): they go as a transfer, after one press */

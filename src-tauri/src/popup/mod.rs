@@ -38,6 +38,7 @@ mod imp;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,8 @@ const NOTES_KEPT: usize = 16;
 pub static ON: AtomicBool = AtomicBool::new(true);
 /// Something shows or waits, also for its bar, so each new state of the core is compared with it.
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// What the computers are called that Ithmo knows: a reason can have one of them in it (`with_names`).
+static COMPUTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// What the page is told.
 #[derive(Clone, Debug, Serialize)]
@@ -309,6 +312,7 @@ pub fn window_in_front(app: &AppHandle) {
 /// Each new state of the core: what has been answered somewhere else, was taken
 /// back, or isn't there any more goes.
 pub fn follow(app: &AppHandle, s: &Snapshot) {
+    *COMPUTERS.lock().unwrap_or_else(|e| e.into_inner()) = s.peers.iter().map(|p| p.name.clone()).collect();
     if !BUSY.load(Ordering::SeqCst) {
         return;
     }
@@ -381,7 +385,7 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
                         w.show();
                     }
                 });
-                say(app, ToPage::Show { id, message });
+                say(app, ToPage::Show { id, message: Box::new(with_names(*message)) });
             }
             Act::Open { id, on } => {
                 with(|p| p.open = on);
@@ -393,6 +397,15 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
     }
     BUSY.store(with(|p| p.stage.listens()), Ordering::SeqCst);
     look_after(app);
+}
+
+/// With the computers' names that are in its line, too: the page shortens those, and not the reason.
+fn with_names(mut message: Message) -> Message {
+    let known = COMPUTERS.lock().unwrap_or_else(|e| e.into_inner());
+    let more: Vec<_> =
+        known.iter().filter(|n| message.line.contains(*n) && !message.names.contains(n)).cloned().collect();
+    message.names.extend(more);
+    message
 }
 
 fn say(app: &AppHandle, what: ToPage) {
@@ -604,7 +617,7 @@ pub fn popup_ready(app: AppHandle, window: WebviewWindow) -> Option<ToPage> {
         p.stage.again(Instant::now())
     });
     act_on(&app, Vec::new());
-    show.map(|(id, message)| ToPage::Show { id, message: Box::new(message) })
+    show.map(|(id, message)| ToPage::Show { id, message: Box::new(with_names(message)) })
 }
 
 #[tauri::command]
@@ -828,6 +841,15 @@ mod tests {
         for news in [arrived(), sent()] {
             assert_eq!(how(&news, false, false, false), (Where::Nowhere, false));
         }
+    }
+
+    #[test]
+    fn a_reason_with_a_computer_in_it_says_which_name_that_is() {
+        *COMPUTERS.lock().unwrap() = vec!["Desk PC".into(), "Studio".into()];
+        let why = "Desk PC isn’t connected right now.".into();
+        let news = News::ClipboardNotSent { why, help: Help::Open };
+        assert_eq!(with_names(news.message()).names, ["Desk PC"]);
+        assert_eq!(with_names(arrived().message()).names, ["Desk PC", "Downloads"], "once");
     }
 
     /// A second delivery from the same computer, begun before the first one's bar was full: the first wasn't said.

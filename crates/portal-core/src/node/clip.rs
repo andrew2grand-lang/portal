@@ -322,8 +322,10 @@ pub(super) struct Found {
     read: Read,
     /// What it says, as far as Ithmo could read it: also of one that's private only by Ithmo's own rules.
     parts: Option<Parts>,
-    /// Of one picture file that was copied: the picture (Mission 12, item 19).
+    /// Of one picture file that was copied: the picture (Mission 12, item 19)…
     picture: Option<Contents>,
+    /// …or why it isn't sent by itself (`Places::waits`).
+    waits: Option<String>,
     /// It repeats the copy decided on before.
     repeat: bool,
     /// The clipboard's change count then.
@@ -486,6 +488,12 @@ impl Node {
                 }
                 _ => None,
             };
+            let waits = match &read {
+                Read::Files(paths) if goes && !repeat && picture.is_none() && paths.len() == 1 => {
+                    places.waits(&paths[0]).filter(|_| matches!(who, Reader::Watch(..)))
+                }
+                _ => None,
+            };
             // The type names and the app, never the content: what the next
             // test round needs to see which copies carry no private mark.
             if let Some(kind) = found.filter(|_| !repeat) {
@@ -497,13 +505,15 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ =
-                tx.blocking_send(Internal::ClipRead(who, Found { read, parts, picture, repeat, count, newer, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(
+                who,
+                Found { read, parts, picture, waits, repeat, count, newer, from },
+            ));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, parts, picture, repeat, count: read_at, newer, from } = found;
+        let Found { read, parts, picture, waits, repeat, count: read_at, newer, from } = found;
         let print = parts.and_then(|p| p.print());
         // The only change since the last look? (Windows' own number goes up several times for one copy; what it
         // tells of are whole ones. A Mac's number is all there is: two changes there are an app that makes them
@@ -576,6 +586,14 @@ impl Node {
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
             self.clip.came = Some(count);
+        }
+        // A picture that would go by itself, were it elsewhere: said each time, until its place is open. "Send it now"
+        // opens it, as Send clipboard does
+        if let Some(why) = waits {
+            self.say("clipboard", "A copied picture wasn’t sent by itself", Some(why.clone()), Some(Tone::Dim));
+            if self.store.settings().say_not_shared {
+                self.news(News::NotSynced { why, file: false });
+            }
         }
         // One picture file goes as the picture it is; other files stay for Send clipboard
         let (read, print) = match picture {

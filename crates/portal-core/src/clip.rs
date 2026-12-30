@@ -192,6 +192,23 @@ impl Places {
         })
     }
 
+    /// Why this picture isn't sent by itself: it's where macOS asks before Ithmo may read it, and nobody has
+    /// pressed Send clipboard on one there yet. By its name alone: nothing of the file is asked for.
+    pub fn waits(&self, path: &std::path::Path) -> Option<String> {
+        let place = self.of(path).filter(|p| !self.is_open(p))?;
+        path.file_name().filter(|name| crate::preview::is_image_name(&name.to_string_lossy()))?;
+        let within = place.strip_prefix(self.home.as_deref()?).ok().and_then(|p| p.to_str());
+        let at = match within {
+            Some("Desktop") => "on the Desktop",
+            Some("Documents") => "in Documents",
+            Some("Downloads") => "in Downloads",
+            Some("Library/Mobile Documents") => "in iCloud Drive",
+            Some(_) => "in a cloud folder",
+            None => "on another drive",
+        };
+        Some(format!("It’s {at}, where macOS asks first"))
+    }
+
     /// `picture_file`, unless reading it could bring up that question by itself.
     pub fn picture_file(&self, path: &std::path::Path, by_hand: bool) -> Option<Contents> {
         let place = self.of(path);
@@ -805,7 +822,8 @@ pub fn private_line(app: Option<&str>, guessed: Option<Guess>) -> String {
         }
         (Some(app), Some(_)) => format!("It may be a password from {app}"),
         (None, Some(_)) => "It may be a password".into(),
-        (app, None) => format!("{} marks copies as private", app.unwrap_or("That app")),
+        (Some(app), None) => format!("“{app}” marks copies as private"),
+        (None, None) => "That app marks copies as private".into(),
     }
 }
 
@@ -814,7 +832,7 @@ pub fn private_line(app: Option<&str>, guessed: Option<Guess>) -> String {
 /// manager isn't a private window). `marker` goes in the line's technical part.
 pub fn private_words(app: Option<&str>) -> String {
     match app {
-        Some(name) => format!("{name} marked this copy as private (for example a password), so it wasn’t sent"),
+        Some(name) => format!("“{name}” marked this copy as private (for example a password), so it wasn’t sent"),
         None => "The app you copied this from marked it as private (for example a password), so it wasn’t sent".into(),
     }
 }
@@ -1244,8 +1262,23 @@ mod picture_tests {
             places.picture_file(&at("Pictures"), false).is_some() && places.picture_file(&at("Work"), false).is_some()
         );
         assert_eq!(places.of(std::path::Path::new("/Volumes/USB/a/b.png")), Some("/Volumes/USB".into()));
+        // …and why is said, of a picture only (the review of the whole: it stayed, and nobody knew why)
+        let why = |path: &std::path::Path| places.waits(path);
+        for (place, says) in [
+            ("Desktop/Today", "It’s on the Desktop, where macOS asks first"),
+            ("Documents/Trip", "It’s in Documents, where macOS asks first"),
+            ("Downloads", "It’s in Downloads, where macOS asks first"),
+            ("Library/Mobile Documents/com~apple~CloudDocs", "It’s in iCloud Drive, where macOS asks first"),
+            ("Library/CloudStorage/OneDrive", "It’s in a cloud folder, where macOS asks first"),
+        ] {
+            assert_eq!(why(&at(place)).as_deref(), Some(says));
+        }
+        let drive = why(std::path::Path::new("/Volumes/USB/a/b.png"));
+        assert_eq!(drive.as_deref(), Some("It’s on another drive, where macOS asks first"));
+        assert_eq!([why(&at("Pictures")), why(&home.path().join("Desktop/plan.pdf"))], [None, None]);
         // Somebody presses Send clipboard on one there: from now on that place is open, and no other
         assert!(places.picture_file(&at("Desktop"), true).is_some());
+        assert_eq!(why(&at("Desktop")), None);
         assert!(places.picture_file(&at("Desktop/Today"), false).is_some());
         assert!(places.picture_file(&at("Downloads"), false).is_none());
         // (it couldn't be read: the answer was no)

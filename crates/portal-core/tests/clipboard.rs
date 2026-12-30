@@ -161,17 +161,17 @@ async fn details_says_who_marked_a_copy_private() {
         (
             "ExcludeClipboardContentFromMonitorProcessing",
             Some("firefox.exe"),
-            "Firefox marked this copy as private (for example a password), so it wasn’t sent",
+            "“Firefox” marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "CanUploadToCloudClipboard = 0",
             Some("msedge.exe"),
-            "Edge marked this copy as private (for example a password), so it wasn’t sent",
+            "“Edge” marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "org.nspasteboard.ConcealedType",
             Some("com.agilebits.onepassword7"),
-            "1Password marked this copy as private (for example a password), so it wasn’t sent",
+            "“1Password” marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "Clipboard Viewer Ignore",
@@ -619,7 +619,7 @@ async fn a_copy_made_in_a_password_app_is_private() {
         assert!(refused.said.contains("marked it as private"), "{app}: {refused:?}");
     }
     let logs = mac.drain_logs();
-    assert!(logs.iter().any(|l| l.contains("Passwords marked this copy as private")), "{logs:#?}");
+    assert!(logs.iter().any(|l| l.contains("“Passwords” marked this copy as private")), "{logs:#?}");
     // Another app in front: syncs as usual.
     mac_clip.set_source_app(Some("com.apple.TextEdit"));
     mac_clip.copy(text("a shopping list"));
@@ -725,15 +725,19 @@ async fn every_send_path_goes_through_the_gate() {
 async fn the_private_words_are_general() {
     assert_eq!(
         clip::private_words(clip::app_label(Some("brave.exe")).as_deref()),
-        "Brave marked this copy as private (for example a password), so it wasn’t sent"
+        "“Brave” marked this copy as private (for example a password), so it wasn’t sent"
     );
     assert_eq!(
         clip::private_words(clip::app_label(Some("com.apple.Passwords")).as_deref()),
-        "Passwords marked this copy as private (for example a password), so it wasn’t sent"
+        "“Passwords” marked this copy as private (for example a password), so it wasn’t sent"
     );
     // (one that no app marked: nothing is said of anybody that isn't so)
-    assert_eq!(clip::maybe_words(Some("Edge")), "This copy from Edge may be a password, so it wasn’t sent");
-    assert_eq!(clip::maybe_words(None), "This copy may be a password, so it wasn’t sent");
+    let maybe = |app, guess| clip::maybe_words(app, guess);
+    let password = "This copy from Edge may be a password, so it wasn’t sent";
+    assert_eq!(maybe(Some("Edge"), clip::Guess::Password), password);
+    assert_eq!(maybe(None, clip::Guess::Unsaid), "This copy may be a password, so it wasn’t sent");
+    let picture = "This picture from Edge may be private, so it wasn’t sent";
+    assert_eq!(maybe(Some("Edge"), clip::Guess::Picture), picture);
 }
 
 /// Mission 12, item 24: one from a browser carries no mark; pasted into the Shelf's
@@ -974,7 +978,7 @@ async fn not_shared_names_the_app_and_is_said_every_time() {
     // Its mark says nothing, as most apps' on a Mac: the app in front, by the name people know
     let tor = "org.torproject.torbrowser";
     for _ in 0..2 {
-        assert_eq!(copied(None, tor, Some("Tor Browser")).await, ["Tor Browser marks copies as private"]);
+        assert_eq!(copied(None, tor, Some("Tor Browser")).await, ["“Tor Browser” marks copies as private"]);
     }
     // Windows: the file is called firefox.exe, and the program says what it is
     assert_eq!(copied(Some("firefox.exe"), "firefox.exe", Some("Tor Browser")).await.len(), 1);
@@ -982,7 +986,7 @@ async fn not_shared_names_the_app_and_is_said_every_time() {
     // the second and the third time, too
     let keepass = Some("keepassxc.exe");
     for _ in 0..3 {
-        assert_eq!(copied(keepass, "notes.exe", Some("Notes")).await, ["KeePassXC marks copies as private"]);
+        assert_eq!(copied(keepass, "notes.exe", Some("Notes")).await, ["“KeePassXC” marks copies as private"]);
     }
     for app in ["Wispr Flow Helper.exe", "svchost.exe"] {
         assert_eq!(copied(Some(app), "notes.exe", Some("Notes")).await, [""; 0], "{app}: nobody copied that");
@@ -1491,7 +1495,25 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     let comes = async |n: u32| {
         arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(n)))).await;
     };
-    assert!(waits(shot("Desktop", 41)).await, "macOS would ask because of a copy in Finder");
+    // It's said each time, with the key that sends it. (Not with "Say when a copy isn't shared" off, and not of a file
+    // that wouldn't go by itself anywhere)
+    let news = |mac: &mut TestNode| said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+    let _ = news(&mut mac);
+    for n in [39, 40] {
+        assert!(waits(shot("Desktop", n)).await, "macOS would ask because of a copy in Finder");
+        let why = "It’s on the Desktop, where macOS asks first".to_owned();
+        assert_eq!(news(&mut mac), [News::NotSynced { why, file: false }], "picture {n}");
+    }
+    mac.core.update_settings(SettingsPatch { say_not_shared: Some(false), ..Default::default() }).await;
+    assert!(waits(shot("Desktop", 41)).await);
+    assert_eq!(news(&mut mac), []);
+    mac.core.update_settings(SettingsPatch { say_not_shared: Some(true), ..Default::default() }).await;
+    let plan = home.path().join("Desktop/plan.pdf");
+    std::fs::write(&plan, "%PDF").unwrap();
+    assert!(waits(plan).await && news(&mut mac).is_empty());
+    assert!(waits(shot("Desktop", 41)).await);
+    let _ = news(&mut mac);
+    // "Send it now" is Send clipboard: it sends the picture and opens the place
     assert!(mac.core.send_clipboard(None).await.unwrap().files.is_empty());
     comes(41).await;
     for (version, n, goes) in [("0.6.0-beta.6", 42, true), ("0.6.0-beta.6", 43, true), ("0.6.0-beta.7", 44, false)] {

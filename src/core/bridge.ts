@@ -459,6 +459,8 @@ export interface CoreMessage {
   title: { name?: string; words: string }
   /** Open, it adds this line */
   line: string
+  /** The names in it, which give way when there isn't room for all of it */
+  names?: string[]
   /** At most two, the main one last */
   keys: { does: CoreDoes; label: string; main: boolean }[]
   /** It has a × of its own */

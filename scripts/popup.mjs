@@ -192,8 +192,8 @@ const CUT = (long) => {
   const words = [...shape.querySelectorAll('[data-piece="title"] > *, [data-piece="line"] > *')].filter((el) => cut(el))
   if (!long && words.length) wrong.push(`“${words[0].textContent}” is cut, and it isn’t long`)
   if (!long && shape.querySelectorAll('[data-piece="title"] > *').length > 1) wrong.push('its name is cut, and it isn’t long')
-  // A line that's cut says so
-  for (const el of words.filter((el) => el.closest('[data-piece="line"]'))) if (getComputedStyle(el).textOverflow !== 'ellipsis') wrong.push(`“${el.textContent}” is cut without a “…”`)
+  // In a line only a name is shortened: what happened stands there to its last word
+  for (const el of words.filter((el) => el.closest('[data-piece="line"]'))) wrong.push(`“${el.textContent}” is cut at its end`)
   // …and in a name the dots stand right behind a whole letter
   const [head, dots] = shape.querySelectorAll('[data-piece="title"] > *')
   if (dots && dots.textContent === '…' && dots.getBoundingClientRect().width > 1) {
@@ -201,7 +201,8 @@ const CUT = (long) => {
     const text = head.firstChild
     const edge = head.getBoundingClientRect().right
     const ends = [...text.data].map((_, i) => (range.setStart(text, i), range.setEnd(text, i + 1), range.getBoundingClientRect().right))
-    const near = Math.min(...ends.map((e) => Math.abs(e - edge)))
+    // (the last letter that shows is the last that's there: it can end a little sooner than it would in front of the next)
+    const near = Math.min(...ends.map((e) => (e <= edge ? Math.max(0, edge - e - 1) : e - edge)))
     if (near > 0.6) wrong.push(`its name is cut through a letter (${near.toFixed(1)} px off)`)
   }
   return wrong
@@ -340,7 +341,7 @@ const spoken = {
   async run(no) {
     const it = await open()
     for (const [name, role, says] of [
-      ['not_shared', 'status', 'Not shared. Tor Browser marks copies as private. Send anyway: you can do that in Ithmo’s window too.'],
+      ['not_shared', 'status', 'Not shared. “Tor Browser” marks copies as private. Send anyway: you can do that in Ithmo’s window too.'],
       ['wants_to_send', 'alert', 'Anna’s laptop wants to send. 3 files, 24 MB. Decline or Accept: you can do that in Ithmo’s window too.'],
       ['clipboard_sent', 'status', 'Clipboard sent. To Desk PC.'],
     ]) {

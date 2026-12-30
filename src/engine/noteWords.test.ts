@@ -121,7 +121,7 @@ const every: [string, NoteWords][] = [
     whys.flatMap((why) => (['mac', 'win'] as const).map((side): [string, NoteWords] => [`${a.type} · ${why ?? 'technical'} · ${side}`, said(a, why, world(), side)])),
   ),
   ...['Tor Browser', 'KeePassXC', undefined].map((app): [string, NoteWords] => [`private · ${app}`, privateNote(app, 41)]),
-  ...['Google Chrome', undefined].map((app): [string, NoteWords] => [`may be a password · ${app}`, privateNote(app, 41, true)]),
+  ...['Google Chrome', undefined].map((app): [string, NoteWords] => [`may be a password · ${app}`, privateNote(app, 41, 'password')]),
   ['kept beside', keptBeside],
   ['files', filesNote('2 files on the clipboard', ['/a', '/b'], world())],
   ['nothing ticked', nothingTicked],
@@ -215,7 +215,7 @@ describe('Send clipboard', () => {
   it('a private copy: by which app, and the two ways on (the brief’s own words)', () => {
     const n = privateNote('Tor Browser', 41)
     expect(n.title.words).toBe('Not sent: it’s marked private')
-    expect(n.line).toBe('Tor Browser asks other apps not to share what you copy there. Password managers do the same.')
+    expect(n.line).toBe('“Tor Browser” asks other apps not to share what you copy there. Password managers do the same.')
     expect(n.keys).toEqual([
       { label: 'Put on Shelf', does: { type: 'clipToShelf', count: 41 } },
       { label: 'Send anyway', does: { type: 'sendPrivate', count: 41 } },
@@ -236,13 +236,13 @@ describe('Send clipboard', () => {
   // The review of the whole: Firefox names no page for "Copy email address" on a web page, and a picture is no password
   it('what isn’t known of a copy, or isn’t so, isn’t said', () => {
     const unsaid = privateNote('Firefox', 41, 'unsaid')
-    expect([unsaid.title.words, unsaid.line]).toEqual(['Not sent: it may be a password', 'Firefox doesn’t say where it was copied.'])
+    expect([unsaid.title.words, unsaid.line]).toEqual(['Not sent: it may be a password', '“Firefox” doesn’t say where it was copied.'])
     const picture = privateNote('Edge', 41, 'picture')
     expect([picture.title.words, picture.line]).toEqual(['Not sent: it may be private', 'It’s a picture from Edge itself, not from a web page.'])
     expect(does(picture, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
   })
   it('a password manager isn’t compared with password managers', () => {
-    for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)
+    for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`“${app}” asks other apps not to share what you copy there.`)
   })
   it('nobody there: it can wait on the Shelf, if that computer is yours', () => {
     const n = said(EXAMPLES.sendClipboard, away)
