@@ -65,6 +65,8 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
     if (left === FINISHING) return left
     return [r > 0 ? formatSpeed(r) : left ? '' : over(link), left].filter(Boolean).join(' · ')
   })
+  // (figures of one width are for what counts; with them the hyphen of "Wi-Fi" is as wide as a figure)
+  const figures = useTransform(() => (rate.get() > 0 || eta.get() ? 'tabular-nums' : 'normal'))
   // Both places have the same words, and one of them is seen. In the other the ⓘ is only its picture
   const numbers = (seen: boolean) => (
     <>
@@ -73,7 +75,7 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
         <motion.span>{sizes}</motion.span>
         {state.numbers !== '' && ' · '}
       </span>
-      <motion.span>{rest}</motion.span>
+      <motion.span style={{ fontVariantNumeric: figures }}>{rest}</motion.span>
       {/* Mission 10 §4: what the speed depends on, and a way to report a bad one */}
       {live && (seen ? <SpeedInfo link={link} about={() => slowWords({ direction: session.direction, name, rate: rate.get(), link })} /> : <SpeedInfoPicture />)}
     </>

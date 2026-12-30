@@ -90,6 +90,7 @@
 .techSwitch {
   flex: none;
   min-width: 170px;
+  margin-top: 5px; /* in the middle of the ×, which stands beside it */
 }
 
 /* Details, open: a calm story. Time, then plain words; the technical part

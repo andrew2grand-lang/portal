@@ -832,7 +832,7 @@ pub const PICTURE_SAID: &str = "This picture isn’t from a web page and may be 
 pub fn private_line(app: Option<&str>, guessed: Option<Guess>) -> String {
     match (app, guessed) {
         (app, Some(Guess::Picture)) => {
-            format!("A picture from {} itself, not a web page", app.unwrap_or("the browser"))
+            format!("A picture from {} that may be private", app.unwrap_or("the browser"))
         }
         (Some(app), Some(_)) => format!("It may be a password from {app}"),
         (None, Some(_)) => "It may be a password".into(),

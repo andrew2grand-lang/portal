@@ -582,6 +582,10 @@
 .drop[data-grey] .dropGlow {
   opacity: 0;
 }
+.drop:disabled .dropTitle,
+.drop[data-grey] .dropTitle {
+  color: var(--text-3);
+}
 
 .dropTitle {
   position: relative;

@@ -270,7 +270,10 @@
   color: var(--text-1);
 }
 
-/* "Can't be sent" on the tile itself: the grid has no second line to say it */
+/* "Can't be sent" on the tile itself: the grid has no second line to say it. The drawn page leaves it the room */
+.tile[data-unusable] .page {
+  translate: 0 -5px;
+}
 .unusable {
   position: absolute;
   inset: auto 6px 6px;

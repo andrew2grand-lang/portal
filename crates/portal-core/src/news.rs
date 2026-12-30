@@ -515,7 +515,7 @@ mod tests {
             ),
             (
                 News::NotShared { app: Some("Edge".into()), count: 7, guessed: Some(Guess::Picture) },
-                ("Not shared", "A picture from Edge itself, not a web page", "Send anyway", Some(5000)),
+                ("Not shared", "A picture from Edge that may be private", "Send anyway", Some(5000)),
             ),
             (
                 News::ClipboardSent { to: vec!["Desk PC".into()], files: None },

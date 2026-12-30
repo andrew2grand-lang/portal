@@ -488,7 +488,7 @@
 .gear[data-badge]::after {
   content: '';
   position: absolute;
-  top: -2px;
+  top: 1px; /* (the key stands at the window's edge, and its ring would be cut) */
   right: -2px;
   width: 9px;
   height: 9px;
