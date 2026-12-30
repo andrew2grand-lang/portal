@@ -56,6 +56,7 @@ struct FrontState {
     made: AtomicU64,
     /// When something arrived at the far end, by direction, on a poor network (`silent_before`).
     arrived: [Mutex<Vec<Instant>>; 2],
+    pub sizes: [Mutex<Vec<(Instant, usize)>>; 2],
 }
 
 #[derive(Default)]
@@ -99,6 +100,23 @@ impl Air {
     pub fn set_poor(&self, delay: Duration, loss_per_1000: u64) {
         self.state.delay.store(delay.as_millis() as u64, Ordering::Relaxed);
         self.state.loss.store(loss_per_1000, Ordering::Relaxed);
+    }
+
+    /// What arrived in the six seconds before, each way: how long before, and how much.
+    pub fn just_before(&self, at: Instant) -> Vec<String> {
+        let fronts = self.state.fronts.lock().unwrap();
+        let mut out = vec![];
+        for (addr, f) in fronts.iter() {
+            for way in 0..2 {
+                let all = f.sizes[way].lock().unwrap();
+                let six = all.iter().filter(|(t, _)| *t <= at && at - *t < Duration::from_secs(6));
+                let said: Vec<String> = six.map(|(t, n)| format!("-{:.2}:{n}", (at - *t).as_secs_f32())).collect();
+                if !said.is_empty() {
+                    out.push(format!("{addr} way {way}: {}", said.join(" ")));
+                }
+            }
+        }
+        out
     }
 
     /// How long nothing had arrived by then, the way that most goes. By its own rules a poor network is silent for
@@ -151,6 +169,7 @@ impl Air {
             carried: Default::default(),
             made: AtomicU64::new(0),
             arrived: Default::default(),
+            sizes: Default::default(),
         });
         self.state.fronts.lock().unwrap().insert(addr, state.clone());
         let (stop, stopped) = watch::channel(false);
@@ -351,6 +370,7 @@ async fn pipe(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, way: usize, air: 
             front.carried[way].fetch_add(data.len() as u64, Ordering::Relaxed);
             if loss > 0 {
                 front.arrived[way].lock().unwrap().push(Instant::now());
+                front.sizes[way].lock().unwrap().push((Instant::now(), data.len()));
             }
             let total = c.carried.fetch_add(data.len() as u64, Ordering::Relaxed) + data.len() as u64;
             {

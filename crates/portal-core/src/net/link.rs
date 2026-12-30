@@ -470,6 +470,16 @@ impl Inner {
             return;
         }
         let since = from.max(self.awake.load(Ordering::Relaxed));
+        if now.saturating_sub(before) > 1_300_000 {
+            eprintln!(
+                "HEARD {} bytes from {} after {:.2} s of nothing, {:.2} s in; limit {:?}",
+                bytes,
+                self.info.hello.name,
+                (now - before) as f32 / 1e6,
+                now as f32 / 1e6,
+                self.waits().0.limit(Duration::from_micros(now))
+            );
+        }
         // (Pings may have just become more frequent, or less)
         let was = Duration::from_micros(self.expected.swap(every.as_micros() as u64, Ordering::Relaxed));
         let (gap, every) = (Duration::from_micros(now.saturating_sub(since)), every.max(was));

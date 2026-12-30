@@ -786,6 +786,10 @@ async fn a_poor_network_for(time: Duration) {
         let silent: Vec<_> = w.stopped_moving_since(from).into_iter().map(|at| duo.air.silent_before(at)).collect();
         let true_then = silent.iter().all(|s| s.is_some_and(|s| s >= 3 * S));
         eprintln!("a poor network, {who}: the line was silent before each change for {silent:?}");
+        for at in w.stopped_moving_since(from) {
+            eprintln!("{who}: changed {:.2} s in", (at - from).as_secs_f32());
+            duo.air.just_before(at).iter().for_each(|l| eprintln!("   {l}"));
+        }
         assert!(
             seen == ["moving"] || (true_then && silent.len() <= 2),
             "the {who}'s screen changed on a slow network: {seen:?}"
@@ -796,6 +800,13 @@ async fn a_poor_network_for(time: Duration) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn case_09a_forty_seconds_of_poor_network() {
     a_poor_network_for(40 * S).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "looking"]
+async fn case_09x_ninety_five_seconds() {
+    a_poor_network_for(95 * S).await;
+    panic!("to see what it says");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
