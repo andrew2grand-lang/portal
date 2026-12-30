@@ -185,8 +185,11 @@ export async function clipboard(t) {
       const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [...quiet, 'about:blank'], { stdio: 'ignore' })
       let fault
       chrome.on('error', (e) => (fault = e))
-      // (Finder is in front when Ithmo looks: that it still names Chrome is what's to be seen here)
-      const named = () => log().split('This copy from Chrome may be a password').length - 1
+      // (Finder is in front when Ithmo reads it: that it still names Chrome is what's to be seen here)
+      const times = (line) => log().split(line).length - 1
+      const named = () => times('This copy from Google Chrome may be a password')
+      const finder = () => times('clipread text; app com.apple.finder;')
+      const late = finder()
       try {
         await until('Chrome is there', async () => {
           if (fault) throw fault
@@ -197,10 +200,12 @@ export async function clipboard(t) {
           await sleep(i * 65)
           const [text, before] = [`hunter ${i}`, named()]
           await system.copyAndGoOn(text, 'Google Chrome')
-          await sleep(1400)
+          // (it's said once the copy has been there for a second and a half)
+          await until(`the ${i + 1}. of eight stays, as one of Chrome’s`, () => named() === before + 1, 5000)
           if ((await theirs())?.text === text) throw new Error(`the ${i + 1}. of eight went to the other computer`)
-          if (named() !== before + 1) throw new Error(`the ${i + 1}. of eight stayed, but not as one of Chrome’s`)
         }
+        console.log(`  (Finder was in front already for ${finder() - late} of the eight)`)
+        if (finder() === late) throw new Error('Chrome was still in front each time: nothing is shown by that')
       } finally {
         chrome.kill()
         await t.front()
