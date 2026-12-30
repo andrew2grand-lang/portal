@@ -739,15 +739,11 @@ impl Run {
             }
             // Something that's all here already: somebody there took it off when it was on its way (Mission 12 §17)
             Msg::Skip { idx, path, why: Some(NotSent::TakenOff), .. } if idx < self.state.done => {
-                // (only what was offered: whatever else is named there isn't kept, nor saved)
-                let offered = |thing: &&String| self.state.offer.items.iter().any(|i| i.name == **thing);
-                path.first().filter(offered).into_iter().for_each(|thing| _ = self.off.thing(thing));
+                path.first().into_iter().for_each(|thing| _ = self.off.thing(thing));
             }
             Msg::Skip { idx, path, size, reason, why, cloud, .. } => {
                 let (why, cloud) = if self.older { (None, None) } else { (why, cloud) };
-                // (more of them than there are files, and each would be kept with its name)
-                let beyond = idx >= self.state.offer.file_count;
-                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done || beyond {
+                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
                     return Err(protocol("skip out of order"));
                 }
                 // Part of it was here already: gone there meanwhile (Mission 11 §2.7), or

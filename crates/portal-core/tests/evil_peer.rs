@@ -303,10 +303,14 @@ async fn a_list_without_an_end_is_cut() {
 #[tokio::test]
 async fn list_after_list_is_forgotten() {
     let mut evil = Evil::offers(Incoming::Always, &["film"]).await;
-    let lists = (0..3).map(|n| things(n * 30_000..(n + 1) * 30_000)).chain([vec![]]).collect();
-    evil.adds(lists, 7).await;
+    // (one that has another name by then is known by its size: the last one's is its own)
+    let mut last = things(60_000..90_000);
+    last[29_999].bytes = 6;
+    evil.adds(vec![things(0..30_000), things(30_000..60_000), last, vec![]], 7).await;
     // (what was listed and has joined can be taken off; the last one is beyond the limit)
-    assert_eq!(evil.grows(offer(&["film", "t0", "t89999"])).await, ["t0"]);
+    let mut grown = offer(&["film", "t0", "t89999"]);
+    (grown.items[2].bytes, grown.total_bytes) = (6, 16);
+    assert_eq!(evil.grows(grown).await, ["t0"]);
 }
 
 #[tokio::test]

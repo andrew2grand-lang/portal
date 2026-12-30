@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 use super::Node;
-use super::xfer::{Transfer, find, find_mut, plural, size};
+use super::xfer::{find, find_mut, plural, size};
 use crate::events::{Asks, Direction, FromCloudView, ListedItem, TransferPhase};
 use crate::net::link::Link;
 use crate::news::News;
@@ -34,8 +34,6 @@ pub(super) struct Shows {
     /// It has said that it takes long, and so Send the rest is there; and that was pressed.
     slow: bool,
     enough: bool,
-    /// A person has paused it, and what was asked of the cloud is forgotten with that.
-    forgotten: bool,
 }
 
 /// Send the rest, pressed when nothing asks for that (any more), or the send itself has gone.
@@ -45,21 +43,6 @@ impl Shows {
     /// They're being fetched at this moment, here or there.
     pub fn comes(&self) -> bool {
         self.view.is_some_and(|v| !v.over)
-    }
-
-    /// Paused by a person: the next run begins anew, with whatever isn't here by then.
-    pub fn forget(&mut self) {
-        self.forgotten = true;
-    }
-}
-
-impl Transfer {
-    /// It runs again. What was said of the cloud before a person paused it doesn't hold any more.
-    pub(super) fn cloud_anew(&mut self) {
-        if self.from_cloud.forgotten {
-            self.progress.set_coming(None);
-            self.from_cloud = Shows::default();
-        }
     }
 }
 
@@ -127,8 +110,8 @@ impl Node {
         else {
             return;
         };
-        let (was, forgotten) = (t.from_cloud.view, t.from_cloud.forgotten);
-        t.from_cloud = Shows { view: on.then(|| view(now)), bytes: t.moved_bytes(), forgotten, ..Default::default() };
+        let was = t.from_cloud.view;
+        t.from_cloud = Shows { view: on.then(|| view(now)), bytes: t.moved_bytes(), ..Default::default() };
         // (how many there are by now isn't shown here)
         let shown = |v: FromCloudView| (v.place, v.added);
         self.dirty |= t.from_cloud.view.map(shown) != was.map(shown);

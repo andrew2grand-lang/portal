@@ -25,10 +25,6 @@ use crate::transfer::estimate::Amount;
 use crate::transfer::journal::Saved;
 use crate::transfer::plan::{Behind, Planned};
 
-/// So many of each kind are kept of what another computer says: about as many as fit into an offer. One that's broken
-/// can't fill this one's memory.
-const MOST: usize = 65_536;
-
 /// What was added to a send, on either side.
 #[derive(Default)]
 pub(super) struct Added {
@@ -72,7 +68,7 @@ impl Added {
     pub fn join(&mut self, mut things: Vec<AddedThing>, offer: &Offer, (items, bytes): (usize, u64)) {
         let mut ends = bytes;
         for (item, at) in offer.items.iter().enumerate().skip(items) {
-            ends = ends.saturating_add(at.bytes);
+            ends += at.bytes;
             // (by its name, unless it got another one: then it's the first that's the same otherwise)
             let same = |t: &AddedThing| (t.kind, t.bytes, t.files) == (at.kind, at.bytes, at.files);
             let named = things.iter().position(|t| t.name == at.name && same(t));
@@ -149,9 +145,9 @@ impl Added {
         self.joined.iter().filter(|j| j.off).map(|j| j.thing.name.as_str())
     }
 
-    /// Which items were taken off again.
-    pub fn items_off(&self) -> HashSet<usize> {
-        self.joined.iter().filter(|j| j.off).map(|j| j.item).collect()
+    /// Was this item taken off again?
+    pub fn is_off(&self, item: usize) -> bool {
+        self.joined.iter().any(|j| j.off && j.item == item)
     }
 
     pub fn taken_off(&self) -> Option<TakenOffView> {
@@ -159,11 +155,11 @@ impl Added {
     }
 }
 
-/// How much these are. (Numbers from the other computer: they never wrap round.)
+/// How much these are.
 pub(super) fn sum<'a>(things: impl Iterator<Item = &'a AddedThing>) -> More {
     things.fold(More::default(), |m, t| More {
         items: m.items + 1,
-        amount: Amount { bytes: m.amount.bytes.saturating_add(t.bytes), files: m.amount.files.saturating_add(t.files) },
+        amount: Amount { bytes: m.amount.bytes + t.bytes, files: m.amount.files + t.files },
     })
 }
 
@@ -235,21 +231,17 @@ impl Node {
         }
     }
 
-    /// Receiver: `added` from the sender, all there is. (Before the yes it's nobody's business: the sender says it again
-    /// when it begins.)
-    pub(super) fn on_added(&mut self, link: &Link, tid: TransferId, mut things: Vec<AddedThing>, unnamed: u64) {
+    /// Receiver: `added` from the sender, all there is.
+    pub(super) fn on_added(&mut self, link: &Link, tid: TransferId, things: Vec<AddedThing>, unnamed: u64) {
         let peer = &link.info().hello.id;
-        let mine = |t: &&mut Transfer| &t.peer == peer && t.dir == Direction::In && t.has_begun();
+        let mine = |t: &&mut Transfer| &t.peer == peer && t.dir == Direction::In && t.active();
         let Some(t) = find_mut(&mut self.transfers, tid).filter(mine) else { return };
         if unnamed == 0 {
             t.added.told = sum(things.iter());
         }
-        let unnamed = unnamed.saturating_add(things.len().saturating_sub(MOST) as u64);
-        things.truncate(MOST);
         let there: HashSet<u64> = things.iter().map(|t| t.id).collect();
         let was = std::mem::take(&mut t.added.things).into_iter();
-        let room = MOST.saturating_sub(t.added.gone.len());
-        t.added.gone.extend(was.filter(|t| !there.contains(&t.id)).take(room));
+        t.added.gone.extend(was.filter(|t| !there.contains(&t.id)));
         t.added.asked.retain(|id| there.contains(id));
         t.added.asked_all &= !things.is_empty();
         (t.added.things, t.added.unnamed) = (things, unnamed);
@@ -266,10 +258,9 @@ impl Node {
     /// `take_off` from the other computer's person. (From the sender: these had joined already.)
     pub(super) fn on_take_off(&mut self, link: &Link, tid: TransferId, ids: Option<Vec<u64>>) {
         let peer = link.info().hello.id.clone();
-        let comes = |t: &&mut Transfer| t.peer == peer && t.dir == Direction::In && t.has_begun();
+        let comes = |t: &&mut Transfer| t.peer == peer && t.dir == Direction::In && t.active();
         if let Some(t) = find_mut(&mut self.transfers, tid).filter(comes) {
-            let room = MOST.saturating_sub(t.added.off_there.len());
-            t.added.off_there.extend(ids.into_iter().flatten().take(room));
+            t.added.off_there.extend(ids.into_iter().flatten());
             for j in t.added.joined.iter_mut().filter(|j| !j.off && t.added.off_there.contains(&j.thing.id)) {
                 j.off = t.off.thing(&j.thing.name);
             }
