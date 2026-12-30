@@ -459,7 +459,6 @@ impl Node {
     /// A newer one takes the place of this on the list. Nobody has put it away, and the pop-up can still speak of it.
     pub(super) fn made_way(&mut self, t: Transfer) {
         if t.dir == Direction::In && t.phase == TransferPhase::Done {
-            self.lately.push_front((t.tid, t.saved_in_all()));
             self.lately.truncate(LATELY);
         }
         self.left_screen(t);

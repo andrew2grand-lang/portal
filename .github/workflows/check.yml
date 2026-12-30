@@ -83,7 +83,7 @@ jobs:
   # parts (as on Linux), the app's own tests, and the rest. Every step is there, on the same occasions.
   # One cache for all five, saved by windows-app.
   windows-core:
-    if: false
+    if: ${{ !inputs.mac && !inputs.only }}
     strategy:
       fail-fast: false
       matrix:
@@ -199,7 +199,7 @@ jobs:
           cargo clippy -p portal-sys -p portal-core --locked --all-targets -- -D warnings
 
   mac-core:
-    if: false
+    if: ${{ inputs.mac }}
     runs-on: macos-latest
     timeout-minutes: 60 # (the core's tests alone take 28 there)
     steps:
@@ -257,7 +257,7 @@ jobs:
   # 2 November 2026 (actions/runner-images issue 13518): this is the oldest it has.
   mac-oldest:
     name: The oldest macOS GitHub has (15)
-    if: false
+    if: ${{ inputs.mac }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -281,7 +281,7 @@ jobs:
   # The core knows no system (portal-sys does), and Linux machines are there at
   # once, where a Mac can take an hour: every core test, in three parts.
   linux-core:
-    if: false
+    if: ${{ !inputs.mac && !inputs.only }}
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +302,7 @@ jobs:
   # Mission 11 §2.9, the long cases: minutes without a network, an older version on the other side
   # (both that people have: beta.4 and beta.5, Mission 12 §5), ten gigabytes. Main and manual runs only.
   long-outages:
-    if: false
+    if: ${{ !inputs.only && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
     strategy:
       fail-fast: false
       matrix:
@@ -344,16 +344,3 @@ jobs:
       - name: Ten gigabytes, on its own
         if: ${{ !cancelled() && matrix.before == 'beta.5' }}
         run: cargo test -p portal-core --test outages --locked -- --ignored --nocapture case_14b
-
-  # Only on the try branch: does the Mac's part of portal-sys compile? (No Mac needed for that)
-  mac-types:
-    if: ${{ !inputs.only }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-          components: clippy
-      - run: cargo clippy --target aarch64-apple-darwin -p portal-sys --all-targets --locked -- -D warnings
