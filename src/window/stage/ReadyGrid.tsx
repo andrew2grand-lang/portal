@@ -444,7 +444,7 @@ export function ReadyGrid() {
           ) : (
             <>
               <Computer weight="regular" aria-hidden className={g.sendIcon} />
-              <FileName className={g.sendName} name={target.text} before={8} />
+              <FileName name={target.text} before={8} />
             </>
           ))}
       </span>

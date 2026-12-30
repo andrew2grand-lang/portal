@@ -444,8 +444,9 @@
 .sendArrow {
   margin-right: 2px;
 }
-/* (a key's line is as high as its letters: where the name is cut, the foot of a g would be, too) */
-.sendName {
+/* (a key's line is as high as its letters: where the name is cut, the foot of a g would be, too. The words before it
+   have the same height, so that both stand on one line) */
+.sendTo {
   line-height: 1.4;
 }
 /* The smallest windows: "Send to [computer] Desk PC" beside Clear needs the room the arrow takes */
