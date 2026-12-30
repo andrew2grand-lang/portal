@@ -1103,6 +1103,48 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     }
 }
 
+/// The review of the whole: a Mac says only which app is in front when it's looked at. Whoever had copied a password in
+/// Chrome's own window, or in Passwords, and gone on to another app within half a second had copied it there.
+#[tokio::test]
+async fn a_password_stays_however_quickly_somebody_goes_on_to_another_app() {
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let (chrome, notes) = (Some("com.google.Chrome"), Some("com.example.notes"));
+    // (wherever between two looks it falls, by itself and with Send clipboard)
+    for nth in 0..12 {
+        for app in [chrome, Some("com.apple.Passwords")] {
+            mac_clip.set_front(app, None);
+            tokio::time::sleep(Duration::from_millis(545)).await;
+            mac_clip.copy_from_page(text("hunter22"), None);
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            mac_clip.set_front(notes, None);
+            if nth % 3 == 0 {
+                assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some(), "{app:?}, time {nth}, at once");
+            }
+            tokio::time::sleep(Duration::from_millis(1460)).await;
+            assert_eq!(pc_clip.current(), Read::Empty, "{app:?}, time {nth}");
+            assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some(), "{app:?}, time {nth}");
+            mac_clip.copy_private();
+        }
+    }
+    // What's from a page, and what a Mac's own app has written, goes though Chrome was in front a moment ago
+    mac_clip.set_front(chrome, None);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    mac_clip.copy_from_page(text("from a page"), Some("https:"));
+    mac_clip.set_front(notes, None);
+    arrives(&pc_clip, holds(&text("from a page"))).await;
+    mac_clip.set_front(chrome, None);
+    mac_clip.set_front(notes, None);
+    mac_clip.copy(text("from Notes"));
+    arrives(&pc_clip, holds(&text("from Notes"))).await;
+    // …and plain words of any app, once half a second has passed
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    mac_clip.copy_from_page(text("ls -la"), None);
+    arrives(&pc_clip, holds(&text("ls -la"))).await;
+}
+
 /// The first walk on a Mac: with sharing paused, or its switch off for good, every copy was "from before Ithmo
 /// looked", and Send clipboard called an ordinary app's plain words a password from the browser. Nothing has to
 /// be read to know which app was in front when the clipboard changed.
@@ -1124,6 +1166,8 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
         mac_clip.copy_from_page(text(words), None);
         tokio::time::sleep(Duration::from_millis(1100)).await;
         mac_clip.set_front(ithmo, None);
+        // (who was in front in the last half second counts, too)
+        tokio::time::sleep(Duration::from_millis(600)).await;
     };
     // Pressed at once, sooner than Ithmo looks by itself: it's no older than the last look (the second walk on a Mac)
     let at_once = async |mac: &TestNode, words: &str| {
