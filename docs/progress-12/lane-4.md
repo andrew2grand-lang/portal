@@ -116,6 +116,20 @@ before and after somebody has allowed it. Says it no although it's allowed, one 
 between found words without the mark that makes them private, or the first of two files. It's read 0.1 s after it was first seen now, as on Windows, and belongs to the app in front at first sight. Red first:
 `a_copy_thats_still_being_written_is_read_once_its_all_there` (52217599386). It can be taken out by itself.
 
+### The review of the whole (30 Dec, points 4.1 to 4.10)
+| Point | Was it right | What there is now | Proof |
+|---|---|---|---|
+| 4.1 a picture on a Mac's Desktop stays, and nothing says why | yes | "Not synced", "It's on the Desktop, where macOS asks first" (Documents, Downloads, iCloud Drive, a cloud folder, another drive each by their name), with **Send it now**: that's Send clipboard, it opens the place, and from then on they go by themselves. Each time until then; only with "Say when a copy isn't shared" on; by the file's name alone, so nothing of macOS's comes up by itself | `pictures_on_the_desktop_go_by_themselves…` (red first: run 52771815545), `a_picture_where_a_mac_would_ask_first…`; WALK41 |
+| 4.2 a send that fails is silent while another page is open | yes | stopped, declined, not accepted, nothing sent, nothing arrived, and a cloud that waits for an answer are notes with Open, unless their own screen is open; seen there, they aren't said again; gone with the transfer | `popup/mod.rs` `in_front_its_a_note…`, `notes.test.ts`; in the walk on Windows "With Ithmo in front…" (run 52773278615) |
+| 4.3 a delivery goes unsaid when the next begins | yes, and my own repair of point 11 had made it so | only a person's putting it away (`portal_dismiss`) takes it back. Found on the way: Copy and Show of such a pop-up didn't know any more where it was; the core remembers it for the last eight | `whats_done_is_told_until_a_person_puts_it_away`, `one_whose_place_the_next_has_taken_can_still_be_copied_and_shown` (red first: 52771815545); in the walk on Windows "The next one begins before its bar is full…" (52773278615) |
+| 4.4 a password goes if somebody changes apps within half a second (Mac) | yes | macOS tells of each app that comes to the front (`NSWorkspaceDidActivateApplicationNotification`), by its id and nothing else; a password app or a browser that was in front since the last look counts, and its rule holds. No polling, nothing about windows, no new dependency. A commit of its own | `a_password_stays_however_quickly…` (red first: 52771736738), `fronts.rs`; WALK44 |
+| 4.5 copied files with the shortcut don't wait for a computer that has just come | yes | `arriving` counts, as in the window | read; the core's side is item 21's |
+| 4.6 three sentences | yes | "“Firefox” doesn't say where it was copied."; of a picture "A picture from Edge itself, not a web page" and "Not sent: it may be private"; "Passwords stay here when Ithmo can tell." | `noteWords.test.ts`, `browser.rs`, `news.rs` |
+| 4.7 the reason is cut with a long name | yes | names give way in their middle (computers, files, apps, folders); where that isn't enough the second half-sentence goes ("It was paused for too long") | `popupLogic.test.ts`; `scripts/popup.mjs`: no line of any message is cut at its end |
+| 4.8 a slice of a letter before the dots | yes | letters that never show aren't there | the same script |
+| 4.9 "this PC" on the Mac's sheet | yes | the list follows the system | the sheet |
+| 4.10 "Passwords marks copies as private" | yes | an app's name that begins a sentence stands in quotes, in the pop-up, the notes and Details | `news.rs`, `noteWords.test.ts` |
+
 **Not mended, on purpose**
 - 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
 - 6: somebody copies a password in an app on a Mac, leaves it on the clipboard and dictates into the same app: "Not shared" comes once for it. Nothing on a Mac tells that from a second password copied there.
@@ -161,10 +175,9 @@ between found words without the mark that makes them private, or the first of tw
 - **24:** the browsers, point 15.
 - **Not measured there:** what doing nothing costs (`idle.mjs` with `mac`): twice a second the change number, also while sharing is paused.
 
-## Where the branch stands (28 Dec, 05:20)
-- With `mission-12-all` 65d1c15d in it: the core on Linux (lib 342, clipboard 52, dictation 15, news 11, join 28, next 10: run 52217848640) and on Windows (lib 341, clipboard 52, dictation 15, news 11: 52217851650); Clippy and the real Windows clipboard (52220943280);
-  the walk's parts of this lane on Windows 105 checks and on Linux 53, none to look at (52220793558); 1,314 unit tests here.
-- Red on the way and not of this lane, both on Windows and once: `join.rs` `closed_and_opened_again_after_they_joined` stood still at 3 of 25 MB for 10 s (52217851650; alone 5 of 5 green, 52220475172); `launch.rs`, one restart of 34 took 7.1 s and not 5 (52220943280).
+## Where the branch stands (30 Dec)
+- With `mission-12-all` 7e140e8e in it: the core on Linux (lib 343, clipboard 53, dictation 15, copy 8, news 11, report 26: run 52775102250) and on Windows (lib 342, the rest the same: 52775107446); before that merge the app's tests, Clippy, the real Windows clipboard and the Mac's part of `portal-sys` as types (52771759552);
+  the walk's parts of this lane on Windows 106 checks and on Linux 53, none to look at (52773278615); 1,322 unit tests and the pop-up's films in WebKit here.
 
 ## Not proved when this was written (28 Dec)
 - **On a real Mac**: points 13 and 14 with their repairs (`gh workflow run e2e.yml --ref mission-12-clipboard-try-mac -f mac=true -f trial=true -f only="welcome looking pairing clipboard"`, about four minutes: it copies the two files twelve more times); whether `access` says no for a folder nobody has allowed yet, and yes afterwards (item 19, Downloads: `Places::saved_in`); what doing nothing costs there.
