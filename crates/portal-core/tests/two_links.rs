@@ -128,18 +128,14 @@ impl Script {
     }
 
     /// In the doorway: each knows who the other is, and nobody has said hello yet.
-    async fn at_the_door(&self) -> tokio_rustls::TlsStream<tokio::net::TcpStream> {
+    async fn at_the_door(&self) -> link::TlsStream {
         let theirs = Identity::load_or_create(self.node.dir.path()).unwrap();
         let tcp = dial::dial(self.node.addr().parse().unwrap(), None, Duration::from_secs(3)).await.unwrap();
         let tls = tls::client_config(&self.me, Some(theirs.fingerprint)).unwrap();
         link::connect_tls(tcp, tls).await.unwrap()
     }
 
-    async fn go_in(
-        &self,
-        tls: tokio_rustls::TlsStream<tokio::net::TcpStream>,
-        can: &[&str],
-    ) -> Result<Conn, link::HandshakeError> {
+    async fn go_in(&self, tls: link::TlsStream, can: &[&str]) -> Result<Conn, link::HandshakeError> {
         let hello = Hello {
             proto: proto::PROTOCOL_VERSION,
             id: self.me.device_id.clone(),
