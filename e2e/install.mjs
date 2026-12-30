@@ -2,7 +2,7 @@
 // hang or belong to somebody else on the same computer, and off again. It starts no PowerShell, taskkill
 // or netsh any more, so this shows that what those did is still done.
 //
-//   node e2e/install.mjs <the new setup.exe> <0.6.0-beta.4's setup.exe>
+//   node e2e/install.mjs <the new setup.exe> <0.6.0-beta.4's setup.exe> <0.6.0-beta.5's setup.exe>
 //
 // Only on GitHub's computers: it installs, ends processes and makes an account.
 import { spawn } from 'node:child_process'
@@ -17,9 +17,9 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32') {
   console.error('e2e/install.mjs runs only on GitHub Actions, on Windows (it installs Ithmo and ends processes)')
   process.exit(2)
 }
-const [setup, before] = process.argv.slice(2).map((p) => resolve(p))
-if (!setup || !before) {
-  console.error('usage: node e2e/install.mjs <new setup.exe> <old setup.exe>')
+const [setup, before, beta5] = process.argv.slice(2).map((p) => resolve(p))
+if (!setup || !before || !beta5) {
+  console.error('usage: node e2e/install.mjs <new setup.exe> <beta.4’s setup.exe> <beta.5’s setup.exe>')
   process.exit(2)
 }
 const ID = 'com.ithmo.desktop'
@@ -190,6 +190,52 @@ try {
   await sleep(2000)
   check('  its firewall rules are gone', rulesFor(app).length === 0, `${rulesFor(app).length} left`)
   check('  “Send with Ithmo” is gone', verbs().length === 0)
+
+  // 5. Mission 12, item 7: an update is only an update. The real beta.4 and beta.5, each with every setting
+  // changed from what's usual (the files the core's own test reads, `received.rs`), a paired computer and an
+  // identity of its own; the new version over it while it runs; and then all of it is as it was
+  const kept = join(process.env.APPDATA, ID)
+  const fixture = (name) => join('crates', 'portal-core', 'tests', 'fixtures', name)
+  const read = (name) => JSON.parse(readFileSync(join(kept, name), 'utf8'))
+  for (const [version, file, settings] of [['0.6.0-beta.4', before, 'settings-beta4.json'], ['0.6.0-beta.5', beta5, 'settings-beta5.json']]) {
+    endAll()
+    await sleep(1500)
+    rmSync(kept, { recursive: true, force: true })
+    const theirs = await install(file, '/S')
+    const new1 = await start()
+    check(`${version} installs and opens, as somebody new has it`, theirs.code === 0 && new1.ok && existsSync(join(kept, 'identity.json')), `exit ${theirs.code}`)
+    endAll()
+    await sleep(1500)
+    const place = mkdtempSync(join(tmpdir(), 'ithmo-incoming-'))
+    writeFileSync(join(kept, 'settings.json'), JSON.stringify({ ...JSON.parse(readFileSync(fixture(settings), 'utf8')), receive_dir: place }, null, 2))
+    copyFileSync(fixture('paired-0.3.1/a/peers.json'), join(kept, 'peers.json'))
+    const old = await start()
+    await sleep(3000)
+    // (what it makes of them itself is what the owner has)
+    const [was, paired, self] = [read('settings.json'), read('peers.json'), readFileSync(join(kept, 'identity.json'), 'utf8')]
+    check(`  it runs with settings of somebody’s own`, old.ok && was.receive_dir === place && was.appearance === 'dark')
+    const over = await install(setup, '/P')
+    const it = await start()
+    await sleep(3000)
+    const now = read('settings.json')
+    const said = (v) => JSON.stringify(v)
+    const wrong = Object.keys(was).filter((key) => {
+      // (as in `an_update_asks_nothing_and_finds_every_setting_as_it_was`: nobody asks these any more, and "Ask me" is one folder)
+      if (['received_before', 'place_asked', 'managers_told'].includes(key)) return false
+      if (key === 'many' && was[key] === 'ask') return now[key] !== 'folder'
+      return said(now[key]) !== said(was[key])
+    })
+    check(`the new one over ${version}, while it runs: every setting is as it was`, over.code === 0 && it.ok && !wrong.length, wrong.map((k) => `${k}: ${said(was[k])} → ${said(now[k])}`).join('; ') || `${Object.keys(was).length} settings`)
+    check('  no question, no welcome', !now.ask_place && now.first_run === 'done', `ask_place ${now.ask_place}, first_run ${now.first_run}`)
+    const names = (all) => said((Array.isArray(all) ? all : Object.values(all)).map((p) => p.id ?? p))
+    check('  the paired computer is there, and it’s the same computer itself', names(read('peers.json')) === names(paired) && readFileSync(join(kept, 'identity.json'), 'utf8') === self)
+    check('  nothing in its log went wrong', !/ ERROR |panicked/.test(logFrom(it.offset)), / ERROR .*|panicked.*/.exec(logFrom(it.offset))?.[0] ?? '')
+    endAll()
+    await sleep(1500)
+    rmSync(place, { recursive: true, force: true })
+  }
+  spawn(join(dir, 'uninstall.exe'), ['/S'], { stdio: 'ignore' })
+  check('and off again', !!(await until(() => !existsSync(app), 60000)))
 } catch (e) {
   check('the whole walk', false, e.stderr?.toString() || e.stack || String(e))
 } finally {
