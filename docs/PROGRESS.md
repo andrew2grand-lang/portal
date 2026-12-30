@@ -9,7 +9,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**The owner, 30 Dec, 14:50: "Finish off the mission now please."** Going on since with the end of the brief (§6). The review of the whole is under way: four fresh helpers, a part each (Stage 1, Stage 2, Stages 3 and 4, the whole change as code); their tables and notes come into `docs/design-refs-12/work/final/` (git-ignored, this Mac). The core and the Mac's core on `56c68b2d`: 52763554016, 52763558632; the contact sheets: 52763563258.
+**The owner, 30 Dec, 14:50: "Finish off the mission now please."** Going on since with the end of the brief (§6). **The review of the whole is through** (30 Dec, 15:10): four fresh helpers, a part each (Stage 1, Stage 2, Stages 3 and 4, the whole change as code), and a fifth who had never seen Ithmo and looked at all 38 contact sheets of the Mac; I looked at the 38 of Windows. Nothing in it loses or destroys a file. About forty smaller points, each with its decision in `docs/design-refs-12/work/final/decisions.md` (git-ignored, this Mac); lanes 2, 3, 4 and 5 mend them in their own worktrees since 15:12, the main session has the texts. **That's the last round of repairs.** The core on `56c68b2d` (52763554016): 9 of 10, red only outage case 9b beside beta.4 (the table below; the test is put right). The Mac's core there (52763558632): GitHub had no Mac. The update from the real beta.4 and beta.5 with settings of somebody's own (52764171846): everything kept, nothing asked.
 
 **The way back in:**
 
@@ -129,7 +129,7 @@ GitHub's Windows, Mac and Linux. What no test can hold is on the owner's short l
 | The window coming forward, or the pop-up with Copy and Show, or neither, as set | core `news.rs`, the walk `popup.mjs`, `window.mjs`, `settings.mjs` |
 | The first question remembers what was chosen before | core `put_away.rs`, the walk `where.mjs` ("the way that's set is chosen") |
 | One row out of History | the walk `history.mjs` |
-| Mac to Mac, 3 GB | `outages.rs` case 14b (10 GB on GitHub's Mac and PC, loopback); real Wi-Fi: **his step 7** |
+| Mac to Mac, 3 GB | `outages.rs` case 14b (10 GB on GitHub's Mac and PC, loopback); real Wi-Fi: **his step 5** (the second half) |
 | Nobody searches the network address by address | core `reconnect.rs` (`…gets_four_broadcasts_and_never_a_sweep`), `effort.rs` tests |
 | No warning and no crash on either Mac | the walk ends with a look at Ithmo's own log: an error or a crash in it is a failed check (`e2e/smoke.mjs`, new in this mission: nothing looked at it before) |
 | After the PC's restart: one Ithmo, no black window, no WebView2 error, no lost connection during a send | lane 1's item 32 (`e2e/launch.mjs`); the restart itself: **his step 3** |
@@ -137,7 +137,7 @@ GitHub's Windows, Mac and Linux. What no test can hold is on the owner's short l
 | Send with Ithmo from the right-click menu | the walk `sending.mjs`, `e2e/install.mjs` |
 | 70 minutes of nothing: no lost connection, no copy going over by itself, no message, one Ithmo | `e2e/idle.mjs` (ten minutes, on demand), core `liveness.rs`, `dictation.rs`; the evening itself: **his step 13** |
 | A computer that quit is tried once a minute; about 25 lines in the log for the hour | `effort.rs` and `attempts.rs` tests; lane 2's item 42 |
-| His own likes: the rings around the drop tile, dark B, no pink or purple, the pop-up's shape, the Shelf's × then red Remove | `tile-rings.mjs`, `tokens.neutral.test.ts`, `popup.mjs`, the walk `shelf.mjs` |
+| His own likes: the rings around the drop tile, dark B, no pink or purple, the pop-up's shape, the Shelf's × then red Remove | `tokens.test.ts` ("the rings around the drop area stay as they are"), `tile-rings.mjs`, `tokens.neutral.test.ts`, `popup.mjs`, the walk `shelf.mjs` |
 
 ## Needs the owner (Mission 12)
 
@@ -148,6 +148,7 @@ Nothing here holds the beta up: the safest choice is built each time.
 - **A picture copied in Desktop, Documents, Downloads or iCloud Drive on a Mac:** macOS asks before an app may read there. Ithmo doesn't bring that question up by itself, so such a picture waits for Send clipboard. Should Ithmo ask once, at a moment of its own?
 - **The Shelf keeps only text,** so pictures in Clipboard's Recent have no bookmark, though the drawing shows one. Should it keep pictures one day?
 - **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
+- **Four things of the look,** as they were in beta.5 or as built, none of them broken: a switch that's off in dark looks dead (its knob hardly stands out from its track); Copy on a Shelf note is grey until your change is saved, your drawing 04 shows it live; in a wide window, files that wait while nobody's there keep the older, narrow column (picture on this Mac: `docs/design-refs-12/work/final/s34/pics2/waitf-1274-dark.png`), and Settings' title and Done stand at the window's edges.
 
 **To know:**
 - **On a Mac, Ithmo can tell a password from Chrome's and Edge's own pages, but not one from Firefox or Safari:** measured on GitHub's Mac, those two say nothing about where a copy was made, so a password copied there looks like any other word and goes. Help will say so. (On Windows, Firefox can be told, too.)
