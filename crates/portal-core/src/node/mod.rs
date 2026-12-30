@@ -187,6 +187,8 @@ pub struct Config {
     pub fault_cannot_take_off: bool,
     /// Tests: the network this computer is on, which the test can change.
     pub fault_place: Option<FaultPlace>,
+    /// Tests: this computer has no network, as long as that's so.
+    pub fault_offline: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Tests: this computer has slept for so many milliseconds in all (its
     /// clock is that much further on than the tests').
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
@@ -261,6 +263,7 @@ impl Config {
             fault_cannot_move: false,
             fault_cannot_take_off: false,
             fault_place: None,
+            fault_offline: None,
             fault_slept: None,
             fault_hears_wakes: false,
             fault_router: None,
@@ -1712,8 +1715,9 @@ impl Node {
         }
         let mut view = self.reach.view(id, self.effort.next_try(id))?;
         view.why = self.why_away(id);
-        if view.why == WhyAway::OtherNetwork {
-            view.state = ReachState::Unreachable; // (it has been looked for there)
+        if matches!(view.why, WhyAway::OtherNetwork | WhyAway::Offline) {
+            // (it has been looked for there; without a network nothing is tried at all)
+            view.state = ReachState::Unreachable;
         }
         Some(view)
     }

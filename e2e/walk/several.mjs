@@ -19,7 +19,7 @@ async function nearby(t) {
   const { page } = t
   await t.settings('Devices')
   await page.tidy(await page.find({ name: ADD, place: 'Settings, Devices' }))
-  await until('it looks for more', () => page.on(/^(Pair another computer|No computers found)$/))
+  await until('it looks for more', () => page.on(/^(Pair another computer|No (other )?computers found)$/))
 }
 const lookAgain = async (t) => {
   if ((await t.page.heading()) === NONE) await t.page.press({ name: 'Look again', place: NONE }, 'it looks once more', () => t.page.on(ADD))
@@ -261,7 +261,7 @@ export async function several(t) {
   })
   await check('Beside the computers: Pair another computer', async () => {
     await t.home()
-    const looks = /^(Pair another computer|No computers found)$/
+    const looks = /^(Pair another computer|No (other )?computers found)$/
     await page.press({ name: ADD, place: 'Computers' }, 'it looks for more', () => page.on(looks))
     await page.tidy(await page.find({ name: /^(Done|Close)$/, place: looks }))
   })
@@ -589,10 +589,10 @@ export async function goodbye(t) {
     await page.press({ name: 'Pair again', place: gone }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
     await page.tidy(await page.find({ name: 'Cancel', place: `Asking ${studio.name} to pair` }))
     await until('it says so again', () => page.on(gone))
-    await page.press({ name: 'OK', place: gone }, 'it’s one of the computers nearby', async () => !(await t.peer(studio))?.revoked && page.on(/^(Looking for your computers…|No computers found)$/))
+    await page.press({ name: 'OK', place: gone }, 'it’s one of the computers nearby', async () => !(await t.peer(studio))?.revoked && page.on(/^(Looking for your computers…|No (other )?computers found)$/))
   })
   await check('Files on the list, and nobody’s paired: Pair', async () => {
     await list(t, files.file('for whom.txt'))
-    await page.press({ name: 'Pair', place: '1 item' }, 'it looks for computers', () => page.on(/^(Pair another computer|No computers found)$/))
+    await page.press({ name: 'Pair', place: '1 item' }, 'it looks for computers', () => page.on(/^(Pair another computer|No (other )?computers found)$/))
   })
 }

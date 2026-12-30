@@ -31,7 +31,7 @@ export interface Device {
 }
 
 /** Why a paired computer isn't there, only as far as it's known (Mission 12 §12) */
-export type Away = 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found'
+export type Away = 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found' | 'offline'
 
 /** Where this computer stands with another one */
 export type DeviceStatus =
@@ -78,6 +78,8 @@ export interface Peer extends Device {
   arriving?: boolean
   /** Status unreachable: why */
   why?: Away
+  /** …with `offline`: this computer, which has no network ("this Mac") */
+  here?: string
   /** What this computer does with its files */
   incoming: Incoming
   /** What it does with this computer's files, once it has said */

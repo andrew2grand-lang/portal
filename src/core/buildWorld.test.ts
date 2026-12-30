@@ -5,6 +5,7 @@ import { appendLog, buildWorld, defaultUi, focusOf, keepItems, RECENT_AFTER_KEY,
 import type { CoreHistoryEntry, CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
 import { deviceId, historyId, transferId } from '../engine/ids'
 import type { DeviceId, HistoryId } from '../engine/ids'
+import { statusWord } from '../window/deviceWords'
 
 const me = {
   id: deviceId('a'.repeat(32)),
@@ -670,6 +671,13 @@ describe('"Connecting…" is for a real attempt, not for waiting', () => {
   // Mission 12 §21 (it was Connecting…, Mission 10 §1.3): a shut Mac wakes for a moment every three minutes
   it('but not for one that’s shown as away: it counts once it has stayed', () => {
     expect(of(lostFor(60_000, 'trying_found', 'unreachable'))).toBe('unreachable')
+  })
+  // Mission 12 §12, the review of the whole: it said "Not found" of the others, "may be asleep", with its own Wi-Fi off
+  it('without a network of its own it says so at once, and which computer that is', () => {
+    const w = world(snap([peer({ paired: true, reach: { ...lostFor(500, 'looking', 'unreachable'), why: 'offline' } })]))
+    expect(w.peers[0]).toMatchObject({ status: 'unreachable', why: 'offline', here: w.me.self })
+    expect(statusWord(w.peers[0])).toMatch(/^This (Mac|PC|computer) is offline$/)
+    expect(world(snap([peer({ paired: true, reach: lostFor(60_000, 'looking') })])).peers[0].here).toBeUndefined()
   })
   it('with no word from the core yet it stays Connecting…, as before', () => {
     expect(status(snap([peer({ paired: true })]))).toBe('connecting')

@@ -802,6 +802,9 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
   const wanted = s.startsWith('many-') ? Math.max(devices, 6) : devices
   const pairedNow = peers.filter((p) => p.paired).length
   if (wanted > 1 && pairedNow > 0) peers = [...peers, ...extraPeers(wanted - pairedNow)]
+  // This computer has no network: then none is there, and that's why (also `&why=offline`)
+  if (s === 'no-network' || whyAway(0) === 'offline')
+    peers = peers.map((p) => ({ ...p, online: false, link: null, reach: { state: 'unreachable', why: 'offline', sinceMs: Date.now() - 8000, attempts: 0, lastFailure: null, nextTryMs: null, step: 'looking' } }))
   // Laptop or desktop, as each says (Mission 09 §2.3); &kinds=0: older
   // versions that don't say
   if (new URLSearchParams(window.location.search).get('kinds') !== '0')
