@@ -14,6 +14,10 @@ use common::{TestNode, free_tcp_port, free_udp_port, pair, pair_via, paired_onli
 use portal_core::events::{Snapshot, TransferPhase};
 use portal_core::transfer::shown::Shown;
 
+/// The one that measures a speed has the computer to itself: beside 2,000 files being written GitHub's Windows gave it
+/// 13 MB/s of 16 (three times), and alone never less than nine tenths (0 of 120).
+static ALONE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 fn phase(s: &Snapshot) -> Option<TransferPhase> {
     s.transfer().map(|t| t.phase)
 }
@@ -49,6 +53,7 @@ async fn send(from: &mut TestNode, to: &mut TestNode, paths: Vec<PathBuf>, withi
 
 #[tokio::test]
 async fn a_device_back_at_a_new_address_reconnects_without_pairing_again() {
+    let _beside = ALONE.read().await;
     // The PC's IP changed (DHCP): it still knows where the Mac is and dials it.
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
@@ -66,6 +71,7 @@ async fn a_device_back_at_a_new_address_reconnects_without_pairing_again() {
 
 #[tokio::test]
 async fn a_dead_address_listed_first_does_not_hold_up_reconnecting() {
+    let _beside = ALONE.read().await;
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
@@ -89,6 +95,7 @@ async fn a_dead_address_listed_first_does_not_hold_up_reconnecting() {
 
 #[tokio::test]
 async fn many_small_files_need_no_round_trip_each() {
+    let _beside = ALONE.read().await;
     // 25 ms each way: one round trip per file would take 2,000 × 50 ms = 100 s.
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
@@ -113,6 +120,7 @@ async fn many_small_files_need_no_round_trip_each() {
 
 #[tokio::test]
 async fn a_slow_link_with_latency_is_used_at_close_to_full_speed() {
+    let _alone = ALONE.write().await;
     // 16 MB/s with 10 ms each way: the protocol must keep the link busy.
     const RATE: u64 = 16_000_000;
     let mut mac = start("MacBook Pro", |_| {}).await;
@@ -150,6 +158,7 @@ async fn a_slow_link_with_latency_is_used_at_close_to_full_speed() {
 
 #[tokio::test]
 async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
+    let _beside = ALONE.read().await;
     // Paired through a relay that then dies (the Mac moved to another
     // access point, say). The Mac also sees the PC directly on the network.
     let (um, up) = (free_udp_port(), free_udp_port());
@@ -208,6 +217,7 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
 
 #[tokio::test]
 async fn a_wifi_drop_mid_transfer_says_so_and_continues_when_the_network_is_back() {
+    let _beside = ALONE.read().await;
     // Neither finds a way past the relay: the Mac says it's to be reached
     // there, and the PC doesn't listen
     let port = free_tcp_port();
