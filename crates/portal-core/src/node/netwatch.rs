@@ -179,7 +179,10 @@ impl Node {
 
     /// This computer has no network at all.
     pub(super) fn offline(&self) -> bool {
-        !self.cfg.loopback_only && no_network(&self.ifaces)
+        let made_up = self.cfg.fault_offline.as_ref();
+        made_up.map_or(!self.cfg.loopback_only && no_network(&self.ifaces), |f| {
+            f.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     /// The clock on the wall and the one that only runs while the computer does.
