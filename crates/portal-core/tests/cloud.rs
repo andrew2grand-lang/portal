@@ -359,6 +359,39 @@ async fn pause_doesnt_wait_either_and_resume_reads_nothing_twice() {
     }
 }
 
+/// …and when they have come during the pause, nothing is left of the step: what's on its way then is the send itself,
+/// on both screens, and only that counts for how long it took.
+#[tokio::test]
+async fn whats_here_after_a_pause_is_sent_without_a_word_of_the_cloud() {
+    for here in [true, false] {
+        let slow = |c: &mut Config| c.fault_rate = Some(4 * MB as u64);
+        let mut two = Two::with(photos(3, 2 * S), slow, |_| {}).await;
+        let folder = put_photos(&two, 3);
+        two.file("Client photos/film.mov", &vec![3; 8 * MB]);
+        two.send(vec![folder]).await;
+        two.comes().await;
+        let tid = view(&two.mac.core.snapshot().await.unwrap()).id;
+        let who = if here { two.mac.core.clone() } else { two.pc.core.clone() };
+        who.pause(tid).await;
+        let paused = |s: &Snapshot| view(s).phase == TransferPhase::Paused && view(s).paused_by.is_some();
+        two.mac.wait_for("paused", paused).await;
+        two.pc.wait_for("paused there", paused).await;
+        tokio::time::sleep(4 * S).await;
+        assert!(two.read().iter().all(|r| r.until.is_some()), "they've come");
+        who.resume(tid).await;
+        let moves = |s: &Snapshot| view(s).phase == TransferPhase::Running && view(s).bytes > MB as u64;
+        for node in [&mut two.mac, &mut two.pc] {
+            let s = node.wait_for("it goes", moves).await;
+            assert!(!from_cloud(&s), "{}, paused here: {here}: {:?}", node.name, view(&s).from_cloud);
+        }
+        let (sent, got) = two.ends().await;
+        assert_eq!((sent.missed.is_none(), got.missed.is_none()), (true, true));
+        // (8 MB at 4 MB/s; and neither the pause nor the cloud is in it)
+        let took = sent.elapsed_ms.unwrap();
+        assert!((1000..within(4 * S).as_millis() as u64).contains(&took), "paused here: {here}: {took} ms");
+    }
+}
+
 /// Ithmo closes at once, and the send goes on at the next start.
 #[tokio::test]
 async fn quit_doesnt_wait_either() {
@@ -641,6 +674,57 @@ async fn an_added_one_that_doesnt_come_is_named_at_the_end() {
         let m = t.missed.unwrap();
         assert_eq!((t.phase, m.files, m.of), (TransferPhase::Done, 1, 4));
     }
+}
+
+/// The connection drops when all of the send itself is out, but not there yet, and something from the cloud has just
+/// joined it: what's missing of the send goes on at once, and nobody is asked about the other one.
+#[tokio::test]
+async fn a_drop_as_one_from_the_cloud_joins_holds_up_nothing() {
+    let cloud = InCloud::with([("late.heic", 14 * S, Some(NO_ANSWER))]);
+    let mut two = Two::new(cloud).await;
+    two.air.set_rate(MB as u64);
+    let film = two.file("film.mov", &vec![3; 7 * MB]);
+    two.send(vec![film]).await;
+    two.pc.wait_for("some of it", |s| s.transfer().is_some_and(|t| t.bytes > MB as u64)).await;
+    let id = two.pc.id().await;
+    two.mac.core.send_many(vec![id], vec![two.file("late.heic", &[1; 3000])]).await;
+    let joins = |s: &Snapshot| s.transfer().is_some_and(|t| t.added.as_ref().is_some_and(|a| a.joined.len() == 1));
+    two.mac.wait_for("it has joined", joins).await;
+    let s = two.pc.core.snapshot().await.unwrap();
+    assert!(view(&s).bytes < 6 * MB as u64, "too late to show it: {}", view(&s).bytes);
+    two.cut();
+    two.mac.wait_for("it's gone", |s| view(s).shown == Some(Shown::Reconnecting)).await;
+    two.air.set_rate(0);
+    two.heal();
+    let whole = |s: &Snapshot| view(s).bytes >= 7 * MB as u64;
+    let s = two.pc.wait_for_within(LONG, "the film is there", whole).await;
+    assert!(two.read().iter().all(|r| r.until.is_none()), "it has waited for the other one");
+    assert!(view(&s).asks.is_none());
+    let (sent, got) = two.ends().await;
+    for t in [sent, got] {
+        let m = t.missed.unwrap();
+        assert_eq!((t.phase, m.files, m.of), (TransferPhase::Done, 1, 2));
+    }
+}
+
+/// While nothing answers, more and more are asked for, but never without an end: each of them holds a thread, here and
+/// in the system.
+#[test]
+fn never_more_than_64_are_asked_for_at_once() {
+    let files = |n: usize| (0..n).map(|i| format!("{i}.heic"));
+    let made_up = Arc::new(InCloud::with(files(200).map(|name| (name, 3600 * S, None))));
+    let cloud = portal_core::transfer::cloud::Cloud::new(Some(made_up.clone()));
+    let waits = cloud.ask(files(200).map(PathBuf::from));
+    for _ in 0..12 {
+        waits.more();
+    }
+    let began = Instant::now();
+    let asked = || made_up.read.lock().unwrap().len();
+    while asked() < 64 && began.elapsed() < 10 * S {
+        std::thread::sleep(20 * MS);
+    }
+    std::thread::sleep(500 * MS);
+    assert_eq!(asked(), 64);
 }
 
 /// What the log says of it: how many, from where, and that they're here.
