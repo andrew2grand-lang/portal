@@ -285,6 +285,8 @@ struct Pair {
     home: [Front; 2],
     places: [FaultPlace; 2],
     hotspot: Arc<AtomicBool>,
+    /// The Mac's Wi-Fi is off.
+    offline: Arc<AtomicBool>,
     _air: Air,
 }
 
@@ -306,10 +308,16 @@ impl Pair {
                 })));
             }
         };
-        let mut mac = start("MacBook Pro", config(0)).await;
+        let offline = Arc::new(AtomicBool::new(false));
+        let (of_mac, off) = (config(0), offline.clone());
+        let mut mac = start("MacBook Pro", move |c| {
+            of_mac(c);
+            c.fault_offline = Some(off);
+        })
+        .await;
         let mut pc = start("Desk PC", config(1)).await;
         pair_ours(&mut mac, &mut pc, home[0].addr).await;
-        Pair { mac, pc, home, places, hotspot, _air: air }
+        Pair { mac, pc, home, places, hotspot, offline, _air: air }
     }
 
     /// Both are carried to a phone's hotspot. Nothing of home works there.
@@ -385,6 +393,28 @@ async fn each_on_another_network_and_both_say_so() {
     for n in [&mut p.mac, &mut p.pc] {
         n.wait_for_within(15 * S, "why the other one isn't there", |s| why(s) == Some(WhyAway::OtherNetwork)).await;
     }
+}
+
+/// The Mac's Wi-Fi is off: that's what it says of the PC, from the first moment that it isn't connected. (As it was:
+/// "Connecting…" for ten seconds, and then that the PC wasn't found and may be asleep.) The PC knows nothing of that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_a_network_its_this_computer_that_is_offline() {
+    let mut p = Pair::at_home().await;
+    p.offline.store(true, Ordering::Relaxed);
+    p.home.iter().for_each(Front::cut);
+    let away = |s: &Snapshot| !paired_online(s);
+    let s = p.mac.wait_for_within(40 * S, "that it isn't connected", away).await;
+    assert_eq!(why(&s), Some(WhyAway::Offline), "at once");
+    p.pc.wait_for_within(40 * S, "that it isn't connected there", away).await;
+    let there = p.pc.wait_for_within(20 * S, "why", |s| why(s).is_some()).await;
+    assert_eq!(why(&there), Some(WhyAway::NotFound));
+    // It's back: looked for again, not "Not found" meanwhile
+    p.offline.store(false, Ordering::Relaxed);
+    p.mac.core.network_changed().await;
+    let s = p.mac.wait_for("that it looks for the PC", |s| why(s) != Some(WhyAway::Offline)).await;
+    assert_eq!(why(&s), None);
+    p.home.iter().for_each(Front::heal);
+    p.mac.wait_for_within(20 * S, "the PC", paired_online).await;
 }
 
 /// "The IP address changed on the MacBook Air." The router gives the PC another address while nothing runs: all

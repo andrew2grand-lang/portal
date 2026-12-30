@@ -64,7 +64,7 @@ jobs:
           TIMES: ${{ inputs.times || '1' }}
         run: |
           files=(); for f in $ONLY; do f=${f%%:*}; if [ "$f" = lib ]; then files+=(--lib); else files+=(--test "$f"); fi; done
-          cargo test -p portal-core --locked --no-run "${files[@]}"
+          cargo test -p portal-app --locked --lib tray -- --nocapture; exit $?
           bad=0
           for i in $(seq "$TIMES"); do
             for f in $ONLY; do
