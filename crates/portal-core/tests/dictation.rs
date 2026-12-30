@@ -112,6 +112,9 @@ impl Two {
         let on_the_mac = text("what the Mac has now");
         self.on_mac.copy(on_the_mac.clone());
         tokio::time::sleep(ms(600)).await;
+        // (a Mac looks twice a second: on a busy one that's later than the 0.6 s)
+        let seen = |s: &Snapshot| s.clips.first().is_some_and(|c| c.preview.contains("what the Mac has now"));
+        self.mac.wait_for("its own copy in Recent", seen).await;
         let recent = |s: Snapshot| s.clips.iter().map(|c| (c.id, c.at_ms)).collect::<Vec<_>>();
         let before = (recent(self.mac.core.snapshot().await.unwrap()), recent(self.pc.core.snapshot().await.unwrap()));
         self.pc.drain_logs_keeping(|_| false);
