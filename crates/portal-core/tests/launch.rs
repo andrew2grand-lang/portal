@@ -219,8 +219,11 @@ async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Took>,
         a.poll();
         b.poll();
         if let (Some(x), Some(y)) = (a.linked_at.zip(a.online_at), b.linked_at.zip(b.online_at)) {
-            let linked = x.0.max(y.0).saturating_duration_since(up);
-            let shown = [x, y].map(|(linked, online)| online.saturating_duration_since(linked));
+            // The first of the two to say so: the one that has just started says it at once, the other one only
+            // after three seconds (`arriving`, looked at every second). That counted as slow once: 7.1 s for 3
+            let linked = x.0.min(y.0);
+            let shown = [x, y].map(|(_, online)| online.saturating_duration_since(linked));
+            let linked = linked.saturating_duration_since(up);
             let logs = [a.log.clone(), b.log.clone()].concat();
             return (Some(Took { linked, shown }), logs);
         }
