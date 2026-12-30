@@ -49,12 +49,13 @@ const GROWS = 0.6
     More came: at least `MOMENT_MS` for all of it, however fast it was (only
     what's drawn: the file is saved at once, Mission 08 §4.2). Less is there
     than was thought (after a pause), seen for the first time, or `still`
-    (less motion wanted): at once. */
-export function glideFor(was: Amounts, now: Amounts, still: boolean): { bytes: number; total: number } {
+    (less motion wanted): at once. `to`: where the bytes are on their way to; news
+    that says the same again leaves them to it (null). */
+export function glideFor(was: Amounts & { to?: number }, now: Amounts, still: boolean): { bytes: number | null; total: number } {
   if (still || was.total <= 0) return { bytes: 0, total: 0 }
   const came = now.total > 0 ? (now.bytes - was.bytes) / now.total : 0
   return {
-    bytes: came > 0 ? Math.max(0.35, (came * MOMENT_MS) / 1000) : 0,
+    bytes: came <= 0 ? 0 : was.to === now.bytes ? null : Math.max(0.35, (came * MOMENT_MS) / 1000),
     total: now.total === was.total ? 0 : GROWS,
   }
 }

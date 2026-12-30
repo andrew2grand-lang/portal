@@ -12,6 +12,15 @@ describe('how a transfer’s numbers get to where they are', () => {
   it('back, after a pause: at once', () => {
     expect(glideFor(n(300, 633), n(280, 633), false).bytes).toBe(0)
   })
+  // (the core says the same ten times a second while it finishes. Each time the glide began anew, and with few frames
+  // the bar never got to its end: the walk on GitHub's Linux waited for "Finishing…" in vain)
+  it('news that says the same again doesn’t start the glide anew', () => {
+    expect(glideFor({ ...n(580, 633), to: 633 * MB }, n(633, 633), false).bytes).toBeNull()
+    expect(glideFor({ ...n(580, 633), to: 600 * MB }, n(633, 633), false).bytes).toBe(0.35)
+    // …but less motion wanted, or a pause that takes some back, is at once whatever was under way
+    expect(glideFor({ ...n(580, 633), to: 633 * MB }, n(633, 633), true).bytes).toBe(0)
+    expect(glideFor({ ...n(300, 633), to: 320 * MB }, n(280, 633), false).bytes).toBe(0)
+  })
   // Mission 11 §3.2: "the bar and the percentage glide to their new place in 0.6 s"
   it('files were added, or taken back: the whole goes to its new size in 0.6 s', () => {
     expect(glideFor(n(331, 633), n(331, 1200), false)).toEqual({ bytes: 0, total: 0.6 })

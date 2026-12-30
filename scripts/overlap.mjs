@@ -891,9 +891,9 @@ function measure() {
       }
     }
   }
-  // Out of its key: what a key at a screen's foot says stands inside it, with some space
+  // Out of its key: what a key at a screen's foot says stands inside it, with some space (a link there has no cap)
   for (const run of runs) {
-    const key = run.el.closest('[data-main-keys] button')?.getBoundingClientRect()
+    const key = run.el.closest('[data-main-keys] button[data-variant]')?.getBoundingClientRect()
     if (key && run.rects.some((r) => r.left < key.left + 6 || r.right > key.right - 6)) problems.push(`out of its key: ${run.label}`)
   }
   // Cut off: by a clipping (not scrolling) ancestor, the window, an ellipsis or a clamp

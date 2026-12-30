@@ -67,15 +67,17 @@ function timeInName(d = new Date()): string {
 }
 
 /** Brings a transfer's numbers to where they are now, each in its time (`glideFor`).
-    What was seen of the whole before is where it was going to, not how far it had got:
-    news in the middle of its way doesn't start it again. */
-function goTo(l: Numbers, now: Amounts, still: boolean, seen: Map<Numbers, number>) {
-  const was = { bytes: l.bytes.get(), total: seen.get(l) ?? 0 }
+    `sent`: where each was sent last. News in the middle of its way that says the same
+    doesn't start it again. */
+function goTo(l: Numbers, now: Amounts, still: boolean, sent: Map<Numbers, Amounts>) {
+  const last = sent.get(l)
+  const was = { bytes: l.bytes.get(), total: last?.total ?? 0, to: last?.bytes }
+  // (a snapshot in the middle of the way knows no newer number: it says where the bar is now)
+  sent.set(l, { ...now, bytes: last && now.bytes === was.bytes ? last.bytes : now.bytes })
   const takes = glideFor(was, now, still)
   if (takes.bytes) void animate(l.bytes, now.bytes, { duration: takes.bytes, ease: [0.25, 0.1, 0.25, 1] })
-  else if (now.bytes !== was.bytes) l.bytes.jump(now.bytes)
+  else if (takes.bytes === 0 && now.bytes !== was.bytes) l.bytes.jump(now.bytes)
   if (now.total === was.total) return
-  seen.set(l, now.total)
   if (takes.total) void animate(l.total, now.total, { duration: takes.total, ease: [0.4, 0, 0.2, 1] })
   else l.total.jump(now.total)
 }
@@ -97,8 +99,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   // The arrival moment, per transfer: a near-instant one is still seen
   const [shown, setShown] = useState<Record<TransferId, Shown>>({})
   const lives = useRef(new Map<TransferId, Numbers>())
-  /** How large the whole of each was when its numbers last set out for it */
-  const wholes = useRef(new Map<Numbers, number>())
+  /** Where the numbers of each were sent last */
+  const sent = useRef(new Map<Numbers, Amounts>())
   const reducedRef = useRef(false)
   const live = useCallback((id: TransferId) => {
     let l = lives.current.get(id)
@@ -161,10 +163,10 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         const says = was === undefined || t.phase === 'paused' || (was !== 'running' && t.phase === 'running')
         const over = t.phase === 'done' && was !== 'done'
         const bytes = over ? first + t.totalBytes : says ? first + t.bytes : l.bytes.get()
-        goTo(l, { bytes, total: first + t.totalBytes }, reducedRef.current || (over && was === undefined), wholes.current)
+        goTo(l, { bytes, total: first + t.totalBytes }, reducedRef.current || (over && was === undefined), sent.current)
         if (says) l.rate.set(0)
         // What comes from the cloud first has numbers of its own: the send begins at 0 (Mission 12 §36)
-        if (t.fromCloud) goTo(live(cloudNumbers(t.id)), t.fromCloud, reducedRef.current, wholes.current)
+        if (t.fromCloud) goTo(live(cloudNumbers(t.id)), t.fromCloud, reducedRef.current, sent.current)
         // Done before (or without) a last progress report: nothing is left to wait for
         if (over) l.says(FINISHING)
         phases.set(t.id, t.phase)
@@ -172,7 +174,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       for (const [id, l] of [...lives.current]) {
         if (!value.transfers.some((t) => t.id === id || cloudNumbers(t.id) === id)) {
           lives.current.delete(id)
-          wholes.current.delete(l)
+          sent.current.delete(l)
           phases.delete(id)
           before.delete(id)
         }
@@ -228,7 +230,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // Nothing here draws the window again: it comes many times a second
         const l = live(payload.id)
         const first = before.get(payload.id) ?? 0
-        goTo(l, { bytes: first + payload.bytes, total: first + payload.total }, reducedRef.current, wholes.current)
+        goTo(l, { bytes: first + payload.bytes, total: first + payload.total }, reducedRef.current, sent.current)
         l.rate.set(payload.speed ?? 0)
         l.says(etaWords(payload.eta))
       } else if (payload.type === 'note') {
