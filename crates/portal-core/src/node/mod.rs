@@ -28,7 +28,7 @@ mod trust;
 mod who;
 mod xfer;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -318,6 +318,7 @@ enum Cmd {
     ClipSyncOffAll,
     ClipNotNow(DeviceId),
     CopyReceived(TransferId, oneshot::Sender<Result<Option<String>, String>>),
+    WhereItIs(TransferId, oneshot::Sender<Option<PathBuf>>),
     PutAway(TransferId, crate::events::Place, oneshot::Sender<Result<(), String>>),
     PauseClipSync(Option<Duration>),
     ResumeClipSync,
@@ -587,6 +588,11 @@ impl Core {
     /// isn't there any more; an error when none of it is.
     pub async fn copy_received(&self, tid: TransferId) -> Result<Option<String>, String> {
         self.call(|tx| Cmd::CopyReceived(tid, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// What to show of a delivery in Finder or File Explorer: its folder, or the first thing of it.
+    pub async fn where_it_is(&self, tid: TransferId) -> Option<PathBuf> {
+        self.call(|tx| Cmd::WhereItIs(tid, tx)).await.ok().flatten()
     }
 
     /// "Not now" to "Send your copies to <device>?" after pairing (Mission 08 §2.6).
@@ -1136,6 +1142,9 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
+    /// Where the last deliveries are whose place on the list a newer one has taken, newest first: the pop-up
+    /// can still speak of them.
+    lately: VecDeque<(TransferId, Vec<PathBuf>)>,
     /// Transfers that nobody on the other computer knew any more, and since when they stood still:
     /// what there is of them is kept for a day (`resume::not_known_there`).
     kept_back: Vec<(TransferId, u64)>,
@@ -1357,6 +1366,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
+            lately: VecDeque::new(),
             kept_back: Vec::new(),
             journal,
             saves,
@@ -1982,6 +1992,9 @@ impl Node {
             Cmd::ClipSyncOffAll => self.clip_sync_off_all(),
             Cmd::ClipNotNow(id) => self.clip_not_now(&id),
             Cmd::CopyReceived(tid, reply) => self.cmd_copy_received(tid, reply),
+            Cmd::WhereItIs(tid, reply) => {
+                let _ = reply.send(self.copies(tid).into_iter().next());
+            }
             Cmd::PutAway(tid, place, reply) => {
                 let _ = reply.send(self.cmd_put_away(tid, place));
             }

@@ -300,12 +300,27 @@ struct Seen {
     came: Option<u64>,
     /// …or only its number, with this app in front.
     noticed: Option<(u64, Option<String>)>,
-    /// The number at its last look. It looks all the time: one that's newer is half a second old at most, and never
-    /// from before Ithmo looked.
+    /// The number at its last look, and when that was. It looks all the time: one that's newer is half a second old
+    /// at most, and never from before Ithmo looked.
     looked: u64,
+    since: Instant,
+}
+
+/// Which app a copy counts for that's newer than the last look: a password app or a browser that was in front at some
+/// time since then, however short, else the one that's in front now. In doubt it stays: that's one press.
+fn whose(io: &dyn clip::ClipboardIo, since: Instant) -> Option<String> {
+    let fronts = io.fronts_since(since);
+    let one = |is: fn(&str) -> bool| fronts.iter().find(|app| is(app)).cloned();
+    one(clip::private_app).or_else(|| one(browser::is_one)).or_else(|| io.source_app())
 }
 
 impl Seen {
+    /// The app to judge the copy by, asked now.
+    fn app(&self, io: &dyn clip::ClipboardIo, count: u64) -> Option<String> {
+        let new = !io.knows_whose() && self.came != Some(count) && self.looked != count;
+        if new { whose(io, self.since) } else { io.source_app() }
+    }
+
     fn made<'a>(&'a self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
         match &self.noticed {
             _ if io.knows_whose() => Made::In(app),
@@ -322,8 +337,10 @@ pub(super) struct Found {
     read: Read,
     /// What it says, as far as Ithmo could read it: also of one that's private only by Ithmo's own rules.
     parts: Option<Parts>,
-    /// Of one picture file that was copied: the picture (Mission 12, item 19).
+    /// Of one picture file that was copied: the picture (Mission 12, item 19)…
     picture: Option<Contents>,
+    /// …or why it isn't sent by itself (`Places::waits`).
+    waits: Option<String>,
     /// It repeats the copy decided on before.
     repeat: bool,
     /// The clipboard's change count then.
@@ -445,7 +462,7 @@ impl Node {
             // (by whoever was in front when its number was first seen, where that's known)
             Reader::Watch(count, _) if self.clip.found.is_none_or(|(was, _)| was != *count) => {
                 let noticed = self.clip.noticed.clone().filter(|(at, _)| at == count);
-                Seen { came: noticed.is_none().then_some(*count), noticed, looked: self.clip_number() }
+                Seen { came: noticed.is_none().then_some(*count), noticed, ..self.seen_of_it() }
             }
             _ => self.seen_of_it(),
         };
@@ -455,7 +472,7 @@ impl Node {
             let count = io.change_count();
             let read = io.read();
             let newer = matches!(&who, Reader::Watch(seen, _) if *seen != io.change_count());
-            let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
+            let app = if matches!(read, Read::Contents { .. }) { seen.app(&*io, count) } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
                 matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
@@ -486,6 +503,12 @@ impl Node {
                 }
                 _ => None,
             };
+            let waits = match &read {
+                Read::Files(paths) if goes && !repeat && picture.is_none() && paths.len() == 1 => {
+                    places.waits(&paths[0]).filter(|_| matches!(who, Reader::Watch(..)))
+                }
+                _ => None,
+            };
             // The type names and the app, never the content: what the next
             // test round needs to see which copies carry no private mark.
             if let Some(kind) = found.filter(|_| !repeat) {
@@ -497,13 +520,15 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ =
-                tx.blocking_send(Internal::ClipRead(who, Found { read, parts, picture, repeat, count, newer, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(
+                who,
+                Found { read, parts, picture, waits, repeat, count, newer, from },
+            ));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, parts, picture, repeat, count: read_at, newer, from } = found;
+        let Found { read, parts, picture, waits, repeat, count: read_at, newer, from } = found;
         let print = parts.and_then(|p| p.print());
         // The only change since the last look? (Windows' own number goes up several times for one copy; what it
         // tells of are whole ones. A Mac's number is all there is: two changes there are an app that makes them
@@ -577,6 +602,14 @@ impl Node {
             }
             self.clip.came = Some(count);
         }
+        // A picture that would go by itself, were it elsewhere: said each time, until its place is open. "Send it now"
+        // opens it, as Send clipboard does
+        if let Some(why) = waits {
+            self.say("clipboard", "A copied picture wasn’t sent by itself", Some(why.clone()), Some(Tone::Dim));
+            if self.store.settings().say_not_shared {
+                self.news(News::NotSynced { why, file: false });
+            }
+        }
         // One picture file goes as the picture it is; other files stay for Send clipboard
         let (read, print) = match picture {
             Some(contents) => {
@@ -599,8 +632,13 @@ impl Node {
                 self.clip.answered = Some(read_at);
                 let app = from.name(source.as_deref());
                 self.say_private(&marker, source.as_deref(), app.as_deref(), None);
-                let guessed = browser::guessed(&marker);
-                let said = if guessed { clip::MAYBE_SAID } else { clip::PRIVATE_SAID }.into();
+                let guessed = clip::Guess::of(&marker);
+                let said = match guessed {
+                    None => clip::PRIVATE_SAID,
+                    Some(clip::Guess::Picture) => clip::PICTURE_SAID,
+                    Some(_) => clip::MAYBE_SAID,
+                }
+                .into();
                 let private = Some(PrivateCopy { app, count: read_at, guessed });
                 return answer(who, Ok(ClipSent { said, private, ..Default::default() }));
             }
@@ -682,8 +720,8 @@ impl Node {
     /// it holds).
     fn say_private(&mut self, marker: &str, source: Option<&str>, app: Option<&str>, tone: Option<Tone>) {
         let detail = source.map_or_else(|| marker.to_owned(), |s| format!("{marker}, from {s}"));
-        if browser::guessed(marker) {
-            return self.say("clipboard", clip::maybe_words(app), Some(detail), tone);
+        if let Some(guess) = clip::Guess::of(marker) {
+            return self.say("clipboard", clip::maybe_words(app, guess), Some(detail), tone);
         }
         self.say("clipboard", clip::private_words(app), Some(detail), tone);
     }
@@ -705,7 +743,7 @@ impl Node {
             return;
         }
         let count = self.clip.last_seen;
-        self.news(News::NotShared { app, count, guessed: browser::guessed(&copy.marker) });
+        self.news(News::NotShared { app, count, guessed: clip::Guess::of(&copy.marker) });
     }
 
     /// This person's own computers that are there: a private copy goes to no others.
@@ -754,8 +792,9 @@ impl Node {
         let (io, tx, held) = (self.cfg.clipboard.clone(), self.internal_tx.clone(), self.held_text());
         let seen = self.seen_of_it();
         tokio::task::spawn_blocking(move || {
-            let app = io.source_app();
-            let made = seen.made(&*io, io.change_count(), app.as_deref());
+            let there = io.change_count();
+            let app = seen.app(&*io, there);
+            let made = seen.made(&*io, there, app.as_deref());
             let private = matches!(clip::gate(io.read(), made), Read::Private { .. });
             let refused = match io.read_marked().filter(|(_, at)| count.is_none_or(|c| c == *at)) {
                 Some((Read::Contents { contents: Contents { text: Some(text), .. }, .. }, _)) if !text.is_empty() => {
@@ -791,7 +830,8 @@ impl Node {
 
     /// For a look that somebody asked for: what's known of the copy that's there.
     fn seen_of_it(&self) -> Seen {
-        Seen { came: self.clip.came, noticed: self.clip.noticed.clone(), looked: self.clip_number() }
+        let (looked, since) = (self.clip_number(), self.clip.stirred.looked);
+        Seen { came: self.clip.came, noticed: self.clip.noticed.clone(), looked, since }
     }
 
     /// The clipboard's change number at the last look, or when Ithmo began to look.
@@ -1406,8 +1446,9 @@ impl Node {
     pub(super) fn clip_notice(&mut self) {
         self.clip.stirred.soon = false;
         let count = self.cfg.clipboard.change_count();
+        let since = std::mem::replace(&mut self.clip.stirred.looked, Instant::now());
         if count != self.clip_number() {
-            self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
+            self.clip.noticed = Some((count, whose(&*self.cfg.clipboard, since)));
         }
     }
 
@@ -1449,6 +1490,8 @@ impl Node {
 
     /// Asks the system to say when the clipboard changes, where it can.
     pub(super) fn listen_to_clipboard(&mut self) {
+        // (a Mac: from here on the system tells which app comes to the front)
+        let _ = self.cfg.clipboard.fronts_since(Instant::now());
         let heard = self.clip.told.heard.clone();
         let told = self.cfg.clipboard.tell(Box::new(move || heard.heard()));
         match told {
@@ -1497,7 +1540,7 @@ impl Node {
         let new = self.clip.found.is_none_or(|(was, _)| was != count);
         if new && !self.cfg.clipboard.knows_whose() {
             if self.clip.noticed.as_ref().is_none_or(|(at, _)| *at != count) {
-                self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
+                self.clip.noticed = Some((count, whose(&*self.cfg.clipboard, before)));
             }
             if !seen_already {
                 self.clip.stirred.soon = true;

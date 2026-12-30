@@ -27,7 +27,7 @@ describe('the note in the window', () => {
   it('has its title, its line, its keys and a ×', () => {
     const { text, keys } = draw([{ ...privateNote('Tor Browser', 41), id: 1 }])
     expect(text).toContain('Not sent: it’s marked private')
-    expect(text).toContain('Tor Browser asks other apps not to share what you copy there. Password managers do the same.')
+    expect(text).toContain('“Tor Browser” asks other apps not to share what you copy there. Password managers do the same.')
     expect(keys).toEqual(['Put on Shelf', 'Send anyway', 'Dismiss'])
   })
   it('one at a time; the others wait, and are counted', () => {

@@ -53,7 +53,9 @@ export function onScreen(note: Pick<Note, 'kind'>, w: World): boolean {
     case 'wants_to_pair':
       return view === 'pairing' && asksToPair(w.pairing)
     case 'stopped':
-      return shows((s) => s.phase === 'failed')
+      // (it comes a moment before the window hears how the transfer is now: then this screen says it next. A no and
+      // "doesn't accept files" stand there too, and what a transfer waits for)
+      return shows((s) => s.phase !== 'done')
     case 'arrived':
       return shows((s) => s.phase === 'done' && s.direction === 'in')
     case 'sent':
@@ -84,6 +86,8 @@ export interface Asking {
   transfer: boolean
   /** A send that's complete is still there to be looked at */
   sent: boolean
+  /** One that ended before its time is, or one that can't go on without an answer */
+  stopped: boolean
 }
 
 /** A question can be answered elsewhere: on its own screen, in the small accept window, on the other computer;

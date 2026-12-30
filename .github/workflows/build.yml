@@ -165,16 +165,18 @@ jobs:
         shell: bash
         run: ls target/release/bundle/nsis/*-setup.exe.sig
       # Mission 11 §12.1: the installer itself, over beta.4 and over copies that run, hang or are
-      # somebody else's, and off again (e2e/install.mjs)
-      - name: Install it over 0.6.0-beta.4, open it, take it off (Windows)
+      # somebody else's, and off again; Mission 12, item 7: over the real beta.4 and beta.5 with
+      # settings of somebody's own, which are all there afterwards (e2e/install.mjs)
+      - name: Install it over 0.6.0-beta.4 and beta.5, open it, take it off (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 20
+        timeout-minutes: 30
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v0.6.0-beta.4 --repo andrew2grand-lang/ithmo-releases --pattern '*_x64-setup.exe' --dir before
-          node e2e/install.mjs target/release/bundle/nsis/*-setup.exe before/*-setup.exe
+          gh release download v0.6.0-beta.5 --repo andrew2grand-lang/ithmo-releases --pattern '*_x64-setup.exe' --dir beta5
+          node e2e/install.mjs target/release/bundle/nsis/*-setup.exe before/*-setup.exe beta5/*-setup.exe
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Windows'
         with:

@@ -534,7 +534,8 @@ pub async fn portal_clear_history(bridge: State<'_, Bridge>) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub async fn portal_dismiss(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+pub async fn portal_dismiss(app: AppHandle, bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    crate::popup::put_away(&app, transfer_id);
     bridge.core.dismiss(transfer_id).await;
     Ok(())
 }

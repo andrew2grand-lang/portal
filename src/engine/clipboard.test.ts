@@ -41,7 +41,7 @@ describe('clipboard status line', () => {
     expect(BROWSER_NOTE).toMatch(/may not/)
   })
   it('the question says what Ithmo does with passwords, and that it can’t tell every one (Mission 12, item 24)', () => {
-    expect(ASK_LINE).toMatch(/Passwords stay here when Ithmo can tell them/)
+    expect(ASK_LINE).toMatch(/Passwords stay here when Ithmo can tell\./)
   })
   it('names what is never sent without guessing', () => {
     expect(PRIVATE_RULE).toMatch(/marks as private/)

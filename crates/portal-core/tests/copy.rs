@@ -69,6 +69,24 @@ async fn several_files_and_folders_are_copied_together() {
     assert_eq!(got, [dir.join("Trip"), dir.join("a.txt"), dir.join("b.txt")]);
 }
 
+/// The review of the whole: the pop-up still speaks of a delivery when the next one from the same computer has begun,
+/// and has taken its place on the list. Its Copy and Show know where it is all the same.
+#[tokio::test]
+async fn one_whose_place_the_next_has_taken_can_still_be_copied_and_shown() {
+    let (mut mac, mut pc, clip) = two().await;
+    let first = deliver(&mut mac, &mut pc, &["plan.pdf"]).await;
+    let second = deliver(&mut mac, &mut pc, &["Trip/"]).await;
+    assert_ne!(first, second);
+    let s = pc.core.snapshot().await.unwrap();
+    assert!(s.transfers.iter().all(|t| t.id != first), "{:?}", s.transfers);
+
+    assert_eq!(pc.core.copy_received(first).await, Ok(None));
+    assert_eq!(clip.current(), Read::Files(vec![pc.received().join("plan.pdf")]));
+    assert_eq!(pc.core.where_it_is(first).await, Some(pc.received().join("plan.pdf")));
+    assert_eq!(pc.core.where_it_is(second).await, Some(pc.received().join("Trip")));
+    assert_eq!(mac.core.where_it_is(first).await, None, "it was sent from there");
+}
+
 /// A name that was taken there: what was saved is what's copied.
 #[tokio::test]
 async fn a_file_saved_under_another_name_is_the_one_copied() {

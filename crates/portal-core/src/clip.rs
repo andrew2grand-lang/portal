@@ -192,6 +192,23 @@ impl Places {
         })
     }
 
+    /// Why this picture isn't sent by itself: it's where macOS asks before Ithmo may read it, and nobody has
+    /// pressed Send clipboard on one there yet. By its name alone: nothing of the file is asked for.
+    pub fn waits(&self, path: &std::path::Path) -> Option<String> {
+        let place = self.of(path).filter(|p| !self.is_open(p))?;
+        path.file_name().filter(|name| crate::preview::is_image_name(&name.to_string_lossy()))?;
+        let within = place.strip_prefix(self.home.as_deref()?).ok().and_then(|p| p.to_str());
+        let at = match within {
+            Some("Desktop") => "on the Desktop",
+            Some("Documents") => "in Documents",
+            Some("Downloads") => "in Downloads",
+            Some("Library/Mobile Documents") => "in iCloud Drive",
+            Some(_) => "in a cloud folder",
+            None => "on another drive",
+        };
+        Some(format!("It’s {at}, where macOS asks first"))
+    }
+
     /// `picture_file`, unless reading it could bring up that question by itself.
     pub fn picture_file(&self, path: &std::path::Path, by_hand: bool) -> Option<Contents> {
         let place = self.of(path);
@@ -395,6 +412,10 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn source_app(&self) -> Option<String> {
         None
     }
+    /// Those that were in front since then, newest first, as far as the system tells of it (a Mac).
+    fn fronts_since(&self, _then: std::time::Instant) -> Vec<String> {
+        Vec::new()
+    }
     /// Is that the app that made it, however long ago? (Not on a Mac.)
     fn knows_whose(&self) -> bool {
         !cfg!(target_os = "macos")
@@ -444,6 +465,9 @@ impl ClipboardIo for SystemClipboard {
     fn source_app(&self) -> Option<String> {
         portal_sys::clipboard::source_app()
     }
+    fn fronts_since(&self, then: std::time::Instant) -> Vec<String> {
+        portal_sys::clipboard::fronts_since(then)
+    }
     fn app_called(&self, id: Option<&str>) -> Option<String> {
         portal_sys::clipboard::app_called(id)
     }
@@ -474,6 +498,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Teller>,
     /// `slow_to_write`.
     std::sync::atomic::AtomicU64,
+    /// `set_front`, one after the other.
+    std::sync::Mutex<portal_sys::clipboard::fronts::Fronts>,
 );
 
 /// Who hears of every change, on a clipboard that tells of them.
@@ -501,6 +527,7 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new(None),
             std::sync::Mutex::default(),
             std::sync::atomic::AtomicU64::new(0),
+            std::sync::Mutex::default(),
         )
     }
 }
@@ -581,6 +608,7 @@ impl MemoryClipboard {
     }
     /// …and what people call it.
     pub fn set_front(&self, app: Option<&str>, called: Option<&str>) {
+        self.9.lock().unwrap_or_else(|e| e.into_inner()).came(app.map(Into::into), std::time::Instant::now());
         *self.3.lock().unwrap_or_else(|e| e.into_inner()) = (app.map(Into::into), called.map(Into::into));
     }
     pub fn current(&self) -> Read {
@@ -659,6 +687,9 @@ impl ClipboardIo for MemoryClipboard {
     }
     fn knows_whose(&self) -> bool {
         self.7.lock().unwrap_or_else(|e| e.into_inner()).tells
+    }
+    fn fronts_since(&self, then: std::time::Instant) -> Vec<String> {
+        self.9.lock().unwrap_or_else(|e| e.into_inner()).since(then)
     }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
@@ -759,10 +790,33 @@ pub struct PrivateCopy {
     pub app: Option<String>,
     /// The clipboard's change count: a key means this copy and no other.
     pub count: u64,
-    /// No app said so: it's from a browser, and Ithmo holds it back because it
-    /// may be a password (Mission 12, item 24).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub guessed: bool,
+    /// No app said so: Ithmo holds it back, and this is why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guessed: Option<Guess>,
+}
+
+/// Why Ithmo holds back a copy that no app marked: it's from a browser, and not from a web page
+/// (Mission 12, item 24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guess {
+    /// It may be a password.
+    Password,
+    /// …from a browser that doesn't say of everything where it was copied (Firefox).
+    Unsaid,
+    /// The browser's own picture, which is no password.
+    Picture,
+}
+
+impl Guess {
+    /// From what the log says of it (`browser::held_back`). None: an app marked it.
+    pub fn of(marker: &str) -> Option<Self> {
+        browser::guessed(marker).then(|| match () {
+            _ if browser::of_a_picture(marker) => Self::Picture,
+            _ if browser::unsaid(marker) => Self::Unsaid,
+            _ => Self::Password,
+        })
+    }
 }
 
 /// On screen when a copy was marked private (Mission 04 §4.3). It doesn't say
@@ -772,13 +826,18 @@ pub const PRIVATE_SAID: &str = "The app you copied this from marked it as privat
 /// The same for one from a browser that no app marked (`browser::held_back`).
 pub const MAYBE_SAID: &str =
     "This may be a password, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
+pub const PICTURE_SAID: &str = "This picture isn’t from a web page and may be private, so it wasn’t sent.";
 
 /// What a pop-up says about a private copy: who marks it, or that Ithmo holds it back.
-pub fn private_line(app: Option<&str>, guessed: bool) -> String {
+pub fn private_line(app: Option<&str>, guessed: Option<Guess>) -> String {
     match (app, guessed) {
-        (Some(app), true) => format!("It may be a password from {app}"),
-        (None, true) => "It may be a password".into(),
-        (app, false) => format!("{} marks copies as private", app.unwrap_or("That app")),
+        (app, Some(Guess::Picture)) => {
+            format!("A picture from {} itself, not a web page", app.unwrap_or("the browser"))
+        }
+        (Some(app), Some(_)) => format!("It may be a password from {app}"),
+        (None, Some(_)) => "It may be a password".into(),
+        (Some(app), None) => format!("“{app}” marks copies as private"),
+        (None, None) => "That app marks copies as private".into(),
     }
 }
 
@@ -787,16 +846,18 @@ pub fn private_line(app: Option<&str>, guessed: bool) -> String {
 /// manager isn't a private window). `marker` goes in the line's technical part.
 pub fn private_words(app: Option<&str>) -> String {
     match app {
-        Some(name) => format!("{name} marked this copy as private (for example a password), so it wasn’t sent"),
+        Some(name) => format!("“{name}” marked this copy as private (for example a password), so it wasn’t sent"),
         None => "The app you copied this from marked it as private (for example a password), so it wasn’t sent".into(),
     }
 }
 
 /// The same for one that no app marked (`browser::held_back`).
-pub fn maybe_words(app: Option<&str>) -> String {
-    match app {
-        Some(name) => format!("This copy from {name} may be a password, so it wasn’t sent"),
-        None => "This copy may be a password, so it wasn’t sent".into(),
+pub fn maybe_words(app: Option<&str>, guess: Guess) -> String {
+    match (guess, app) {
+        (Guess::Picture, Some(name)) => format!("This picture from {name} may be private, so it wasn’t sent"),
+        (Guess::Picture, None) => "This picture may be private, so it wasn’t sent".into(),
+        (_, Some(name)) => format!("This copy from {name} may be a password, so it wasn’t sent"),
+        (_, None) => "This copy may be a password, so it wasn’t sent".into(),
     }
 }
 
@@ -1215,8 +1276,23 @@ mod picture_tests {
             places.picture_file(&at("Pictures"), false).is_some() && places.picture_file(&at("Work"), false).is_some()
         );
         assert_eq!(places.of(std::path::Path::new("/Volumes/USB/a/b.png")), Some("/Volumes/USB".into()));
+        // …and why is said, of a picture only (the review of the whole: it stayed, and nobody knew why)
+        let why = |path: &std::path::Path| places.waits(path);
+        for (place, says) in [
+            ("Desktop/Today", "It’s on the Desktop, where macOS asks first"),
+            ("Documents/Trip", "It’s in Documents, where macOS asks first"),
+            ("Downloads", "It’s in Downloads, where macOS asks first"),
+            ("Library/Mobile Documents/com~apple~CloudDocs", "It’s in iCloud Drive, where macOS asks first"),
+            ("Library/CloudStorage/OneDrive", "It’s in a cloud folder, where macOS asks first"),
+        ] {
+            assert_eq!(why(&at(place)).as_deref(), Some(says));
+        }
+        let drive = why(std::path::Path::new("/Volumes/USB/a/b.png"));
+        assert_eq!(drive.as_deref(), Some("It’s on another drive, where macOS asks first"));
+        assert_eq!([why(&at("Pictures")), why(&home.path().join("Desktop/plan.pdf"))], [None, None]);
         // Somebody presses Send clipboard on one there: from now on that place is open, and no other
         assert!(places.picture_file(&at("Desktop"), true).is_some());
+        assert_eq!(why(&at("Desktop")), None);
         assert!(places.picture_file(&at("Desktop/Today"), false).is_some());
         assert!(places.picture_file(&at("Downloads"), false).is_none());
         // (it couldn't be read: the answer was no)

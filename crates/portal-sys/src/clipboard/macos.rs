@@ -1,12 +1,19 @@
 //! NSPasteboard (the general pasteboard). Safe to use off the main thread.
 
-use objc2::rc::autoreleasepool;
+use std::sync::{Mutex, Once};
+use std::time::Instant;
+
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::NSObject;
+use objc2::{AnyThread, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG,
-    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSRunningApplication, NSWorkspace,
+    NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
 };
-use objc2_foundation::{NSData, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSData, NSDictionary, NSNotification, NSString, NSURL};
 
+use super::fronts::Fronts;
 use super::{Contents, MAC_OURS, MAC_PRIVATE_TYPES, MAC_SOURCE_TYPE, Read, browser};
 
 const FILE_URL: &str = "public.file-url";
@@ -87,17 +94,67 @@ fn page(pb: &NSPasteboard) -> Option<String> {
     browser::page_kind(&pb.stringForType(&NSString::from_str(browser::MAC_PAGE_TYPE))?.to_string())
 }
 
+/// (`fronts`)
+static FRONTS: Mutex<Option<Fronts>> = Mutex::new(None);
+
+define_class!(
+    // SAFETY: NSObject asks nothing of what's made of it, and this one has nothing to drop.
+    #[unsafe(super(NSObject))]
+    #[name = "IthmoFrontApp"]
+    struct FrontApp;
+
+    impl FrontApp {
+        /// NSWorkspace: this app is in front now. (On the main thread, as the app's run loop comes round)
+        #[unsafe(method(activated:))]
+        fn activated(&self, note: &NSNotification) {
+            // SAFETY: a constant string of the system's.
+            let key = unsafe { NSWorkspaceApplicationKey };
+            let app = note.userInfo().and_then(|info| info.objectForKey(key));
+            let app = app.and_then(|app| app.downcast::<NSRunningApplication>().ok());
+            let id = app.and_then(|app| app.bundleIdentifier()).map(|id| id.to_string());
+            came(id);
+        }
+    }
+);
+
+fn came(app: Option<String>) {
+    let mut fronts = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
+    fronts.get_or_insert_default().came(app, Instant::now());
+}
+
+/// Listens from the first call on, for as long as the app runs.
+pub fn fronts_since(then: Instant) -> Vec<String> {
+    static LISTENS: Once = Once::new();
+    LISTENS.call_once(|| {
+        came(source_app());
+        autoreleasepool(|_| {
+            // SAFETY: `init` is NSObject's own; the method takes one notification; and the observer
+            // is never let go, which the center doesn't do for anybody.
+            unsafe {
+                let listener: Retained<FrontApp> = msg_send![super(FrontApp::alloc().set_ivars(())), init];
+                NSWorkspace::sharedWorkspace().notificationCenter().addObserver_selector_name_object(
+                    &listener,
+                    sel!(activated:),
+                    Some(NSWorkspaceDidActivateApplicationNotification),
+                    None,
+                );
+                std::mem::forget(listener);
+            }
+        });
+    });
+    FRONTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|fronts| fronts.since(then)).unwrap_or_default()
+}
+
 /// The frontmost app's bundle id.
 pub fn source_app() -> Option<String> {
     autoreleasepool(|_| {
-        let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         app.bundleIdentifier().map(|s| s.to_string())
     })
 }
 
 /// The app with this id, by the name the Dock has for it; else the frontmost one.
 pub fn app_called(id: Option<&str>) -> Option<String> {
-    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     autoreleasepool(|_| {
         let running = id.and_then(|id| {
             NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id)).firstObject()

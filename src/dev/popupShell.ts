@@ -34,9 +34,12 @@ const AFTER = 2000
 /** Only here: it comes again, so that there's always one to look at */
 const AGAIN = 1200
 
+/** On a Mac the core says "this Mac" (`&os=`) */
+const here = (all: Record<string, CoreMessage>) =>
+  new URLSearchParams(location.search).get('os') === 'win' ? all : Object.fromEntries(Object.entries(all).map(([name, m]) => [name, { ...m, line: m.line.replace(/\bthis PC\b/, 'this Mac') }]))
 /** Every message by its name, and the two lists of them (PopupPreview.tsx draws those itself) */
-const known = { ...MESSAGES, ...LONG }
-export const LISTS: Record<string, Record<string, CoreMessage>> = { all: MESSAGES, long: LONG }
+export const LISTS: Record<string, Record<string, CoreMessage>> = { all: here(MESSAGES), long: here(LONG) }
+const known = { ...LISTS.all, ...LISTS.long }
 
 /** By the page's address (PopupPreview.tsx says what can be in it) */
 export function installPopupShell(q: URLSearchParams) {
