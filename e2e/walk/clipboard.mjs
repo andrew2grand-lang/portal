@@ -1,10 +1,11 @@
 /* The clipboard: what's copied here is ready to paste on the other computer, by itself or with
    Send clipboard. The system's own clipboard is filled and read from outside Ithmo, and the
    second computer says what it holds. (Linux: Ithmo has no clipboard there, only the keys.) */
-import { execFile } from 'node:child_process'
-import { copyFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { spawn } from 'node:child_process'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { log } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 import { closesNote, MB, SLOW } from './common.mjs'
 import { closeWindow } from './window.mjs'
@@ -177,17 +178,36 @@ export async function clipboard(t) {
   if (process.platform === 'darwin') {
     // (Chrome says nothing of its own passwords, and macOS only which program is in front when it's asked)
     await check('Copied in Chrome’s own window, and on to Finder at once: it may be a password, and stays here', async () => {
-      await new Promise((done, no) => execFile('open', ['-a', 'Google Chrome', 'about:blank'], (e) => (e ? no(e) : done())))
-      await sleep(5000)
       await goes()
-      for (let i = 0; i < 8; i++) {
-        await sleep(i * 65)
-        const text = `hunter ${i}`
-        await system.copyAndGoOn(text, 'Google Chrome')
-        await sleep(1400)
-        if ((await theirs())?.text === text) throw new Error(`the ${i + 1}. of eight went to the other computer`)
+      // (its program file, with a profile of its own: `open -a` waited for ever for a Chrome that was never opened before)
+      const profile = mkdtempSync(join(tmpdir(), 'ithmo-e2e-chrome-'))
+      const quiet = ['--no-first-run', '--no-default-browser-check', '--use-mock-keychain', `--user-data-dir=${profile}`]
+      const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [...quiet, 'about:blank'], { stdio: 'ignore' })
+      let fault
+      chrome.on('error', (e) => (fault = e))
+      // (Finder is in front when Ithmo looks: that it still names Chrome is what's to be seen here)
+      const named = () => log().split('This copy from Chrome may be a password').length - 1
+      try {
+        await until('Chrome is there', async () => {
+          if (fault) throw fault
+          return (await system.ask('programs')).names.includes('Google Chrome')
+        }, 30_000)
+        await sleep(4000)
+        for (let i = 0; i < 8; i++) {
+          await sleep(i * 65)
+          const [text, before] = [`hunter ${i}`, named()]
+          await system.copyAndGoOn(text, 'Google Chrome')
+          await sleep(1400)
+          if ((await theirs())?.text === text) throw new Error(`the ${i + 1}. of eight went to the other computer`)
+          if (named() !== before + 1) throw new Error(`the ${i + 1}. of eight stayed, but not as one of Chrome’s`)
+        }
+      } finally {
+        chrome.kill()
+        await t.front()
       }
-      await t.front()
+      // …and what's copied elsewhere after that goes as ever
+      await sleep(1000)
+      await goes()
     })
     // The owner's own case: a screenshot on the Desktop, copied in Finder. The first one waits and says so
     await check('A picture on the Desktop: a note says why it waits; Send it now sends it, and the next goes by itself', async () => {
