@@ -149,6 +149,8 @@ pub(super) struct Lane {
     spare: Option<Instant>,
     /// The program on this link has named the one in use: it's the same one.
     kin: Option<LinkId>,
+    /// The name of the link in use, or of the one used last once that has gone.
+    used: Option<LinkName>,
     /// The names of links to it that have closed, the last few.
     past: VecDeque<LinkName>,
     /// Without any link: when it was last heard, how long its answers took at
@@ -362,10 +364,12 @@ impl Node {
             return;
         }
         if !self.leads(&id) {
-            // The one that decides says which link this one takes the place of. (It may have
-            // closed by now: both sides close theirs, and links have no order between them)
-            if link.info().name != about && self.knows(&id, about) {
-                self.lanes.entry(id).or_default().kin = Some(link.id());
+            // The one that decides says which link this one takes the place of: the one in use here.
+            // (It may have closed by now: both sides close theirs, and links have no order between them.
+            // Any other one isn't enough: a second program with the same key can name an earlier one of its own)
+            let lane = self.lanes.entry(id).or_default();
+            if link.info().name != about && lane.used == Some(about) {
+                lane.kin = Some(link.id());
             }
             return;
         }
@@ -485,6 +489,7 @@ impl Node {
         let under_way = self.under_way_with(id);
         let lane = self.lanes.entry(id.clone()).or_default();
         lane.since = Some(Instant::now());
+        lane.used = Some(link.info().name);
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
         (lane.said_deaf, lane.off, lane.dropped, lane.kin) = (false, None, None, None);
         let pressed = std::mem::take(&mut lane.left);
@@ -719,11 +724,12 @@ impl Node {
             && self.store.peer(id).is_some_and(|t| networks::last_met_elsewhere(&t.known, self.networks.place(now)))
     }
 
-    /// Why it isn't there: the network first (what it said last was said on the
-    /// other one), then what it said when it went. That counts until it has
-    /// been seen again.
+    /// Why it isn't there: this computer first (without a network it knows nothing of
+    /// any other), then the network (what it said last was said on the other one),
+    /// then what it said when it went. That counts until it has been seen again.
     pub(super) fn why_away(&self, id: &DeviceId) -> WhyAway {
         match self.said_goodbye(id) {
+            _ if self.offline() => WhyAway::Offline,
             _ if self.on_another_network(id) => WhyAway::OtherNetwork,
             _ if self.lanes.get(id).is_some_and(|l| l.left) => WhyAway::Disconnected,
             Some(ByeWhy::Asleep) => WhyAway::Asleep,
