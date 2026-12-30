@@ -28,6 +28,9 @@ fn write_file(path: &Path, len: usize, seed: u8) {
         x ^= x << 5;
         *b = x as u8;
     }
+    if len >= 32 * MB {
+        std::thread::sleep(Duration::from_secs(12));
+    }
     std::fs::write(path, data).unwrap();
 }
 
@@ -198,18 +201,21 @@ async fn both_computers_waiting_for_each_other_go_earliest_first() {
 /// The two computers of the last test round had clocks 68.7 s apart. Who goes
 /// first doesn't depend on that (Mission 11 §2.5), whichever of them decides
 /// (the one with the smaller id: random here, so each case runs three times).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn who_goes_first_doesnt_depend_on_the_clocks() {
+///
+/// Each pair has a thread of its own: writing its large file blocks it, and on one runtime for all of them four
+/// that wrote kept the other two from moving at all (red three times on GitHub's Windows, and a riddle until then).
+#[test]
+fn who_goes_first_doesnt_depend_on_the_clocks() {
     let apart = Duration::from_millis(68_700);
     let runs = (0..6).map(|n| {
-        tokio::spawn(if n % 2 == 0 {
-            earliest_goes_first(apart, Duration::ZERO)
-        } else {
-            earliest_goes_first(Duration::ZERO, apart)
+        let (mac, pc) = if n % 2 == 0 { (apart, Duration::ZERO) } else { (Duration::ZERO, apart) };
+        std::thread::spawn(move || {
+            let own = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            own.block_on(earliest_goes_first(mac, pc));
         })
     });
     for run in runs.collect::<Vec<_>>() {
-        run.await.unwrap();
+        run.join().unwrap();
     }
 }
 
