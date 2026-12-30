@@ -620,8 +620,10 @@ async fn a_copy_made_in_a_password_app_is_private() {
     }
     let logs = mac.drain_logs();
     assert!(logs.iter().any(|l| l.contains("“Passwords” marked this copy as private")), "{logs:#?}");
-    // Another app in front: syncs as usual.
+    // Another app in front: syncs as usual. (Who was in front in the last half second counts, too: nobody comes from a
+    // password app and has marked and copied something else within that)
     mac_clip.set_source_app(Some("com.apple.TextEdit"));
+    tokio::time::sleep(Duration::from_millis(600)).await;
     mac_clip.copy(text("a shopping list"));
     arrives(&pc_clip, holds(&text("a shopping list"))).await;
 }
@@ -689,6 +691,8 @@ async fn links_and_what_is_copied_from_web_pages_go_as_before() {
         ("Notion.exe", Some("https:"), "a note"),
     ] {
         mac_clip.set_source_app(Some(app));
+        // (the app before it counts for half a second more)
+        tokio::time::sleep(Duration::from_millis(600)).await;
         mac_clip.copy_from_page(text(what), page);
         arrives(&pc_clip, holds(&text(what))).await;
     }
