@@ -91,8 +91,30 @@ All seven were right. Red first, on the code as it was: 52205107542 and, for 6 a
 
 How point 7 was read: "the key is there as soon as there's a rest" holds once it says that it's taking its time. Before that nothing changes: a cloud that answers shows no such key.
 
+## The review of the whole (30 Dec, 3.1 to 3.8)
+
+3.1 to 3.7 were right. Red first, on the code as it was: 52768227403; 3.5 with enough files 52768949608 (1.1 s where 0.25 are allowed); the list after list 52770611823. Green on Linux and Windows: 52768692989, 52768697790 (`lib cloud join nothing_lost put_away resume received next proto`), 52768963543, 52768968570 (`lib`), 52770625854, 52770630658 (`evil_peer`).
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 3.1 after a Pause the cloud's step stays for the whole send | The step is forgotten with the list, when the send runs again, on both sides. Found with it: the pause would have been taken off twice from how long it took | `cloud`: `whats_here_after_a_pause_is_sent_without_a_word_of_the_cloud`, paused here and there; with the real beta.4 and beta.5: `old_version`, `a_pause_until_the_cloud_is_through_with_an_older_version` (52771406227, both green; not seen red with them) |
+| 3.2 a drop as a cloud file joins | What's missing of the send itself goes first and waits for nothing; then the joined ones are waited for, and nobody is asked about them | `cloud`: `a_drop_as_one_from_the_cloud_joins_holds_up_nothing` |
+| 3.3 memory | Lists only once it has begun (the sender says its list again then); at most 65,536 things, things that were on earlier lists, and numbers taken off (an offer has no limit of its own but the 4 MiB of a message, which is about that many); names only if they were offered; sums that never wrap. Also: more files left out than were offered end the transfer, since each was kept with its name | `evil_peer`: seven new cases, one for each |
+| 3.4 threads | At most 64 at once | `cloud`: `never_more_than_64_are_asked_for_at_once` |
+| 3.5 the window's view of many added files | A set first | `xfer.rs`: `many_that_joined_are_told_in_no_time`, 30,000 of them |
+| 3.6 `make_room` | It asks first whether anything's missing | By reading: one line moved. It has no test of its own; those of the kept transfers are green |
+| 3.7 a name in the made-up core | "House plan.pdf"; no test looked for the old one | `Done.test.tsx`, `overlap`: unchanged |
+| 3.8 Google Drive on Windows | To know, see below; no code changed | |
+
+**3.8, to know:** Microsoft says what the three attributes mean (offline; recall on open; recall on data access) and that a program that syncs with Windows' own cloud files sets them. Google's pages say only that streamed files are kept in the cloud and fetched when they're opened, on a drive of their own (usually G:); they say nothing about attributes. One measurement by somebody else: on that drive (it says FAT32) a file marked "Online only" had none of the three, just like one that was there; its author adds that Google's cache may still have held it. So most likely Ithmo doesn't know them as cloud files on Windows: no line before sending, no step, and each is read slowly when its turn comes, as in beta.5. Nothing is lost by it. Not tried on a real computer. Sources: learn.microsoft.com/windows/win32/fileio/file-attribute-constants; support.google.com/drive/answer/13401938 and /16631477; github.com/randyjreid/gramps-agent-data-entry/issues/365.
+
+Seen, and left as it was (not in the decisions): a computer that asks again and again to take something off is answered with the whole list each time. The list is this computer's own, at most 256 answers wait on a connection, and what doesn't fit is dropped.
+
 ## Red checks, and what they were
 
+- **`check` 52774889387** (the last state of the last round, with `mission-12-all` at 7e140e8e): green, all ten jobs: Clippy, both systems, and the long outages beside the real beta.4 and beta.5.
+- **`check` 52771406227** (the state before it, replaced by the next one before beta.5's ten gigabytes were through): Clippy, a needless `mut` in `evil_peer.rs`: mine, mended. `shelf`, `a_key_that_cant_be_read_for_a_moment_costs_nothing`, once on Windows: the draft came back empty where the key was locked for 0.3 s. Nothing of my lane touches it (lane 5's). Five times over on Windows it passed (52774894691), and in the next whole check, too.
+- **The walk of that state** (e2e 52771411548, Linux and Windows, from welcome to taken-and-gone): every check passes; red only for the keys of the parts that weren't walked.
 - **The walk of 5836b61** (e2e 52154110597, both systems): "History: × and the right mouse button": nobody's code. Only some parts were walked, `history` without `recent`, and `seventh.txt` is sent in `recent`. Written down in `e2e/smoke.mjs`.
 - **The walk of all six items** (e2e 52168503281, Linux): "Devices: incoming files": the test's, as I read it: it looks 150 ms after pressing the gear and presses again if the page is still the old one, and the second press closes Settings; the picture shows the app in order, with Settings closed. Read from the code and the picture, not repeated. Mended in `e2e/lib/trip.mjs`. Every check of items 15, 16, 17, 7 and 8 passed there. Windows was cancelled.
 - **`the_shelf_goes_both_ways_and_the_lock_with_it`** (`old_version`, this Mac): red once ("timed out waiting for paired") while this Mac was very busy, green in the five rounds beside it. Not looked into further.
@@ -111,6 +133,7 @@ How point 7 was read: "the key is there as soon as there's a rest" holds once it
 
 ## For the next one who carries on
 
+- Runs of this lane are made on `mission-12-files-runs`, which begins at `mission-12-files`.
 - With so many at once a folder that's picked (Choose a folder…) still takes them along, in a folder of their own there: that key isn't one of the pictures.
 - **In the smallest window (420 x 560) one case still scrolls:** a computer's very first delivery, more than fifty, and some of them missing. The folder bar is under the fold there; everything else fits.
 - Added files that wait for a cloud that never answers: the line says so, and × takes them off; Send the rest is only there before the send begins.
