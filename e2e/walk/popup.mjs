@@ -608,7 +608,11 @@ export async function popup(t) {
     const [now, bar] = [await d.pop(), await system.bar()]
     const above = bar - (now.box.y + now.box.h)
     t.checks.note(`the ${win ? 'taskbar' : 'Dock'} is out, its upper edge at ${bar} (first seen at ${top}): the pop-up’s lower edge is ${above.toFixed(1)} above it`)
-    if (Math.abs(above - ABOVE * now.scale) > (win ? 2 : 8)) throw new Error(`it’s ${above.toFixed(1)} above it, not ${ABOVE}`)
+    // (A Dock with many programs in it makes its icons smaller than they're set to be, and nobody hears of that: on
+    // GitHub's small screen it was 8 points lower than Ithmo reckons, and 10 with one program more. Never too near)
+    const [near, far] = win ? [2, 2] : [8, 20]
+    const off = above - ABOVE * now.scale
+    if (off < -near || off > far) throw new Error(`it’s ${above.toFixed(1)} above it, not ${ABOVE}`)
     await d.move({ x: screen.x + 300, y: screen.y + 300 })
     await until('it’s down again, above the screen’s edge', async () => o.stands(await d.pop(), bottom), 6000)
     await d.undisturbed()
