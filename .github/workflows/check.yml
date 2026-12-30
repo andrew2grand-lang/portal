@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: ['db9f2c8aa2c1cfcbe5d2b0f2edae31da7b8492a5', '35a64a848159f1402d1dbea846d53649d4417fc5']
+        of: ['80f403dabd7e15d7d2c3cb138736091692590103']
         row: [1, 2]
     runs-on: windows-latest
     timeout-minutes: 30
