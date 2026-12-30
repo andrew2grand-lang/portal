@@ -5,11 +5,11 @@
 Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
 Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
 
-**Stopped from 19:50 to 20:41 on 27 Dec, and from 23:22 to 01:40 on 28 Dec (the usage limit); going on since.**
+**Stopped from 19:50 to 20:41 on 27 Dec, and from 23:22 to 01:40 on 28 Dec (the usage limit), and from 06:31 on 28 Dec to 14:50 on 30 Dec (the owner's pause); going on since.**
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**PAUSED on 28 Dec, 06:31, as the owner asked: the five lanes have finished their points, everything is saved, and the review of the whole hasn't begun. Go on when he says so.** Nothing runs on this Mac, no helper is at work, no run on GitHub is open or unread.
+**The owner, 30 Dec, 14:50: "Finish off the mission now please."** Going on since with the end of the brief (§6). The review of the whole is under way: four fresh helpers, a part each (Stage 1, Stage 2, Stages 3 and 4, the whole change as code); their tables and notes come into `docs/design-refs-12/work/final/` (git-ignored, this Mac). The core and the Mac's core on `56c68b2d`: 52763554016, 52763558632; the contact sheets: 52763563258.
 
 **The way back in:**
 
