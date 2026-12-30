@@ -1,5 +1,7 @@
 /** A name's letters as a person counts them: an accent or an emoji of several parts is one */
 export function letters(name: string): string[] {
+  // (nearly every name: with the letters of an English keyboard only, one is one. A grid of files asks for all it shows)
+  if (/^[\x20-\x7e]*$/.test(name)) return [...name]
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name)].map((x) => x.segment)
   return [...name]
 }

@@ -27,7 +27,7 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { shownTargets, targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useLargePicture } from './useLargePicture'
 import { useMore } from './useMore'
@@ -206,19 +206,13 @@ const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, fr
       </button>
     </>
   )
-  // a folder is a name, whole: a dot in it isn't an ending
-  const nameParts = item.kind === 'folder' ? { base: item.name, ext: '' } : splitExtension(item.name)
   const inner = (
     <>
       <div className={g.tileWrap} data-thumb={wantsPicture ? item.path : undefined}>
         {body}
       </div>
-      {/* A long name ends in "…" on purpose, before its ending (".jpg"); the full path is its title */}
-      <span className={g.name} title={item.path}>
-        {/* the part that gives way is the one marked as ending in "…" on purpose */}
-        <span className={g.nameBase} data-ellipsis="">{nameParts.base}</span>
-        {nameParts.ext && <span className={g.nameExt}>{nameParts.ext}</span>}
-      </span>
+      {/* Shortened in its middle, as every name is ("photo….jpg" had four dots); the full path is its title */}
+      <FileName className={g.name} name={item.name} title={item.path} />
     </>
   )
   return (
@@ -433,7 +427,14 @@ export function ReadyGrid() {
     </div>
   )
   const send = paired.length ? (
-    <Key variant="ink" lit grey={!to.length && !busy.length} disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+    <Key
+      variant="ink"
+      lit
+      grey={!to.length && !busy.length}
+      disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)}
+      aria-label={target ? `${words.verb} ${target.text}` : undefined}
+      onClick={() => dispatch({ type: 'sendQueue' })}
+    >
       <span className={g.sendTo}>
         <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
         {words.verb}
@@ -443,7 +444,7 @@ export function ReadyGrid() {
           ) : (
             <>
               <Computer weight="regular" aria-hidden className={g.sendIcon} />
-              {target.text}
+              <FileName className={g.sendName} name={target.text} before={8} />
             </>
           ))}
       </span>

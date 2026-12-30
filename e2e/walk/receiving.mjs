@@ -146,11 +146,11 @@ export async function receiving(t) {
 
   await check('Receiving: about this speed, and a report from there', async () => {
     await start()
-    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has('Report it'))
     await page.key('Escape')
-    await until('Esc closes it', async () => !(await page.has(/^Seems far too slow/)))
-    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
-    await opensReport(t, /^Seems far too slow/, WAS_SLOW)
+    await until('Esc closes it', async () => !(await page.has('Report it')))
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has('Report it'))
+    await opensReport(t, 'Report it', WAS_SLOW)
     await closesReport(t)
   })
   await check('Receiving: Pause, then Resume', async () => {

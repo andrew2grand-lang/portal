@@ -4,7 +4,8 @@ import { APP_NAME } from '../platform'
 import type { Link } from './types'
 
 export const SPEED_TITLE = 'About this speed'
-export const SPEED_REPORT = 'Seems far too slow? Report it'
+export const SPEED_ASKS = 'Seems far too slow?'
+export const SPEED_REPORT = 'Report it'
 
 export function speedNote(link: Link): string {
   const what = link === 'wifi' ? 'Wi-Fi' : 'network'

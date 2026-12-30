@@ -2,7 +2,7 @@
    affected by your router, or by how much traffic is on your system, not our app… even
    though there might be a chance, and in that case then report a bug." */
 import { describe, expect, it } from 'vitest'
-import { SPEED_REPORT, SPEED_TITLE, notePlace, speedNote } from './speedNote'
+import { SPEED_ASKS, SPEED_REPORT, SPEED_TITLE, notePlace, speedNote } from './speedNote'
 
 describe('the speed note', () => {
   it('says what the speed depends on, and that Ithmo sends as fast as the network allows', () => {
@@ -16,7 +16,8 @@ describe('the speed note', () => {
     for (const l of ['wifi', 'ethernet', 'cable', 'other'] as const) expect(speedNote(l)).toMatch(/Ithmo sends as fast as your network allows\.$/)
   })
   it('keeps a way to report a speed that seems far too slow', () => {
-    expect(SPEED_REPORT).toBe('Seems far too slow? Report it')
+    // (the question is words, and what's pressed has no question mark: Mission 12, item 41)
+    expect([SPEED_ASKS, SPEED_REPORT]).toEqual(['Seems far too slow?', 'Report it'])
   })
   it('never says “device”', () => {
     expect(speedNote('wifi')).not.toMatch(/device/i)

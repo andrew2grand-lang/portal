@@ -301,16 +301,6 @@
   text-align: center;
   white-space: nowrap;
 }
-/* The name gives way first ("black-noisy-backgro….jpg"), its ending never */
-.nameBase {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nameExt {
-  flex: none;
-}
-
 /* The × on a tile's top-right corner: where the pointer is, else on the current tile (Delete does the
    same); one at a time. While keys are used it's the current tile's, wherever the pointer lies.
    Always in the layout, only its opacity changes. */
@@ -454,6 +444,10 @@
 .sendArrow {
   margin-right: 2px;
 }
+/* (a key's line is as high as its letters: where the name is cut, the foot of a g would be, too) */
+.sendName {
+  line-height: 1.4;
+}
 /* The smallest windows: "Send to [computer] Desk PC" beside Clear needs the room the arrow takes */
 @media (max-width: 460px) {
   .sendArrow {
@@ -546,23 +540,35 @@
   text-align: center;
 }
 .wideFoot {
+  --row: var(--ready-wide-keys);
+  --share: calc((var(--row) - 10px) / 2.7);
   display: flex;
   flex: none;
   gap: 10px;
   width: fit-content;
-  min-width: var(--ready-wide-keys);
-  max-width: calc(100% - 2 * var(--stage-pad));
+  max-width: min(100% - 2 * var(--stage-pad), var(--column));
   margin-top: var(--ready-wide-keys-gap);
 }
-.wideFoot > * {
-  flex: 1 1 0;
-  min-width: max-content;
+/* …with Add among them */
+.pane:is([data-wide='one'], [data-wide='scrolls']) > .wideFoot {
+  --share: calc((var(--row) - 20px) / 3.7);
 }
-.wideFoot > :last-child {
-  flex-grow: 1.7;
+.wideFoot > * {
+  flex: none;
+  width: var(--share);
 }
 .wideFoot > [data-add-menu] > button {
   width: 100%;
+}
+/* Send is 1.7 times as wide, and wider with a longer name on it. The others keep their size: once the row is as wide
+   as it may be, the name is cut in its middle */
+.pane > .wideFoot > :last-child {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: calc(1.7 * var(--share));
+}
+.pane > .wideFoot > :last-child span {
+  min-width: 0;
 }
 
 /* One thing: the picture stands over its words */
@@ -593,7 +599,7 @@
   margin-top: 6px;
 }
 .pane[data-wide='one'] > .wideFoot {
-  min-width: var(--ready-one-keys);
+  --row: var(--ready-one-keys);
   margin-top: var(--ready-one-keys-gap);
 }
 

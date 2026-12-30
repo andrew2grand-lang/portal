@@ -479,6 +479,62 @@ for (const os of oses) {
       await page.close()
     }
 
+    // What the Send key says stands inside it, whatever the other computer is called (the review of the whole: from 15
+    // letters on the words ran over its edges). A longer name makes the key wider; once the row is as wide as the card
+    // lets it be, the name is cut in its middle, and its end stays
+    {
+      const page = await browser.newPage({ viewport: { width: 1274, height: 841 }, colorScheme: theme })
+      const NAMES = ['Desk PC', 'DESKTOP-4F7K2QX', 'Kitchen MacBook Air', 'Kitchen MacBook Pro 14', 'The long name somebody gave the iMac in the study upstairs']
+      for (const pick of ['one', 'mixed', '60']) {
+        const usual = {}
+        for (const name of NAMES) {
+          const add = await open(page, `mock=online&os=${os}&pick=${pick}&devices=1&peer=${encodeURIComponent(name)}`)
+          await add.click()
+          await page.locator('[data-index="0"]').waitFor()
+          await page.waitForTimeout(900)
+          for (const [w, h] of [[900, 800], [1274, 841], [1600, 900]]) {
+            await page.setViewportSize({ width: w, height: h })
+            await page.waitForTimeout(250)
+            const now = await page.evaluate(() => {
+              const row = document.querySelector('[class*="wideFoot"]')
+              const keys = [...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect())
+              const send = [...row.querySelectorAll('button')].at(-1)
+              const key = send.getBoundingClientRect()
+              const rects = [...send.querySelectorAll('svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width)
+              const walk = document.createTreeWalker(send, NodeFilter.SHOW_TEXT)
+              for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+                const range = document.createRange()
+                range.selectNodeContents(n)
+                rects.push((n.parentElement.closest('[data-ellipsis]') ?? range).getBoundingClientRect())
+              }
+              const head = send.querySelector('[data-ellipsis]')
+              const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
+              const round = (n) => Math.round(n * 10) / 10
+              return {
+                says: send.getAttribute('aria-label') ?? send.textContent.trim(),
+                inside: [round(Math.min(...rects.map((r) => r.left)) - key.left), round(key.right - Math.max(...rects.map((r) => r.right)))],
+                others: keys.slice(0, -1).map((k) => round(k.width)),
+                send: round(key.width),
+                cut: !!head && head.scrollWidth > head.clientWidth + 1,
+                row: round(keys.at(-1).right - keys[0].left),
+                beside: round((card.width - (keys.at(-1).right - keys[0].left)) / 2),
+              }
+            })
+            usual[w] ??= now
+            const why = []
+            if (now.says !== `Send to ${name}`) why.push(`it’s called “${now.says}”`)
+            if (Math.min(...now.inside) < 15) why.push('its words come too close to its edge, or go over it')
+            if (now.others.join() !== usual[w].others.join()) why.push('the other keys change their size')
+            if (now.send < usual[w].send - 0.5) why.push('it’s narrower than with a short name')
+            if (now.beside < 23.5) why.push('the row goes too near to the card’s edge')
+            if (now.cut && now.beside > 25 && now.row < 719) why.push('the name is cut though there’s room')
+            check({ ...at, size: `${w}×${h}` }, `Send to a computer with ${name.length} letters, ${pick === 'one' ? 'one thing' : pick === 'mixed' ? 'six' : 'sixty'}: the words stand inside the key`, !why.length, `${why.join('; ')} ${JSON.stringify(now)}`)
+          }
+        }
+      }
+      await page.close()
+    }
+
     // 6 to 9: the wide window
     for (const [w, h] of [[1082, 780], [1274, 841], [1440, 900], [1919, 1065]]) {
       const here = { ...at, size: `${w}×${h}` }

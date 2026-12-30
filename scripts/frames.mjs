@@ -440,7 +440,7 @@ const CASES = [
   ['report', 'sending&long=1&devices=2', async (t) => {
     const open = async (say) => {
       await t.change('“speed” opens', () => key(t.page, 'About this speed').click(), { expects: popover('speed'), stays: true })
-      await t.change(say, () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: popover('speed'), stays: true })
+      await t.change(say, () => key(t.page, 'Report it').click(), { expects: report, gone: popover('speed'), stays: true })
     }
     await open('“report” opens')
     await t.change('“report” closes', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
@@ -452,7 +452,7 @@ const CASES = [
   // A click beside it takes nothing away that somebody wrote
   ['report-keyboard', 'sending&long=1&devices=2', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     same('it opens on', await focused(t), 'What happened?')
     const box = t.page.getByRole('textbox', { name: 'What happened?' })
@@ -511,7 +511,7 @@ const CASES = [
   // A picture of the problem, dropped on it: that's not for the other computer
   ['report-drop', 'sending&long=1&devices=2', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     await t.change('a drop on the report', () => addFiles(t), { expects: report, stays: true })
     await t.page.waitForTimeout(700)
@@ -522,7 +522,7 @@ const CASES = [
   // A long log takes a moment: the key says so. Closed meanwhile, a note says where it is
   ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
     same('the key says', await focused(t), 'Saving…')
@@ -555,7 +555,7 @@ const CASES = [
     await noteComes(t, 'clipboard')
     await key(t.page, 'About this speed').click()
     await t.still()
-    await t.change('the report', () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
+    await t.change('the report', () => key(t.page, 'Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
     await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => noteComes(t, 'clipboard')), { expects: note('clipboard'), gone: report, stays: true })
   }],
   // The other ways in: the screen under it is still the one it was

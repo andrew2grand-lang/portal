@@ -646,7 +646,7 @@ pub enum Outdated {
     /// This computer: "Update this computer to use Ithmo with <device>."
     #[serde(rename = "self")]
     ThisComputer,
-    /// The other one: "<device> needs an update to work with this one."
+    /// The other one: "Update Ithmo on <device>: Settings, then Check for updates."
     #[serde(rename = "peer")]
     Peer,
     /// Neither (the same version): "<device> isn't compatible with this version."

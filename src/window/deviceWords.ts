@@ -110,7 +110,7 @@ export function versionAdvice(who: string[], outdated: Peer['outdated']): string
   const many = who.length > 1
   if (outdated === 'self') return `Update this computer to use ${APP_NAME} with ${names(who)}.`
   if (outdated === 'neither') return `${names(who)} ${many ? 'aren’t' : 'isn’t'} compatible with this version.`
-  return `${names(who)} ${many ? 'need' : 'needs'} an update to work with this one.`
+  return `Update ${APP_NAME} on ${names(who)}: Settings, then Check for updates.`
 }
 
 /** Laptop or desktop, for a computer's icon (Mission 09 §2.3): what it says it

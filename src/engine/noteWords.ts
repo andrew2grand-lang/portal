@@ -5,9 +5,9 @@
 import { APP_NAME } from '../platform'
 import { goTo, revealLabel } from '../window/stage/where'
 import type { DeviceId } from './ids'
-import type { Action, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
+import type { Action, Missed, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
 import { targets } from './views'
-import { names } from './words'
+import { itemCount, names } from './words'
 
 /** A note's words, before it has a number */
 export type NoteWords = Omit<Note, 'id'>
@@ -335,18 +335,24 @@ export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', ic
 
 /** A delivery is done while another transfer, or a list that's to be sent, has the screen: "3 items arrived" (Mission
     12, item 10). Show brings Received up, with all it has to say and to ask */
-export function arrivedNote({ payload, peer }: Session, w: World): NoteWords {
-  const n = payload.items.length
+export function arrivedNote({ payload, peer, missed }: Session, w: World): NoteWords {
+  const n = itemCount(payload)
   const [first] = payload.items
   const from = w.peers.find((p) => p.id === peer)?.name
   return {
     kind: 'arrived',
     icon: first && n === 1 && first.kind === 'folder' ? 'folder' : 'file',
-    title: n === 1 && first ? { name: first.name, words: 'arrived' } : { words: `${n} items arrived` },
-    line: from ? `From ${from}` : '',
+    title: missed ? { words: `${missed.of - missed.files} of ${missed.of} arrived` } : n === 1 && first ? { name: first.name, words: 'arrived' } : { words: `${n} items arrived` },
+    line: missed ? didntCome(missed) : from ? `From ${from}` : '',
     keys: [{ ...key('Show', { type: 'showReceived' }), main: true }],
     failed: false,
   }
+}
+
+/** "2 didn’t come: IMG_2042.heic and 1 more": the pop-up's words for it (news.rs, `Part`) */
+function didntCome({ files, items }: Missed): string {
+  const name = items[0]?.path.split('/').at(-1)
+  return `${files} didn’t come${name ? `: ${name}` : ''}${name && files > 1 ? ` and ${files - 1} more` : ''}`
 }
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */

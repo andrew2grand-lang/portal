@@ -104,6 +104,9 @@ const CASES = [
     await rows.first().waitFor()
     const count = await rows.count()
     const [clear, red] = [key(page, 'Clear all'), key(page, 'Clear all: press again')]
+    const [a, b] = [await clear.boundingBox(), await page.locator('[data-stage-view="history"]').getByRole('button', { name: 'Close', exact: true }).boundingBox()]
+    const apart = Math.round(b.x - a.x - a.width)
+    if (apart !== 8) no(`it’s ${apart} px from the ×, not 8`)
     const keeps = async (what) => {
       if ((await rows.count()) !== count || (await told(page, 'portal_history_remove')).length) no(`${what} clears it`)
     }

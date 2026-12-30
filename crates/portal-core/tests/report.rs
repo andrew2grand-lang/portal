@@ -341,6 +341,7 @@ fn a_name_never_cuts_an_address_or_a_number_in_two() {
         "link Connected to studio.local over Wi-Fi ([2001:db8:cafe:77:aa01:bb02:cc03:dd04]:47920, dialled)",
         "sent Sent 2 files (1.8 GB) to studio.local (in 22.4 s, 10.0 MB/s)",
         "refuse studio.local needs an update to work with this one. (from 203.0.113.12:50111, protocol 5, version 0.6.0-beta.5)",
+        "refuse Update Ithmo on studio.local: Settings, then Check for updates. (from 203.0.113.12:50111, protocol 5, version 0.6.0-beta.5)",
         "error studio.local reported a problem (Protocol: studio.local says cafe from 10.0.1.12)",
     ]
     .map(|m| line("portal", m))
@@ -357,6 +358,7 @@ fn a_name_never_cuts_an_address_or_a_number_in_two() {
             "Connected to Computer A over Wi-Fi (address 2:47920, dialled)",
             "Sent 2 files (1.8 GB) to Computer A (in 22.4 s, 10.0 MB/s)",
             "Computer A needs an update to work with this one. (from address 3:50111, protocol 5, version 0.6.0-beta.5)",
+            "Update Ithmo on Computer A: Settings, then Check for updates. (from address 3:50111, protocol 5, version 0.6.0-beta.5)",
             // (a name that is an address is a name all the same)
             "Computer A reported a problem (Protocol: Computer A says folder 5 from address 1)",
         ]

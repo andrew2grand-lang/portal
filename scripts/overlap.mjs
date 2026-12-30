@@ -12,6 +12,7 @@
 //   - no text is cut off: by an ancestor that clips without scrolling, by the
 //     window's edge, or by an ellipsis or line clamp that hides part of it.
 //     (Text below the fold of a scrolling area isn't cut off: it scrolls.);
+//   - what a key at a screen's foot says stands inside it;
 //   - no hole: an empty area over a third of the card (hole.mjs), on a screen
 //     that has something to fill it (MAY_BE_EMPTY lists the ones that haven't).
 //     What stands in the middle, with as much room on both sides, leaves none.
@@ -153,7 +154,7 @@ const helpOn = (topic) => async (p) => {
 const speedNote = (p) => pick(p, 'About this speed')
 const report = async (p) => {
   await speedNote(p)
-  await pick(p, 'Seems far too slow? Report it')
+  await pick(p, 'Report it')
 }
 // [name, query, optional interaction, { alone: with one other computer only }]: every state the window can be in
 // (with more of them Send goes to the others, and there's no page about the one that doesn't fit)
@@ -347,6 +348,18 @@ const CASES = [
     },
     { sizes: WIDE_ONES, devices: [1, 2, 3, 5] },
   ]),
+  // …and Send with an ordinary long name on it, and with a very long one (the review of the whole)
+  ...['one', 'mixed', 60].flatMap((pick_) =>
+    ['Kitchen MacBook Air', 'The long name somebody gave the iMac in the study upstairs'].map((name) => [
+      `wide-${pick_ === 'one' ? 1 : pick_ === 'mixed' ? 6 : pick_}-name-${name.length}`,
+      `online&pick=${pick_}&peer=${encodeURIComponent(name)}`,
+      async (p) => {
+        await pick(p, 'Add files')
+        await p.waitForTimeout(2600)
+      },
+      { sizes: WIDE_ONES, devices: [1] },
+    ]),
+  ),
   // Nobody reachable: one row, "+3 more", the Waiting card under it, Send greyed
   ['ready-nobody', 'offline&pick=mixed', async (p) => {
     await pick(p, 'Add files')
@@ -893,6 +906,11 @@ function measure() {
         }
       }
     }
+  }
+  // Out of its key: what a key at a screen's foot says stands inside it, with some space (a link there has no cap)
+  for (const run of runs) {
+    const key = run.el.closest('[data-main-keys] button[data-variant]')?.getBoundingClientRect()
+    if (key && run.rects.some((r) => r.left < key.left + 6 || r.right > key.right - 6)) problems.push(`out of its key: ${run.label}`)
   }
   // Cut off: by a clipping (not scrolling) ancestor, the window, an ellipsis or a clamp
   const vw = document.documentElement.clientWidth

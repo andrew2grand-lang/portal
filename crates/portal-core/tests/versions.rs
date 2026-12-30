@@ -36,7 +36,7 @@ fn old_hello(proto: u32, id: portal_core::model::DeviceId, name: &str) -> Hello 
 #[test]
 fn the_advice_says_on_each_side_which_computer_to_update() {
     assert_eq!(PROTOCOL_VERSION, 6, "Mission 08 speaks protocol 6");
-    assert_eq!(update_advice("Desk PC", Behind::Them), "Desk PC needs an update to work with this one.");
+    assert_eq!(update_advice("Desk PC", Behind::Them), "Update Ithmo on Desk PC: Settings, then Check for updates.");
     assert_eq!(update_advice("My MacBook Neo", Behind::Me), "Update this computer to use Ithmo with My MacBook Neo.");
     assert_eq!(update_advice("Desk PC", Behind::Neither), "Desk PC isn’t compatible with this version.");
 }
@@ -117,7 +117,7 @@ async fn the_older_computer_says_to_update_itself_and_the_newer_says_to_update_t
 async fn the_newer_computer_says_the_older_one_needs_updating() {
     let (mut air, mut neo) = mismatched(false).await;
     let err = air.core.connect(&neo.addr()).await.unwrap_err();
-    assert_eq!(err, "My MacBook Neo needs an update to work with this one.");
+    assert_eq!(err, "Update Ithmo on My MacBook Neo: Settings, then Check for updates.");
 
     let a = air.wait_for("the Air marks the Neo", |s| the_peer(s, "My MacBook Neo").incompatible.is_some()).await;
     let p = the_peer(&a, "My MacBook Neo");
@@ -146,7 +146,7 @@ async fn connecting_to_an_old_app_says_to_update_it() {
     });
 
     let err = mac.core.connect(&addr.to_string()).await.unwrap_err();
-    assert_eq!(err, "Old PC needs an update to work with this one.");
+    assert_eq!(err, "Update Ithmo on Old PC: Settings, then Check for updates.");
 }
 
 /// Mission 09 §9.2: the same app version on both and still no common
@@ -187,7 +187,7 @@ async fn a_computer_that_sends_no_version_is_the_one_to_update() {
         let _ = link::handshake(tls, false, hello, tx).await;
     });
     let err = mac.core.connect(&addr.to_string()).await.unwrap_err();
-    assert_eq!(err, "Odd PC needs an update to work with this one.");
+    assert_eq!(err, "Update Ithmo on Odd PC: Settings, then Check for updates.");
 }
 
 /// A paired computer comes back running SeamDrop 0.3 (protocol 2): it shows
