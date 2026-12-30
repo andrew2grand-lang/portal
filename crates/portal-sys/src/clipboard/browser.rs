@@ -88,7 +88,7 @@ const OWN_PAGE: &str = "copied on the browser’s own page";
 const NO_PAGE: &str = "copied in the browser’s own window";
 const NO_APP: &str = "copied before Ithmo looked";
 /// A browser that names its pages, but not for everything that's copied from one.
-const UNSAID: &str = "copied where the browser names no page";
+const UNSAID: &str = "copied where no page is named";
 /// Without words: a browser's own picture (Edge's Web capture). A password is none.
 const PICTURE: &str = "a picture that isn’t from a web page";
 
@@ -428,7 +428,7 @@ mod tests {
         for (app, page, text, marker) in [
             (EDGE, None, None, "a picture that isn’t from a web page"),
             (EDGE, Some("edge:"), None, "a picture that isn’t from a web page, edge:"),
-            (Some("firefox.exe"), None, PASSWORD, "copied where the browser names no page"),
+            (Some("firefox.exe"), None, PASSWORD, "copied where no page is named"),
         ] {
             let held = held_back(app, page, text).unwrap();
             assert_eq!(held, marker);

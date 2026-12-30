@@ -1142,8 +1142,8 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
-    /// Where the last deliveries are that have left the list, newest first: the pop-up can still speak of
-    /// one when the next from the same computer has taken its place.
+    /// Where the last deliveries are whose place on the list a newer one has taken, newest first: the pop-up
+    /// can still speak of them.
     lately: VecDeque<(TransferId, Vec<PathBuf>)>,
     /// Transfers that nobody on the other computer knew any more, and since when they stood still:
     /// what there is of them is kept for a day (`resume::not_known_there`).

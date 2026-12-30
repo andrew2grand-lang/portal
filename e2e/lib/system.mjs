@@ -236,6 +236,8 @@ async function macos(first) {
       return { ...c, files: real(c.files) }
     },
     copy: (what) => ask('copy', what),
+    /** Copied in a browser's own window (it has to be running), and on to Finder within a tenth of a second */
+    copyAndGoOn: (text, from) => ask('copy and go on', { text, from, to: 'Finder' }),
     folders: async () => (await ask('folders')).folders,
     selected: async () => real((await ask('folders')).selected),
     closeFolders: () => ask('close folders'),

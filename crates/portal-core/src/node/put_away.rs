@@ -456,14 +456,19 @@ impl Node {
         }
     }
 
-    /// Its screen is gone. If its things are on their way somewhere, they still
-    /// end where they were pressed to last.
-    pub(super) fn left_screen(&mut self, t: Transfer) {
-        self.done_with(&t);
+    /// A newer one takes the place of this on the list. Nobody has put it away, and the pop-up can still speak of it.
+    pub(super) fn made_way(&mut self, t: Transfer) {
         if t.dir == Direction::In && t.phase == TransferPhase::Done {
             self.lately.push_front((t.tid, t.saved_in_all()));
             self.lately.truncate(LATELY);
         }
+        self.left_screen(t);
+    }
+
+    /// Its screen is gone. If its things are on their way somewhere, they still
+    /// end where they were pressed to last.
+    pub(super) fn left_screen(&mut self, t: Transfer) {
+        self.done_with(&t);
         if let Some(p) = t.put_away.filter(|p| p.moving.is_some()) {
             self.leaving.insert(t.tid, p);
         }

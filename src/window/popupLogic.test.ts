@@ -217,6 +217,8 @@ describe('how wide it is', () => {
       expect(fit(`It was paused for too long, so ${PC} removed it`, [PC], 60)).toMatch(/^It was paused for too long, so DESKTOP-4.*…om-3 removed it$/)
       const MAC = 'Marketing Department Second Floor Laptop'
       expect(fit(`${MAC} isn’t connected right now`, [MAC], 40)).toMatch(/^Marketing.*…ptop isn’t connected right now$/)
+      // (no gap beside the dots)
+      expect(fit(`${MAC} Pro isn’t connected right now`, [`${MAC} Pro`], 40)).toMatch(/^Marketing\S*( \S+)*…Pro isn’t connected right now$/)
     })
     it('what stands in quotes is a name, too, and a file keeps its type', () => {
       expect(fit('“Microsoft Remote Desktop Connection Manager” marks copies as private', [], 44)).toMatch(/^“Microsoft.*…ager” marks copies as private$/)

@@ -677,12 +677,12 @@ impl Node {
         }
         while let Some(i) = self.transfers.iter().position(|x| !x.active() && x.peer == peer) {
             let replaced = self.transfers.remove(i);
-            self.left_screen(replaced);
+            self.made_way(replaced);
         }
         while self.transfers.iter().filter(|x| !x.active()).count() >= KEEP_FINISHED {
             let Some(i) = self.transfers.iter().position(|x| !x.active()) else { break };
             let oldest = self.transfers.remove(i);
-            self.left_screen(oldest);
+            self.made_way(oldest);
         }
         self.transfers.push(t);
     }

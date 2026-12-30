@@ -853,12 +853,12 @@ pub fn private_words(app: Option<&str>) -> String {
 
 /// The same for one that no app marked (`browser::held_back`).
 pub fn maybe_words(app: Option<&str>, guess: Guess) -> String {
-    let (what, may_be) = match guess {
-        Guess::Picture => ("picture", "private"),
-        Guess::Password | Guess::Unsaid => ("copy", "a password"),
-    };
-    let from = app.map(|name| format!(" from {name}")).unwrap_or_default();
-    format!("This {what}{from} may be {may_be}, so it wasn’t sent")
+    match (guess, app) {
+        (Guess::Picture, Some(name)) => format!("This picture from {name} may be private, so it wasn’t sent"),
+        (Guess::Picture, None) => "This picture may be private, so it wasn’t sent".into(),
+        (_, Some(name)) => format!("This copy from {name} may be a password, so it wasn’t sent"),
+        (_, None) => "This copy may be a password, so it wasn’t sent".into(),
+    }
 }
 
 /// The app's friendly name for the "Not shared" note, when we know it.

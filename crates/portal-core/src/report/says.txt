@@ -275,7 +275,7 @@ clipboard Couldn’t read that copy: another app kept the clipboard busy. Try Se
 clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied in the browser’s own window<, from {app}|>)
 clipboard This copy may be a password, so it wasn’t sent (copied before Ithmo looked)
 clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied on the browser’s own page, {mark}<, from {app}|>)
-clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied where the browser names no page<, from {app}|>)
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied where no page is named<, from {app}|>)
 clipboard This picture< from {app}|> may be private, so it wasn’t sent (a picture that isn’t from a web page<, {mark}|><, from {app}|>)
 clipboard A copied picture wasn’t sent by itself (It’s <on the Desktop|in Documents|in Downloads|in iCloud Drive|in a cloud folder|on another drive>, where macOS asks first)
 clipboard the system doesn't tell of its changes: {words}

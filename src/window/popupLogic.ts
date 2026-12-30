@@ -176,7 +176,7 @@ export function fitLine(line: string, names: string[], width: (words: string) =>
       return { name, end, head: letters(name.slice(0, name.length - end.length)), shows: Infinity }
     })
     .filter((n) => n.head.length > NAME_KEEPS + 1)
-  const now = () => all.reduce((said, n) => (n.shows >= n.head.length ? said : said.replace(n.name, () => `${n.head.slice(0, n.shows).join('')}…${n.end}`)), line)
+  const now = () => all.reduce((said, n) => (n.shows >= n.head.length ? said : said.replace(n.name, () => `${n.head.slice(0, n.shows).join('').trimEnd()}…${n.end.trimStart()}`)), line)
   for (const n of all) n.shows = n.head.length
   for (;;) {
     const longest = all.reduce<(typeof all)[number] | undefined>((a, b) => (b.shows > NAME_KEEPS && (!a || b.shows > a.shows) ? b : a), undefined)

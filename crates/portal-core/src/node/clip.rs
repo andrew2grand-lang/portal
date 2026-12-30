@@ -300,27 +300,12 @@ struct Seen {
     came: Option<u64>,
     /// …or only its number, with this app in front.
     noticed: Option<(u64, Option<String>)>,
-    /// The number at its last look, and when that was. It looks all the time: one that's newer is half a second old
-    /// at most, and never from before Ithmo looked.
+    /// The number at its last look. It looks all the time: one that's newer is half a second old at most, and never
+    /// from before Ithmo looked.
     looked: u64,
-    since: Instant,
-}
-
-/// Which app a copy counts for that's newer than the last look: a password app or a browser that was in front at some
-/// time since then, however short, else the one that's in front now. In doubt it stays: that's one press.
-fn whose(io: &dyn clip::ClipboardIo, since: Instant) -> Option<String> {
-    let fronts = io.fronts_since(since);
-    let one = |is: fn(&str) -> bool| fronts.iter().find(|app| is(app)).cloned();
-    one(clip::private_app).or_else(|| one(browser::is_one)).or_else(|| io.source_app())
 }
 
 impl Seen {
-    /// The app to judge the copy by, asked now.
-    fn app(&self, io: &dyn clip::ClipboardIo, count: u64) -> Option<String> {
-        let new = !io.knows_whose() && self.came != Some(count) && self.looked != count;
-        if new { whose(io, self.since) } else { io.source_app() }
-    }
-
     fn made<'a>(&'a self, io: &dyn clip::ClipboardIo, count: u64, app: Option<&'a str>) -> Made<'a> {
         match &self.noticed {
             _ if io.knows_whose() => Made::In(app),
@@ -462,7 +447,7 @@ impl Node {
             // (by whoever was in front when its number was first seen, where that's known)
             Reader::Watch(count, _) if self.clip.found.is_none_or(|(was, _)| was != *count) => {
                 let noticed = self.clip.noticed.clone().filter(|(at, _)| at == count);
-                Seen { came: noticed.is_none().then_some(*count), noticed, ..self.seen_of_it() }
+                Seen { came: noticed.is_none().then_some(*count), noticed, looked: self.clip_number() }
             }
             _ => self.seen_of_it(),
         };
@@ -472,7 +457,7 @@ impl Node {
             let count = io.change_count();
             let read = io.read();
             let newer = matches!(&who, Reader::Watch(seen, _) if *seen != io.change_count());
-            let app = if matches!(read, Read::Contents { .. }) { seen.app(&*io, count) } else { None };
+            let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
                 matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
@@ -792,9 +777,8 @@ impl Node {
         let (io, tx, held) = (self.cfg.clipboard.clone(), self.internal_tx.clone(), self.held_text());
         let seen = self.seen_of_it();
         tokio::task::spawn_blocking(move || {
-            let there = io.change_count();
-            let app = seen.app(&*io, there);
-            let made = seen.made(&*io, there, app.as_deref());
+            let app = io.source_app();
+            let made = seen.made(&*io, io.change_count(), app.as_deref());
             let private = matches!(clip::gate(io.read(), made), Read::Private { .. });
             let refused = match io.read_marked().filter(|(_, at)| count.is_none_or(|c| c == *at)) {
                 Some((Read::Contents { contents: Contents { text: Some(text), .. }, .. }, _)) if !text.is_empty() => {
@@ -830,8 +814,7 @@ impl Node {
 
     /// For a look that somebody asked for: what's known of the copy that's there.
     fn seen_of_it(&self) -> Seen {
-        let (looked, since) = (self.clip_number(), self.clip.stirred.looked);
-        Seen { came: self.clip.came, noticed: self.clip.noticed.clone(), looked, since }
+        Seen { came: self.clip.came, noticed: self.clip.noticed.clone(), looked: self.clip_number() }
     }
 
     /// The clipboard's change number at the last look, or when Ithmo began to look.
@@ -1446,9 +1429,8 @@ impl Node {
     pub(super) fn clip_notice(&mut self) {
         self.clip.stirred.soon = false;
         let count = self.cfg.clipboard.change_count();
-        let since = std::mem::replace(&mut self.clip.stirred.looked, Instant::now());
         if count != self.clip_number() {
-            self.clip.noticed = Some((count, whose(&*self.cfg.clipboard, since)));
+            self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
         }
     }
 
@@ -1490,8 +1472,6 @@ impl Node {
 
     /// Asks the system to say when the clipboard changes, where it can.
     pub(super) fn listen_to_clipboard(&mut self) {
-        // (a Mac: from here on the system tells which app comes to the front)
-        let _ = self.cfg.clipboard.fronts_since(Instant::now());
         let heard = self.clip.told.heard.clone();
         let told = self.cfg.clipboard.tell(Box::new(move || heard.heard()));
         match told {
@@ -1540,7 +1520,7 @@ impl Node {
         let new = self.clip.found.is_none_or(|(was, _)| was != count);
         if new && !self.cfg.clipboard.knows_whose() {
             if self.clip.noticed.as_ref().is_none_or(|(at, _)| *at != count) {
-                self.clip.noticed = Some((count, whose(&*self.cfg.clipboard, before)));
+                self.clip.noticed = Some((count, self.cfg.clipboard.source_app()));
             }
             if !seen_already {
                 self.clip.stirred.soon = true;
