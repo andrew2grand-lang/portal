@@ -722,6 +722,8 @@ pub enum ReachState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyAway {
+    /// It's this computer that has no network at all.
+    Offline,
     /// It said so before it went.
     Asleep,
     Closed,
