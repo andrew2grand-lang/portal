@@ -37,15 +37,17 @@ function useLookedLong(startedAt: number): boolean {
 
 /** No computers found (the owner's board 6), after 15 seconds of looking:
     three questions to check, Look again and Type its address, and the download
-    link for a computer without Ithmo (LINKS.download, one place in code). */
+    link for a computer without Ithmo (LINKS.download, one place in code).
+    With paired ones at the top of the window: no others. */
 function NoneFound({ onClose }: { onClose?: () => void }) {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
+  const others = world.peers.some((p) => p.paired) ? 'other ' : ''
   return (
     <Pane align="center" onClose={onClose}>
       <StateTile>
         <MagnifyingGlassIcon weight="light" />
       </StateTile>
-      <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
+      <Head title={`No ${others}computers found`} sub={`${APP_NAME} looked for 15 seconds.`} />
       <ul className={s.checks} aria-label="Things to check">
         {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same network (Wi-Fi, a hotspot or a cable)?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
           <li key={q}>

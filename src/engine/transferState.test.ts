@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import states from '../../src-tauri/tests/fixtures/states.json'
-import { transferState } from './transferState'
+import { shorter, transferState } from './transferState'
 import type { Shown } from './transferState'
 
 const SHOWN: Shown[] = ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'other_network', 'offline', 'paused_here', 'paused_there', 'paused_both', 'asks']
@@ -24,7 +24,7 @@ describe('what a transfer shows', () => {
     [t({ shown: 'asleep' }), 'Sending to Desk PC', 'Desk PC is asleep. It carries on by itself when it’s back.', 'still', 'pause', 'Asleep', 'off'],
     [t({ shown: 'closed' }), 'Sending to Desk PC', 'Ithmo is closed there. It carries on by itself when it’s back.', 'still', 'pause', 'Ithmo is closed there', 'off'],
     [t({ shown: 'other_network' }), 'Sending to Desk PC', 'Desk PC is on another network. Put both on the same one, and it carries on by itself.', 'still', 'pause', 'On another network', 'off'],
-    [t({ shown: 'offline' }), 'Sending to Desk PC', 'This Mac is offline. It carries on when the Wi-Fi is back.', 'still', 'pause', 'Offline', 'off'],
+    [t({ shown: 'offline' }), 'Sending to Desk PC', 'This Mac is offline. It carries on when the Wi-Fi is back.', 'still', 'pause', 'This Mac is offline', 'off'],
     [t({ shown: 'paused_here' }), 'Paused', 'Sending to Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
     [t({ shown: 'paused_here', direction: 'in' }), 'Paused', 'Receiving from Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
     [t({ shown: 'paused_there' }), 'Paused by Desk PC', 'Only Desk PC can resume it. What’s done is kept for 24 hours, then deleted.', 'paused', undefined, 'Paused', 'warn'],
@@ -90,10 +90,14 @@ describe('what a transfer shows', () => {
   it('downloads first, and only Cancel is there meanwhile', () => {
     const s = to({ fromCloud: cloud() })
     expect([s.title, s.line, s.dot, s.key, s.numbers, s.orb, s.light, s.tile.word]).toEqual([
-      'Downloading from iCloud', 'First onto this Mac, then to Desk PC by itself.', undefined, undefined, '', 'moving', false, 'Downloading',
+      'Downloading from iCloud', 'First onto this Mac, then to Desk PC by itself.', undefined, undefined, '', 'moving', false, 'Waiting for iCloud',
     ])
     expect([s.row.title, s.row.numbers]).toEqual(['Downloading for Desk PC', 'from iCloud first'])
     expect(to({ fromCloud: cloud({ place: 'other' }) }).title).toBe('Downloading from the cloud')
+  })
+  it('the tile is the other computer’s, and it doesn’t download anything', () => {
+    expect(to({ fromCloud: cloud({ place: 'one_drive' }) }).tile.word).toBe('Waiting for OneDrive')
+    expect(to({ fromCloud: cloud({ place: 'other' }) }).tile.word).toBe('Waiting for the cloud')
   })
   it('that takes long says so, and offers the rest if there is one; nothing is given up by itself', () => {
     const s = to({ fromCloud: cloud({ slow: true, rest: 5 }) })
@@ -140,5 +144,17 @@ describe('the menu’s words', () => {
       expect(s.tile.word, `${row.shown} ${row.direction}`).toBe(row.tile)
       expect(/paused/i.test(row.menu), row.menu).toBe(row.shown.startsWith('paused'))
     }
+  })
+})
+
+// Mission 12 §12, the review of the whole: "Ithmo is clos…" on a tile. That each one fits is overlap.mjs's (`tiles-…`)
+describe('the shorter words for a narrow tile', () => {
+  it('say the same, and are shorter', () => {
+    expect(
+      ['Ithmo is closed there', 'On another network', 'This Mac is offline', 'This PC is offline', 'Wants to send', 'Waiting for you', 'Waiting for iCloud', 'Asked to accept', 'Update this computer', 'Not compatible', 'Removed this computer'].map(shorter),
+    ).toEqual(['Closed there', 'Other network', 'Offline here', 'Offline here', 'Asks you', 'Needs you', 'Waiting', 'Asked', 'Update here', 'Incompatible', 'Removed'])
+  })
+  it('the others are short enough as they are', () => {
+    for (const word of ['Connected', 'Connecting…', 'Asleep', 'Not found', 'Disconnected', 'Reconnecting', 'Needs update', 'Sending', 'Paused']) expect(shorter(word)).toBe(word)
   })
 })

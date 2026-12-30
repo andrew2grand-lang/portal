@@ -39,8 +39,8 @@ export function inPage() {
 
   /** What a screen reader calls it, near enough; of several lines (a choice and what it means), the first */
   const nameOf = (el) => {
-    // (a computer's tile: its name, without what it's doing right now)
-    if (el.getAttribute('role') === 'checkbox' && el.closest('[data-picker]')) return el.title
+    // (a computer's tile: its name, without how it goes right now, "Desk PC, Connected")
+    if (el.getAttribute('role') === 'checkbox' && el.closest('[data-picker]')) return el.title.replace(/, [^,]*$/, '')
     const by = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => tidy(document.getElementById(id)?.textContent))
     const label = by.join(' ').trim() || tidy(el.getAttribute('aria-label'))
     if (label) return label

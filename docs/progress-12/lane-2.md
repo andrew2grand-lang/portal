@@ -75,9 +75,29 @@ Each was looked up in the code first; all of them were right. "Red" is a run wit
 | 8 The Mac's walk: "Sent" wasn't there | **not known.** The send went on and was there 0.2 s after the connection. The old check could only get that far because "Sent" was on the screen; a second later it wasn't, and nobody had pressed Done (its key isn't where "Try again now" was: measured). Nothing in the core or the window takes it away by itself, as far as the code shows. The check now presses before the line is back, and a check that fails keeps what the core has and its last lines | waits for the second Mac run |
 | 9 The Mac's walk: Send wasn't lit | the check's fault, not Ithmo's: the picture shows "Send to Studio" lit. On a Mac the walk fills the screen for these steps, and there the list is called "Ready to send", not "1 item". The six after it for the same reason. Repair 1 has nothing to do with it | waits for the second Mac run |
 | The walk on Windows: no "Try again now" within 2 s | the check's fault: it pressed after the line was back, and Ithmo had gone on by itself | the same repair as 8 |
-| Outage case 9b (five minutes of poor network, Windows) | not reproduced, nothing changed. Red once (job 161335939926, a50e5ef): both sides heard nothing for more than 3 s, and "Reconnecting" is right then. The made-up network alone is never silent for more than 2.1 s (simulated), so about a second came from somewhere else; that machine had another test run out of time just before. The computer is likely, not proved | alone 5 of 5 green on CI on real Windows (52197870075); green in the job beside it on the same commit (161335939767) |
+| Outage case 9b (five minutes of poor network, Windows) | **my verdict was wrong** ("the computer is likely"; five green rounds alone proved nothing). It was Ithmo's own fault: bytes counted as a sign of life only once the encrypted record they belong to, 16 KB, was whole, and on a poor network that can take longer than three seconds. Found and mended by the main session (57a73a08); in beta.5 as well | `link.rs`; the case is strict again (cc4878f0) |
 
-## The last whole runs
+## The review of the whole (30 Dec), point by point
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 2.1 "Ithmo is clos…" on the tiles | mended. Measured first: a tile's word had 65 px at 420 with three computers and 83 px up to 640, so even "Other network" (85), "Connecting…" (79 at 420) and "Asked to accept" (96) were cut. In a narrow tile the picture now gives way (34 or 32 px instead of 44, as five tiles in a wide window did already); then a word has 86 px at least. The whole word stands wherever it fits, else a shorter one from one list (`transferState.ts`, `shorter`): Closed there, Other network, Offline here, Asks you, Needs you, Waiting, Asked, Update here, Incompatible, Removed. The whole one is the tile's title and what a screen reader says | `overlap.mjs` reads the tiles' words (`tiles-2`, `-3`, `-5`): red before by 10 to 53 px, now 592 runs with nothing wrong (this Mac, both looks, both themes). On GitHub's Windows it found one more: letters that come later than the tile left "Waiting for you" cut for good; the tile watches its word now, too (`tiles-late-letters`, red before by 26 px). Every width from 420 to 1100 px, two to six computers, 560 and 780 high, 25 words: none is cut, in Chrome and WebKit (this Mac) |
+| 2.2 The menu beside the clock | mended, all three. (a) for ten seconds it says "Connecting to Desk PC…", or "Reconnecting to Desk PC" under a transfer, by the window's own rule (`tray.rs`, `all_gone`); (b), (c) one more reason, `offline`: this computer has no network. The core says it at once (`links.rs`, `why_away`), and tile, card, Clipboard, menu and tooltip have the words from the same file (`away.json`): "This Mac is offline" | `tray.rs`, `the_menu_and_the_tooltip_say_what_the_window_says_at_that_moment` (`all_gone`, `menu_state` and `status_line` from a core's own snapshot): red 52768442671, green 52768466025. `addresses.rs`, `without_a_network_its_this_computer_that_is_offline`: red 52768376409, green 52768396948 (Linux), 52768417571 (CI on real Windows) |
+| 2.3 "Open Ithmo on …" whatever the reason | mended: the card's own sentence for that reason | `oneStatus.test.ts` |
+| 2.4 Any earlier connection was believed | mended: only the one in use, or the one used last once that has gone (`links.rs`, `Lane::used`) | `two_links.rs`, `a_second_program_that_was_here_before_takes_nothing_over`: red 52768376409, green 52768396948 (Linux), 52768417571 (CI on real Windows) |
+| 2.5 "Offline" on the other one's tile | mended with 2.2: "This Mac is offline", short "Offline here" | `transferState.test.ts`, `states.json` |
+| 2.6 "Downloading" on the other one's tile | mended: "Waiting for iCloud" (or OneDrive, …), short "Waiting" | `transferState.test.ts` |
+| 2.7 "Wants to se…" | mended with 2.1: it fits at the size Ithmo opens at; "Asks you" where it doesn't | `overlap.mjs`, `many-offers` |
+| 2.8 "No computers found" under two connected ones | mended: "No other computers found" once one is paired | seen at 420 × 560 and 552 × 780; the walk knows both |
+
+## The last whole runs, 30 Dec
+
+- **The core, the app and Clippy** on e06524cd (52771957795): all 8 parts green, Linux and CI on real Windows. (Nothing in Rust has changed since.)
+- **The window** on c8bbcbfe: types, lint, 1,319 unit tests, the bridge (this Mac); the browser suites, all 22 parts (52777871576).
+- **The walk through the real app** with c17fa6e7, all of it (52783651350): green on Linux and Windows.
+- **Merged with the common branch** (7bfda7aa, with "every byte that arrives is a sign of life"): `two_links`, `addresses`, `system`, `link`, `lib` on Linux (52788386009, with `disconnect` and outage cases 9a, 15 and 17) and on CI on real Windows (52788406337); 1,323 unit tests here.
+
+## The last whole runs, 28 Dec
 
 All of these ended green unless it says otherwise.
 
@@ -104,6 +124,8 @@ All of these ended green unless it says otherwise.
 - **A computer that just came back shows as there after 5 s; at once if something waits for it or somebody presses for it** (§21). Only what the screen reads waits: a send, the clipboard and the Shelf don't.
 - **Until its tile says that it's there, a key for that computer is drawn grey and works, once it was heard from for three seconds** (§21, the second look): whatever is drawn follows the tile, or it flickers with every wake of a shut Mac.
 - **A core that stood still for five seconds looks at its connections, and says "asleep" to nobody** (§21, the second look): only the system's own clocks tell a sleep; nobody knows yet how Windows' do in Modern Standby.
+- **Without a network of its own Ithmo says that of itself, at once and everywhere** (§12, the review of the whole): "This Mac is offline", not that the others weren't found.
+- **On a narrow tile the picture gives way first, then the word takes a shorter form** (§12): his four words stay wherever they fit, also with two other computers at the size Ithmo opens at.
 - **A send that was given up is over when all of it is sent again, not when one file of it is** (§35): the rest would come nowhere.
 - **An IPv6 address isn't tried from a computer that has none** (§2).
 - **The same failure within ten minutes becomes a count in the log** (§42): errors, warnings, and tries that found nobody. Written at once, after 10, 100 and 1,000 times, when the ten minutes are over (with the last one's time) and when Ithmo ends. What happens is written each time.

@@ -43,7 +43,7 @@ export async function help(t) {
   })
   await check('Help: every key under an answer goes where it says', async () => {
     const at = (tab) => async () => (await page.on('Settings')) && (await page.has({ name: tab, role: 'tab' }))?.on
-    const nearby = () => page.on(/^(Pair another computer|No computers found)$/)
+    const nearby = () => page.on(/^(Pair another computer|No (other )?computers found)$/)
     const clip = () => page.on('Copy here, paste there')
     for (const [question, name, goes] of [
       ['How do I add another computer later?', 'Pair another computer', nearby],

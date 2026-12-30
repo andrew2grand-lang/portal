@@ -286,7 +286,7 @@ export async function settings(t) {
   })
   await check('Devices: Pair another computer', async () => {
     await t.settings('Devices')
-    await page.press(devices('Pair another computer'), 'it looks for more', () => page.on(/^(Pair another computer|No computers found)$/))
+    await page.press(devices('Pair another computer'), 'it looks for more', () => page.on(/^(Pair another computer|No (other )?computers found)$/))
   })
 
   // ---- Received files ------------------------------------------------------

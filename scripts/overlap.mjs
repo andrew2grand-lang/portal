@@ -30,7 +30,8 @@
 //     (NOTES) are opened anew at each size; the others have none.
 //
 // Left out, decided up front:
-//   - aria-hidden subtrees (decoration: the glow, icons, the orb);
+//   - aria-hidden subtrees (decoration: the glow, icons, the orb), but for the word on a computer's tile
+//     (Mission 12 §12): its key says the whole to a screen reader, and whoever looks has to read it, too;
 //   - visually hidden text (.sr-only and anything 1×1 with clip);
 //   - invisible elements (display none, visibility hidden, opacity 0);
 //   - anything mid-animation: each check waits until the text's boxes are
@@ -80,6 +81,9 @@ const WIDE_ONES = [
   [1440, 900],
   [1919, 1065],
 ]
+/** The computers' tiles (Mission 12 §12): widths at which they're drawn differently. (Not from 454 to 470, where the
+    clipboard switch's second line is shortened on purpose: ClipSyncSwitch.module.css) */
+const TILES = [420, 430, 445, 500, 524, 552, 640, 700, 830, 899, 900, 1000].map((w) => [w, 780])
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
 const SCALE = Number(arg('scale', '1'))
@@ -191,6 +195,18 @@ const CASES = [
   ['offline-several-closed', 'offline&devices=3&why=closed'],
   ['offline-each-another', 'offline&devices=3&why=closed,other_network,not_found'],
   ['online-some-closed', 'online&devices=4&why=closed'],
+  // …and on the tiles, at every width at which they're drawn differently: two, three and five of them
+  ...[2, 3, 5].map((n) => [`tiles-${n}`, `online&devices=${n}&why=closed,other_network`, null, { sizes: TILES, devices: [1] }]),
+  // …also when the letters come later than the tiles, as on a slow computer: the tile stays as wide, its word doesn't
+  ['tiles-late-letters', 'offline&devices=3&away=1&why=closed', async (p) => {
+    const style = await p.addStyleTag({ content: '[data-state-word] { letter-spacing: -2px }' })
+    for (const width of [700, 552]) {
+      await p.setViewportSize({ width, height: 780 })
+      await p.waitForTimeout(300)
+    }
+    await style.evaluate((el) => el.remove())
+    await p.waitForTimeout(400)
+  }, { sizes: [[552, 780]], devices: [1] }],
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
@@ -927,6 +943,21 @@ function measure() {
         }
       }
     }
+  }
+  // A computer's tile: why it isn't there, whole, or in its shorter form (Mission 12 §12: "Ithmo is clos…")
+  for (const el of document.querySelectorAll('[data-picker] [data-state-word]')) {
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let seen = ''
+    for (let n = words.nextNode(); n; n = words.nextNode()) {
+      // (the whole word is there to be measured where the shorter one shows)
+      if (getComputedStyle(n.parentElement).visibility === 'hidden') continue
+      seen += n.textContent
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      const over = range.getBoundingClientRect().right - el.getBoundingClientRect().right
+      if (over > 0.5) problems.push(`cut off (a tile’s word): “${n.textContent}”, by ${over.toFixed(1)} px`)
+    }
+    if (!seen.trim()) problems.push(`a tile without its word: ${label(el)}`)
   }
   // A note over a key (Mission 11 §7.2, §8.1). It may lie over the drop area and over a list; and over what a page
   // that scrolls can bring out from under it

@@ -304,6 +304,33 @@ async fn the_side_that_doesnt_decide_closes_nothing_that_works() {
     assert!(third.hears_within(ALIVE, |m| matches!(m, Msg::Ping)).await || third.is_open(), "the third is in use");
 }
 
+/// Two Ithmos on one PC, and the one that decides is on that side: the second one was here before, and names an
+/// earlier connection of its own. That's no word about the one in use. (As it was: any name that had been here once
+/// was believed, and the second one took over.)
+#[tokio::test]
+async fn a_second_program_that_was_here_before_takes_nothing_over() {
+    let s = Script::new(false).await;
+    let earlier = s.connect().await;
+    earlier.link.close();
+    s.until_none_is_open("the second program's first one").await;
+    let used = s.connect().await;
+    sleep(A_MOMENT).await;
+    let since = async || s.node.core.link_stats().await.since[&s.me.device_id];
+    let before = since().await;
+    let again = s.connect().await;
+    again.says_quiet(&earlier, ms(3000));
+    again.link.try_send(Msg::LinkUse { quiet: true });
+    sleep(A_MOMENT).await;
+    assert_eq!(since().await, before, "it goes on over the same one");
+    assert!(used.is_open());
+    // The word of the program at the other end of the one in use still counts
+    let next = s.connect().await;
+    next.says_quiet(&used, ms(3000));
+    next.link.try_send(Msg::LinkUse { quiet: true });
+    sleep(A_MOMENT).await;
+    assert_ne!(since().await, before, "over to the one it names");
+}
+
 /// The other side asks about a transfer on a connection that isn't in use
 /// here. (As it was: the one in use closed for it, transfer and all.)
 #[tokio::test]
