@@ -1,5 +1,4 @@
 import { formatBytes, plural } from '../../engine/format'
-import { APP_NAME } from '../../platform'
 import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
 import { FileName } from '../../components/FileName/FileName'
 import { Key } from '../../components/Key/Key'
@@ -7,7 +6,7 @@ import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
 import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
-import { allAsleep, versionAdvice } from '../deviceWords'
+import { allAsleep, statusSentences, versionAdvice, waitingLine } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { Recent } from './History'
 import { shownTargets, targets } from './where'
@@ -33,8 +32,11 @@ export function nothingWhy(paired: Peer[]): string {
   if (neither.length) return versionAdvice(neither.map((p) => p.name), 'neither')
   const connecting = paired.filter((p) => p.status === 'connecting')
   if (connecting.length) return `Connecting to ${names(connecting.map((p) => p.name))}…`
-  const away = paired.filter((p) => p.status !== 'disconnected')
-  if (away.length) return `Open ${APP_NAME} on ${names(away.map((p) => p.name))} to send there.`
+  // (each reason's own words, as on the card for when it's all of them: Mission 12 §12)
+  const away = paired.filter((p) => p.status === 'unreachable')
+  if (away.length) return waitingLine(away)
+  const left = paired.filter((p) => p.status === 'revoked')
+  if (left.length) return `${statusSentences(left)}.`
   return `Connect to ${names(paired.map((p) => p.name))} in Settings → Devices to send there.`
 }
 

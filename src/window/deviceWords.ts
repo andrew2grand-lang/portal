@@ -17,14 +17,17 @@ export function presenceOf(status: Peer['status'] | 'searching'): Presence {
 /** A computer that isn't there: only what Ithmo knows (Mission 12 §12; it was one word for
     all of them, also for one on another network). Asleep and closed there it has said itself;
     another network is where this computer is, and not where the two last met; disconnected means that
-    somebody pressed Disconnect there; anything else wasn't found. The menu's words (`tray.rs`) are the same: `src-tauri/tests/fixtures/away.json` */
-const AWAY: Record<Away, { word: string; sentence: (name: string) => string }> = {
+    somebody pressed Disconnect there; anything else wasn't found. And without a network of its own this
+    computer knows nothing of any other: then it's about this one (`offline`). The menu's words (`tray.rs`) are the same: `src-tauri/tests/fixtures/away.json` */
+const AWAY: Record<Exclude<Away, 'offline'>, { word: string; sentence: (name: string) => string }> = {
   asleep: { word: 'Asleep', sentence: (name) => `${name} is asleep` },
   closed: { word: `${APP_NAME} is closed there`, sentence: (name) => `${APP_NAME} is closed on ${name}` },
   other_network: { word: 'On another network', sentence: (name) => `${name} is on another network` },
   disconnected: { word: 'Disconnected', sentence: (name) => `${name} disconnected from this computer` },
   not_found: { word: 'Not found', sentence: (name) => `${name} wasn’t found` },
 }
+/** "This Mac is offline" */
+const offline = (here = 'this computer') => `${here.charAt(0).toUpperCase()}${here.slice(1)} is offline`
 const whyAway = (p: Pick<Peer, 'status' | 'why'>): Away | undefined => (p.status === 'unreachable' ? (p.why ?? 'not_found') : undefined)
 
 /** A paired computer's state, in a word or two: one honest word, the same
@@ -32,14 +35,14 @@ const whyAway = (p: Pick<Peer, 'status' | 'why'>): Away | undefined => (p.status
     version" while the chip said "Away" for the same computer). Connected,
     Needs update; Connecting… and Disconnected while they're true; and for one
     that isn't there only what's known (`AWAY`, Mission 12 §12). */
-export function statusWord(peer: Pick<Peer, 'status' | 'outdated' | 'why'>): string {
+export function statusWord(peer: Pick<Peer, 'status' | 'outdated' | 'why' | 'here'>): string {
   switch (peer.status) {
     case 'connected':
       return 'Connected'
     case 'connecting':
       return 'Connecting…'
     case 'unreachable':
-      return AWAY[peer.why ?? 'not_found'].word
+      return peer.why === 'offline' ? offline(peer.here) : AWAY[peer.why ?? 'not_found'].word
     case 'disconnected':
       return 'Disconnected'
     case 'incompatible':
@@ -56,14 +59,14 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated' | 'why'>): str
 /** A computer's state as a sentence about it, from the same word the tile
     shows (Mission 10 §1.3): Clipboard, the Send screen and the rest never
     word it themselves. */
-export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated' | 'why'>): string {
+export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated' | 'why' | 'here'>): string {
   switch (peer.status) {
     case 'connected':
       return `${peer.name} is connected`
     case 'connecting':
       return `Connecting to ${peer.name}…`
     case 'unreachable':
-      return AWAY[peer.why ?? 'not_found'].sentence(peer.name)
+      return peer.why === 'offline' ? offline(peer.here) : AWAY[peer.why ?? 'not_found'].sentence(peer.name)
     case 'disconnected':
       return `${peer.name} is disconnected`
     case 'incompatible':
@@ -77,7 +80,7 @@ export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated' |
 
 /** The same for several computers that share one state: "A and B are asleep".
     Anything connecting wins ("Connecting to B…"). */
-export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated' | 'why'>[]): string {
+export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated' | 'why' | 'here'>[]): string {
   const trying = peers.filter((p) => p.status === 'connecting')
   if (trying.length) return `Connecting to ${names(trying.map((p) => p.name))}…`
   const first = peers[0]
@@ -162,16 +165,17 @@ export function allAsleep(w: Pick<World, 'peers'>): Peer[] | null {
 }
 
 /** The card's line: why they aren't there, and what to do about it */
-export function waitingLine(gone: Pick<Peer, 'name' | 'status' | 'why'>[]): string {
+export function waitingLine(gone: Pick<Peer, 'name' | 'status' | 'why' | 'here'>[]): string {
   const [first, second] = gone
   const why = whyAway(first)
+  if (why === 'offline') return `${statusSentence(first)}. ${gone.length > 1 ? 'They connect by themselves' : `${first.name} connects by itself`} when the network is back.`
   if (gone.length === 1) return `${statusSentence(first)}. ${WAITING[why ?? 'not_found'][0]}`
   if (gone.every((p) => whyAway(p) === why)) return WAITING[why ?? 'not_found'][gone.length === 2 ? 1 : 2]
   if (gone.length === 2) return `${statusSentence(first)}, and ${statusSentence(second)}.`
   return `None of them is there right now. Wake one and open ${APP_NAME} on it.`
 }
 /** What to do with one, with two of the same and with more */
-const WAITING: Record<Away, [string, string, string]> = {
+const WAITING: Record<Exclude<Away, 'offline'>, [string, string, string]> = {
   asleep: ['Wake it, and it connects by itself.', 'Both are asleep. Wake one, and it connects by itself.', 'They’re all asleep. Wake one, and it connects by itself.'],
   closed: [
     'Open it there, and it connects by itself.',

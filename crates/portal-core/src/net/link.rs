@@ -239,6 +239,8 @@ struct Inner {
     closed: watch::Sender<bool>,
     /// When any bytes last arrived from the peer (`now_us`).
     heard: AtomicU64,
+    /// …and the last thing that was whole (a record of the encryption): how late those are says how slow the network is.
+    whole: AtomicU64,
     /// How often something was expected when it last did, in µs.
     expected: AtomicU64,
     /// How late things usually are, and the pings still without an answer.
@@ -516,7 +518,8 @@ impl Inner {
         }
         // On an idle link it's the answer to a question that can be late
         let every = if idle { Duration::ZERO } else { self.ping_every() };
-        let before = self.heard.swap(now, Ordering::Relaxed);
+        self.heard.store(now, Ordering::Relaxed);
+        let before = self.whole.swap(now, Ordering::Relaxed);
         let from = if idle { self.asked_at.load(Ordering::Relaxed) } else { before };
         if idle && from <= before {
             return;
@@ -710,6 +713,7 @@ pub async fn handshake(
         sink: Mutex::default(),
         closed: closed_tx,
         heard: AtomicU64::new(now_us()),
+        whole: AtomicU64::new(now_us()),
         expected: AtomicU64::new(0),
         waits: Default::default(),
         watched: AtomicU64::new(now_us()),
@@ -758,12 +762,14 @@ impl AsyncRead for Heard {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.inner).poll_read(cx, buf);
-        let decrypted = (buf.filled().len() - before) as u64;
+        let got = buf.filled().len() - before;
         let all = self.ear.load(Ordering::Relaxed);
-        // (more than one read of what came at once: that counts as well)
-        let got = decrypted.max(all - std::mem::replace(&mut self.known, all));
+        let more = std::mem::replace(&mut self.known, all) != all;
         if got > 0 {
-            self.link.heard_now(got);
+            self.link.heard_now(got as u64);
+        } else if more {
+            // (a sign of life, and no more than that: the network is as slow as it is)
+            self.link.heard.store(now_us(), Ordering::Relaxed);
         }
         r
     }
@@ -913,7 +919,9 @@ async fn read_loop(
     async fn deliver<T>(inner: &Inner, to: &mpsc::Sender<T>, item: T) -> bool {
         inner.delivering.store(true, Ordering::Relaxed);
         let ok = to.send(item).await.is_ok();
-        inner.heard.store(now_us(), Ordering::Relaxed);
+        let now = now_us();
+        inner.heard.store(now, Ordering::Relaxed);
+        inner.whole.store(now, Ordering::Relaxed);
         inner.delivering.store(false, Ordering::Relaxed);
         ok
     }

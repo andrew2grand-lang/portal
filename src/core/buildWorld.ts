@@ -5,7 +5,7 @@ import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
 import type { AddedThing, CopyAnswer, DevState, Device, DeviceStatus, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, TransferId, UpdateInfo, World } from '../engine/types'
-import type { CoreAddedThing, CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import type { CoreAddedThing, CoreHistoryEntry, CoreKind, CoreLogLine, CoreMe, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
@@ -181,7 +181,7 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
   return { doing: reachSteps[r.step], lastFailure: r.lastFailure ?? undefined, attempts: r.attempts }
 }
 
-function peerOf(p: CorePeer, myProto: number, now: number): Peer {
+function peerOf(p: CorePeer, me: CoreMe | undefined, now: number): Peer {
   const status = statusOf(p, now)
   return {
     ...device(p.id, p.name, p.os, p.kind),
@@ -191,12 +191,13 @@ function peerOf(p: CorePeer, myProto: number, now: number): Peer {
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
     why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
+    here: status === 'unreachable' && p.reach?.why === 'offline' && me ? osNames[me.os].self : undefined,
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
     oneFolder: p.oneFolder || undefined,
     // Which computer needs the update: the core's answer (it compares the
     // app versions); else theirs newer than ours means this one
-    outdated: p.incompatible ? (p.outdated ?? (p.incompatible > myProto ? 'self' : 'peer')) : undefined,
+    outdated: p.incompatible ? (p.outdated ?? (p.incompatible > (me?.proto ?? 0) ? 'self' : 'peer')) : undefined,
     addr: p.addr ?? undefined,
     clip: p.clip ?? undefined,
     shelf: p.shelf ?? undefined,
@@ -271,7 +272,7 @@ export function toLogLines(runs: LogRun[]): LogLine[] {
 export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi, now: number): World {
   const me = snap?.me
   const busy = new Set((snap?.transfers ?? []).filter((t) => ACTIVE.includes(t.phase)).map((t) => t.peerId))
-  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order(busy))
+  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me, now)).sort(order(busy))
   const pairing = snap?.pairing ?? null
   const paired = peers.filter((p) => p.paired)
   const saved = ui.target ?? me?.sendTo ?? []

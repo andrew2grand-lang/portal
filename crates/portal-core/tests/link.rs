@@ -410,7 +410,8 @@ fn a_trickle(to: SocketAddr, slow: Arc<AtomicBool>) -> SocketAddr {
 }
 
 /// Outage case 9b: on a poor network the bytes of one encrypted record (16 KB) come over more than a second, and
-/// the next one is held up as well. They're a sign of life when they arrive, not when their record is whole.
+/// the next one is held up as well. They're a sign of life when they arrive, not when their record is whole. That
+/// the records are late still says how slow this network is, and how long it may be quiet.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bytes_that_trickle_in_are_a_sign_of_life() {
     let (s, c) = (end(), end());
@@ -420,14 +421,16 @@ async fn bytes_that_trickle_in_are_a_sign_of_life() {
     let (sink_tx, _sink) = mpsc::channel(16);
     server_link.set_sink(Some(sink_tx));
     slow.store(true, Ordering::Relaxed);
-    client_link.send_data(vec![7; 64 * 1024]).await.unwrap();
+    client_link.send_data(vec![7; 160 * 1024]).await.unwrap();
     // (what was on its way before it became slow)
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (from, mut longest) = (Instant::now(), Duration::ZERO);
-    while from.elapsed() < Duration::from_secs(4) {
+    while from.elapsed() < Duration::from_secs(11) {
         longest = longest.max(server_link.quiet_for());
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    eprintln!("a trickle of 10 KB/s: quiet for {longest:?} at most");
+    let limit = server_link.quiet_limit();
+    eprintln!("a trickle of 10 KB/s: quiet for {longest:?} at most, and it may be for {limit:?}");
     assert!(longest < Duration::from_millis(800), "it counts as quiet for {longest:?} while bytes come all the time");
+    assert!(limit > Duration::from_secs(4), "a slow network, and only {limit:?} are allowed");
 }

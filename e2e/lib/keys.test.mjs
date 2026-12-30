@@ -29,6 +29,8 @@ describe('names', () => {
     expect(ids(key('Send to 2 computers'), key('Send to a note.txt'))).toBe(2)
     expect(ids(key('Don’t send the 1 added item'), key('Don’t send the 3 added items'))).toBe(1)
     expect(ids(key('Don’t send the 3 added items'), key('Don’t send 3 items'))).toBe(2)
+    // One screen: with a paired computer in the window it finds no others
+    expect(ids(key('Look again', { place: 'No computers found' }), key('Look again', { place: 'No other computers found' }))).toBe(1)
   })
 
   it('a key that answers in its own words for a moment is still that key', () => {

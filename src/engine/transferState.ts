@@ -51,6 +51,23 @@ const KEPT = 'What’s done is kept for 24 hours, then deleted.'
 /** The network, as the person knows it */
 const over = (link: Link | undefined, wifi: string, wired: string) => (link === undefined || link === 'wifi' ? wifi : wired)
 
+/** On a computer's tile, where there's no room for the whole word: the same, shorter (Mission 12 §12: "Ithmo is
+    clos…"). Nowhere else; the whole one is the tile's title, and what a screen reader says. Also for the words that
+    aren't about a transfer (`deviceWords.ts`): this is the one list */
+const SHORTER: [RegExp, string][] = [
+  [/ is closed there$/, 'Closed there'],
+  [/^On another network$/, 'Other network'],
+  [/ is offline$/, 'Offline here'],
+  [/^Wants to send$/, 'Asks you'],
+  [/^Waiting for you$/, 'Needs you'],
+  [/^Waiting for /, 'Waiting'],
+  [/^Asked to accept$/, 'Asked'],
+  [/^Update this computer$/, 'Update here'],
+  [/^Not compatible$/, 'Incompatible'],
+  [/^Removed this computer$/, 'Removed'],
+]
+export const shorter = (word: string): string => SHORTER.find(([whole]) => whole.test(word))?.[1] ?? word
+
 /** What has to come from the cloud before anything goes, while it comes (Mission 12 §36) */
 export const cloudFirst = (t: Pick<Session, 'fromCloud'>): FromCloud | undefined => (t.fromCloud && !t.fromCloud.over && !t.fromCloud.added ? t.fromCloud : undefined)
 
@@ -67,7 +84,8 @@ function cloudWords(c: FromCloud, out: boolean, name: string, self: string): Par
     title: `Downloading from ${from}`,
     line: slow || `First onto ${self}, then to ${name} by itself.`,
     key: c.slow && c.rest ? 'rest' : undefined,
-    tile: { word: 'Downloading', presence: 'active' },
+    // (it's this computer that downloads, not the one whose tile it is)
+    tile: { word: `Waiting for ${from}`, presence: 'active' },
     row: { title: `Downloading for ${name}`, numbers: `from ${from} first` },
   }
 }
@@ -163,7 +181,7 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
         dot: 'grey',
         orb: 'still',
         numbers: '',
-        tile: { word: 'Offline', presence: 'off' },
+        tile: { word: `${here} is offline`, presence: 'off' },
         row: { title: way, numbers: `${self} is offline` },
         group: 'waiting',
       }

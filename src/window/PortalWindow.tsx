@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ArchiveIcon,
@@ -19,6 +19,7 @@ import { core } from '../core/bridge'
 import { usePortal } from '../engine/context'
 import { bringBack, keepDrafts, tellWriting } from '../engine/shelfNote'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
+import { shorter } from '../engine/transferState'
 import { arrivalFor, busyWith, canGet as canGetNow, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
@@ -323,6 +324,36 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
   return <Header {...peerLook(world, peer)} />
 }
 
+/** How it goes with a computer, on its tile: the whole word wherever there's room for it, else its shorter form
+    (`shorter`); never cut (Mission 12 §12). Decided before it's painted, and again whenever the tile gets another width
+    or the word does (its letters can come later than the tile) */
+function TileWord({ word }: { word: string }) {
+  const el = useRef<HTMLSpanElement>(null)
+  const whole = useRef<HTMLSpanElement>(null)
+  const [tight, setTight] = useState(false)
+  const short = shorter(word)
+  useLayoutEffect(() => {
+    const [box, words] = [el.current, whole.current]
+    const row = box?.parentElement
+    if (!box || !words || !row) return
+    const look = () => setTight(words.getBoundingClientRect().width > row.getBoundingClientRect().right - box.getBoundingClientRect().left)
+    look()
+    const ro = new ResizeObserver(look)
+    ro.observe(row)
+    ro.observe(words)
+    return () => ro.disconnect()
+  }, [word])
+  const cut = tight && short !== word
+  return (
+    <span ref={el} className={s.metaText} data-state-word="">
+      <span ref={whole} className={s.wholeWord} data-hidden={cut ? '' : undefined}>
+        {word}
+      </span>
+      {cut && short}
+    </span>
+  )
+}
+
 /** Several paired computers (the owner's Send review): a tile each, its
     icon, name and one status line. A connected one is chosen with a tap
     (white, a dark outline, a tick on its icon) and another tap adds the
@@ -388,7 +419,7 @@ export function DevicePicker({ paired }: { paired: Peer[] }) {
                 aria-checked={on}
                 aria-disabled={can || canGetNow(p) ? undefined : true}
                 aria-label={`${p.name}, ${word}`}
-                title={p.name}
+                title={`${p.name}, ${word}`}
                 className={s.pick}
                 data-on={on ? '' : undefined}
                 data-off={can ? undefined : ''}
@@ -406,7 +437,7 @@ export function DevicePicker({ paired }: { paired: Peer[] }) {
                   <span className={s.pickName}>{p.name}</span>
                   <span className={s.pickMeta}>
                     <span className={s.dot} data-presence={presence} />
-                    <span className={s.metaText}>{word}</span>
+                    <TileWord word={word} />
                   </span>
                 </span>
               </button>
