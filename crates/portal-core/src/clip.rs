@@ -412,6 +412,10 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn source_app(&self) -> Option<String> {
         None
     }
+    /// Those that were in front since then, newest first, as far as the system tells of it (a Mac).
+    fn fronts_since(&self, _then: std::time::Instant) -> Vec<String> {
+        Vec::new()
+    }
     /// Is that the app that made it, however long ago? (Not on a Mac.)
     fn knows_whose(&self) -> bool {
         !cfg!(target_os = "macos")
@@ -461,6 +465,9 @@ impl ClipboardIo for SystemClipboard {
     fn source_app(&self) -> Option<String> {
         portal_sys::clipboard::source_app()
     }
+    fn fronts_since(&self, then: std::time::Instant) -> Vec<String> {
+        portal_sys::clipboard::fronts_since(then)
+    }
     fn app_called(&self, id: Option<&str>) -> Option<String> {
         portal_sys::clipboard::app_called(id)
     }
@@ -491,6 +498,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Teller>,
     /// `slow_to_write`.
     std::sync::atomic::AtomicU64,
+    /// `set_front`, one after the other.
+    std::sync::Mutex<portal_sys::clipboard::fronts::Fronts>,
 );
 
 /// Who hears of every change, on a clipboard that tells of them.
@@ -518,6 +527,7 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new(None),
             std::sync::Mutex::default(),
             std::sync::atomic::AtomicU64::new(0),
+            std::sync::Mutex::default(),
         )
     }
 }
@@ -598,6 +608,7 @@ impl MemoryClipboard {
     }
     /// …and what people call it.
     pub fn set_front(&self, app: Option<&str>, called: Option<&str>) {
+        self.9.lock().unwrap_or_else(|e| e.into_inner()).came(app.map(Into::into), std::time::Instant::now());
         *self.3.lock().unwrap_or_else(|e| e.into_inner()) = (app.map(Into::into), called.map(Into::into));
     }
     pub fn current(&self) -> Read {
@@ -676,6 +687,9 @@ impl ClipboardIo for MemoryClipboard {
     }
     fn knows_whose(&self) -> bool {
         self.7.lock().unwrap_or_else(|e| e.into_inner()).tells
+    }
+    fn fronts_since(&self, then: std::time::Instant) -> Vec<String> {
+        self.9.lock().unwrap_or_else(|e| e.into_inner()).since(then)
     }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()

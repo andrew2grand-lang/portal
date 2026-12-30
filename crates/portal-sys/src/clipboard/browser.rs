@@ -133,7 +133,7 @@ pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<Stri
         let what = if text.is_none() { PICTURE } else { OWN_PAGE };
         Some(format!("{what}, {page}"))
     };
-    let browser = BROWSERS.iter().any(|b| b.strip_suffix('*').map_or(app == *b, |start| app.starts_with(start)));
+    let browser = is_one(&app);
     match page {
         Some(page) if OWN_PAGES.contains(&page) => own_page(page),
         // Words with nothing beside them that says where they're from
@@ -163,6 +163,12 @@ fn is_web_address(text: &str) -> bool {
         && host.starts_with(|c: char| c.is_alphanumeric() || c == '[')
         && !host.contains('@')
         && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Is this one of the browsers themselves?
+pub fn is_one(app: &str) -> bool {
+    let app = app.to_ascii_lowercase();
+    BROWSERS.iter().any(|b| b.strip_suffix('*').map_or(app == *b, |start| app.starts_with(start)))
 }
 
 /// Was it Ithmo that took this copy for a private one (`held_back`), and not

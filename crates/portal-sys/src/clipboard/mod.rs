@@ -6,6 +6,7 @@
 
 pub mod browser;
 pub mod convert;
+pub mod fronts;
 
 #[cfg(test)]
 mod convert_tests;
@@ -188,6 +189,20 @@ pub fn is_marked() -> bool {
 /// private mark at all.
 pub fn source_app() -> Option<String> {
     imp::source_app()
+}
+
+/// The apps that were in front at some time since then, newest first: on a Mac only, where the
+/// system tells of each change from the first call on (`fronts`).
+pub fn fronts_since(then: std::time::Instant) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        imp::fronts_since(then)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = then;
+        Vec::new()
+    }
 }
 
 /// What people call the app a copy came from ("Tor Browser", where Windows
