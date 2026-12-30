@@ -433,7 +433,14 @@ export function ReadyGrid() {
     </div>
   )
   const send = paired.length ? (
-    <Key variant="ink" lit grey={!to.length && !busy.length} disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+    <Key
+      variant="ink"
+      lit
+      grey={!to.length && !busy.length}
+      disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)}
+      aria-label={target ? `${words.verb} ${target.text}` : undefined}
+      onClick={() => dispatch({ type: 'sendQueue' })}
+    >
       <span className={g.sendTo}>
         <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
         {words.verb}
@@ -443,7 +450,7 @@ export function ReadyGrid() {
           ) : (
             <>
               <Computer weight="regular" aria-hidden className={g.sendIcon} />
-              {target.text}
+              <FileName className={g.sendName} name={target.text} before={8} />
             </>
           ))}
       </span>

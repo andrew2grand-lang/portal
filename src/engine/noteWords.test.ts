@@ -3,9 +3,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, arrivedNote, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
-import type { Action, NoteDoes, Peer, World } from './types'
+import type { Action, FileItem, NoteDoes, Peer, Session, World } from './types'
 
 const B = deviceId('b'.repeat(32))
 const C = deviceId('c'.repeat(32))
@@ -332,5 +332,26 @@ describe('one thing after another', () => {
     expect(said(EXAMPLES.removePeer).title.words).toBe('Desk PC wasn’t removed')
     expect(said(EXAMPLES.renamePeer).line).toBe('It’s still called Desk PC.')
     expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to Downloads.')
+  })
+})
+
+describe('“… arrived”, with Show', () => {
+  const file = (name: string, kind: FileItem['kind'] = 'file') => ({ name, kind, bytes: 1 }) as FileItem
+  const came = (items: FileItem[], over: Partial<Session> = {}, before?: { items: number; bytes: number }) =>
+    arrivedNote({ id: transferId('01'), peer: B, direction: 'in', phase: 'done', payload: { items, totalBytes: 1, before }, ...over } as Session, world())
+  it('names one, counts several, and says from whom', () => {
+    expect(came([file('plan.pdf')])).toMatchObject({ title: { name: 'plan.pdf', words: 'arrived' }, line: 'From Desk PC', icon: 'file' })
+    expect(came([file('Site photos', 'folder')]).icon).toBe('folder')
+    expect(came([file('a.jpg'), file('b.jpg')]).title).toEqual({ words: '2 items arrived' })
+  })
+  it('counts all parts of a send, as Received does', () => {
+    expect(came([file('last.pdf')], {}, { items: 2, bytes: 5 }).title).toEqual({ words: '3 items arrived' })
+  })
+  // (the review of the whole: "27 items arrived", and then Show said "Received 25 of 27")
+  it('what didn’t come isn’t counted as arrived: in the pop-up’s words (news.rs)', () => {
+    const missed = (names: string[], of: number) => ({ missed: { files: names.length, of, items: names.map((path) => ({ path, why: '' })) } })
+    const all = Array.from({ length: 27 }, (_, i) => file(`IMG_${i}.jpg`))
+    expect(came(all, missed(['Trip/IMG_2042.heic', 'IMG_2043.heic'], 27))).toMatchObject({ title: { words: '25 of 27 arrived' }, line: '2 didn’t come: IMG_2042.heic and 1 more' })
+    expect(came([file('plan.pdf')], missed(['notes.txt'], 2))).toMatchObject({ title: { words: '1 of 2 arrived' }, line: '1 didn’t come: notes.txt' })
   })
 })
