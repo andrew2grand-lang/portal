@@ -563,7 +563,7 @@ const WORDERS: &[(&str, &str, &str)] = &[
 const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     // by WORDERS
     ("src/node/clip.rs", "clip::private_words(app)"),
-    ("src/node/clip.rs", "clip::maybe_words(app)"),
+    ("src/node/clip.rs", "clip::maybe_words(app, guess)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     ("src/node/xfer.rs", "words"),

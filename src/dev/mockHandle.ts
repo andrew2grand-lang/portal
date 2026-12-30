@@ -286,7 +286,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       void emit('tauri://drag-drop', { paths, position: { x: 200, y: 300 } })
     },
 
-    copyPrivate: (app = 'Passwords') => core.note('not_shared', { line: `${app} marks copies as private` }),
+    copyPrivate: (app = 'Passwords') => core.note('not_shared', { line: `“${app}” marks copies as private` }),
 
     note: core.note,
 

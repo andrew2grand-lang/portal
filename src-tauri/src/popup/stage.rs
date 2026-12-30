@@ -465,7 +465,7 @@ mod tests {
     }
 
     fn private(count: u64) -> News {
-        News::NotShared { app: Some("Bitwarden".into()), count, guessed: false }
+        News::NotShared { app: Some("Bitwarden".into()), count, guessed: None }
     }
 
     /// Mission 12, items 23 and 24: five passwords in ten seconds.

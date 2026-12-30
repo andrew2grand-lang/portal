@@ -11,7 +11,7 @@ export const PRIVATE_RULE =
 
 /** Under "Share your clipboard with Desk PC?" (Mission 12, item 24): what it does, and what
     nobody should count on */
-export const ASK_LINE = 'What you copy here, ready to paste there. Passwords stay here when Ithmo can tell them.'
+export const ASK_LINE = 'What you copy here, ready to paste there. Passwords stay here when Ithmo can tell.'
 
 /** Which browsers mark what's copied in a private window, on Windows:
     Edge InPrivate and Chrome incognito as measured (decision 214), Firefox

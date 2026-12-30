@@ -8,7 +8,7 @@ import { win } from '../lib/app.mjs'
 import { desk, middle } from '../lib/desk.mjs'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { clipped, shown } from './common.mjs'
+import { clipped, shown, SLOW } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 /** So far above whatever is at the bottom of the screen (Mission 12, item 25; `ABOVE` in src-tauri/src/popup/place.rs) */
@@ -412,6 +412,28 @@ export async function popup(t) {
     }
   })
 
+  // …and one that's put away by nobody is told, though the next from the same computer has taken its place on the
+  // list by then (the review of the whole)
+  await t.check('The next one begins before its bar is full: it’s said all the same, and its keys still find it', async () => {
+    try {
+      await o.gone()
+      await d.works()
+      const first = files.file('first of two.pdf', 3000)
+      const pop = await o.comes('first of two.pdf arrived', async () => {
+        const at = await arrives(first)
+        studio.line.rate = SLOW
+        await studio.send(files.file('second of two.bin', 30_000_000))
+        await until('the second one is on its way', async () => (await t.transfer(studio))?.phase === 'running', 5000)
+        return at
+      }, { soon: BAR })
+      await o.presses(await o.opens(pop, from, ['Copy', 'Show']), 'Copy', 'the clipboard holds the first one', () => clipped(t, [here('first of two.pdf')]))
+    } finally {
+      studio.line.rate = Infinity
+      await d.rests()
+      await t.clear()
+    }
+  })
+
   // ---- What was sent, and both ways at once (Mission 12, items 11 and 39) ----------------
   await studio.order('incoming always')
   for (const [night, name] of [[false, 'brochure.pdf'], [true, 'price list.pdf']])
@@ -442,6 +464,21 @@ export async function popup(t) {
     await sends(files.file('sent meanwhile.pdf', 3000))
     await until('the foot says that it’s sent', () => page.says(`sent meanwhile.pdf sent to ${studio.name}`), 5000)
     if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
+    // …and that one was declined is a note there, with the way to its screen. (It was said nowhere: the review of the
+    // whole.) Seen on that screen it isn't said again on the next page
+    await t.clear()
+    studio.now()
+    await studio.order('incoming ask')
+    await page.invoke('portal_send', { peerIds: [studio.id], paths: [files.file('declined meanwhile.pdf', 3000)] })
+    await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
+    await studio.order('decline')
+    await until('a note says so', () => page.notes('Transfer stopped', `${studio.name} declined, so nothing was sent`), 5000)
+    if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
+    await page.press({ name: 'Open', place: 'Note “Transfer stopped”' }, 'the Send screen says it, and no note', async () => (await page.says(/declined/)) && !(await page.has({ name: 'Open', place: 'Note “Transfer stopped”' })))
+    await t.go('Clipboard', 'Copy here, paste there')
+    await sleep(700)
+    if (await page.has({ name: 'Open', place: 'Note “Transfer stopped”' })) throw new Error('it’s said once more')
+    await studio.order('incoming always')
     await t.home()
     await t.clear()
   })

@@ -34,14 +34,14 @@ function message(kind: CoreNewsKind, icon: CoreNewsIcon, title: string | [name: 
 /** By kind; where one kind has more than one shape, `kind-…` */
 export function noteSamples(peer = 'Desk PC', app = 'Tor Browser') {
   return {
-    not_shared: message('not_shared', 'lock', 'Not shared', `${app} marks copies as private`, ['send_anyway'], 5000, true),
+    not_shared: message('not_shared', 'lock', 'Not shared', `“${app}” marks copies as private`, ['send_anyway'], 5000, true),
     'not_shared-unknown': message('not_shared', 'lock', 'Not shared', 'That app marks copies as private', ['send_anyway'], 5000, true),
     'not_shared-password': message('not_shared', 'lock', 'Not shared', 'It may be a password from Google Chrome', ['send_anyway'], 5000, true),
     clipboard_sent: message('clipboard_sent', 'ok', 'Clipboard sent', `To ${peer}`, [], 2500),
     'clipboard_sent-files': message('clipboard_sent', 'file', 'Sending 3 files', `To ${peer} and Studio iMac`, [], 2500),
     'clipboard_sent-shelf': message('clipboard_sent', 'ok', 'On the Shelf', 'Your other computers have it there too', [], 2500),
     clipboard_not_sent: message('clipboard_not_sent', 'warn', 'Clipboard not sent', `${peer} isn’t connected right now`, ['put_on_shelf'], 8000, true),
-    'clipboard_not_sent-private': message('clipboard_not_sent', 'warn', 'Clipboard not sent', `${app} marks copies as private`, ['send_anyway'], 8000, true),
+    'clipboard_not_sent-private': message('clipboard_not_sent', 'warn', 'Clipboard not sent', `“${app}” marks copies as private`, ['send_anyway'], 8000, true),
     arrived: message('arrived', 'photo', '3 photos arrived', `From ${peer} · in Downloads`, ['copy', 'show*'], 8000),
     'arrived-one': message('arrived', 'file', ['The_Big_Kitchen_Renovation_Estimate_and_Quote_2027.pdf', 'arrived'], `From ${peer} · in Downloads`, ['copy', 'show*'], 8000),
     'arrived-many': message('arrived', 'file', '427 files arrived', `From ${peer} · in one folder in Downloads`, ['copy', 'show*'], 8000),

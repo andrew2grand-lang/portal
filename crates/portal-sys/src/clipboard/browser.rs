@@ -87,6 +87,10 @@ const PDF_VIEWER: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
 const OWN_PAGE: &str = "copied on the browser’s own page";
 const NO_PAGE: &str = "copied in the browser’s own window";
 const NO_APP: &str = "copied before Ithmo looked";
+/// A browser that names its pages, but not for everything that's copied from one.
+const UNSAID: &str = "copied where no page is named";
+/// Without words: a browser's own picture (Edge's Web capture). A password is none.
+const PICTURE: &str = "a picture that isn’t from a web page";
 
 /// Who made a copy, as far as that's known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,9 +129,13 @@ pub struct Beside {
 pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<String> {
     let page = beside.page.as_deref();
     let app = made.app().unwrap_or_default().to_ascii_lowercase();
+    let own_page = |page: &str| {
+        let what = if text.is_none() { PICTURE } else { OWN_PAGE };
+        Some(format!("{what}, {page}"))
+    };
     let browser = BROWSERS.iter().any(|b| b.strip_suffix('*').map_or(app == *b, |start| app.starts_with(start)));
     match page {
-        Some(page) if OWN_PAGES.contains(&page) => Some(format!("{OWN_PAGE}, {page}")),
+        Some(page) if OWN_PAGES.contains(&page) => own_page(page),
         // Words with nothing beside them that says where they're from
         None if made == Made::Before => {
             let open = beside.native || text.is_none_or(|t| t.trim().is_empty() || is_web_address(t));
@@ -135,15 +143,13 @@ pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<Stri
         }
         _ if !browser => None,
         Some("https:" | "http:" | "file:" | "read:" | "pdf:") => None,
-        Some(page) if matches!(made, Made::In(_)) || BROWSER_PAGES.contains(&page) => {
-            Some(format!("{OWN_PAGE}, {page}"))
-        }
+        Some(page) if matches!(made, Made::In(_)) || BROWSER_PAGES.contains(&page) => own_page(page),
         Some(_) => None,
         // Nothing says where it's from: a link from the address bar, or a password
         None if beside.native || text.is_some_and(is_web_address) => None,
         // (measured: Firefox says no page for a picture from one)
-        None if text.is_none() && LIKE_FIREFOX.contains(&&*app) => None,
-        None => Some(NO_PAGE.to_owned()),
+        None if LIKE_FIREFOX.contains(&&*app) => text.map(|_| UNSAID.to_owned()),
+        None => Some(if text.is_none() { PICTURE } else { NO_PAGE }.to_owned()),
     }
 }
 
@@ -162,7 +168,16 @@ fn is_web_address(text: &str) -> bool {
 /// Was it Ithmo that took this copy for a private one (`held_back`), and not
 /// the app that said so?
 pub fn guessed(marker: &str) -> bool {
-    [OWN_PAGE, NO_PAGE, NO_APP].iter().any(|ours| marker.starts_with(ours))
+    [OWN_PAGE, NO_PAGE, NO_APP, UNSAID, PICTURE].iter().any(|ours| marker.starts_with(ours))
+}
+
+/// …a picture, then it's no password; or from a browser that doesn't say of everything where it was copied
+/// (Firefox: "Copy email address" on a web page has no page).
+pub fn of_a_picture(marker: &str) -> bool {
+    marker.starts_with(PICTURE)
+}
+pub fn unsaid(marker: &str) -> bool {
+    marker.starts_with(UNSAID)
 }
 
 /// …and only because nobody knows who made it? (Then a new copy of the same words is another matter.)
@@ -403,6 +418,17 @@ mod tests {
             assert!(guessed(&marker.unwrap()));
         }
         assert!(!guessed("org.nspasteboard.ConcealedType") && !guessed("copied in com.apple.Passwords"));
+        // Of a picture nobody says that it's a password, and Firefox doesn't say where an address was copied
+        for (app, page, text, marker) in [
+            (EDGE, None, None, "a picture that isn’t from a web page"),
+            (EDGE, Some("edge:"), None, "a picture that isn’t from a web page, edge:"),
+            (Some("firefox.exe"), None, PASSWORD, "copied where no page is named"),
+        ] {
+            let held = held_back(app, page, text).unwrap();
+            assert_eq!(held, marker);
+            assert!(guessed(&held) && of_a_picture(&held) == text.is_none() && unsaid(&held) == text.is_some());
+        }
+        assert!(![OWN_PAGE, NO_PAGE, NO_APP].iter().any(|m| of_a_picture(m) || unsaid(m)));
     }
 
     #[test]

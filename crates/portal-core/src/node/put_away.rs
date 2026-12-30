@@ -26,6 +26,9 @@ use crate::store::{Many, ReceiveMode, Settings};
 use crate::transfer::LISTED;
 use crate::transfer::put_away::{self, Finished, MANY, Moved, Thing};
 
+/// Of so many deliveries that have left the list it's known where they are (`Node::lately`).
+const LATELY: usize = 8;
+
 /// The answer to Copy: what couldn't be copied, or why nothing was.
 type Copied = oneshot::Sender<Result<Option<String>, String>>;
 
@@ -453,6 +456,15 @@ impl Node {
         }
     }
 
+    /// A newer one takes the place of this on the list. Nobody has put it away, and the pop-up can still speak of it.
+    pub(super) fn made_way(&mut self, t: Transfer) {
+        if t.dir == Direction::In && t.phase == TransferPhase::Done {
+            self.lately.push_front((t.tid, t.saved_in_all()));
+            self.lately.truncate(LATELY);
+        }
+        self.left_screen(t);
+    }
+
     /// Its screen is gone. If its things are on their way somewhere, they still
     /// end where they were pressed to last.
     pub(super) fn left_screen(&mut self, t: Transfer) {
@@ -588,7 +600,11 @@ impl Node {
         }
         // What was copied before is on the clipboard by where it was: put there again
         self.copy_follows(tid);
-        self.leaving.remove(&tid);
+        if let Some(put) = self.leaving.remove(&tid)
+            && let Some((_, at)) = self.lately.iter_mut().find(|(id, _)| *id == tid)
+        {
+            *at = put.whole();
+        }
     }
 
     /// Where a delivery's things are now, in its own lines of History; `then`,

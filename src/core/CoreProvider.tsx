@@ -113,7 +113,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
   /** What the core has waiting for an answer, by its last news */
-  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false })
+  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false })
   const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
     // (what it's about may be there already, and no news comes of it before it's over: a "Send again" that
@@ -202,6 +202,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         pairing_locked: value.me.pairingLocked,
         transfer: value.transfers.some((t) => !!t.asks),
         sent: value.transfers.some((t) => t.direction === 'out' && t.phase === 'done'),
+        stopped: value.transfers.some((t) => !!t.asks || ['failed', 'cancelled', 'declined', 'blocked'].includes(t.phase)),
       }
       asksNow.current = asking
       setUi((u) => {
@@ -233,8 +234,10 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         l.eta.set(etaWords(payload.eta))
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
-        if ('note' in words) note(words.note, true)
-        else if (!onScreen(payload.message, latest.current)) say(words.said.text, undefined, true)
+        // (how a transfer ended is on its own screen: seen there, it isn't said again on the next page)
+        if ('note' in words) {
+          if (words.note.kind !== 'stopped' || !onScreen(payload.message, latest.current)) note(words.note, true)
+        } else if (!onScreen(payload.message, latest.current)) say(words.said.text, undefined, true)
       }
       // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')
     })
