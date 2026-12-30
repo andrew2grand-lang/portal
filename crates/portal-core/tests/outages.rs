@@ -267,6 +267,13 @@ impl Watch {
         seen
     }
 
+    /// When it stopped showing "moving" since `from`, each time.
+    fn stopped_moving_since(&self, from: Instant) -> Vec<Instant> {
+        let all = self.samples.lock().unwrap();
+        let two = all.windows(2).filter(|two| two[1].at > from && two[0].shown == "moving");
+        two.filter(|two| !["moving", "done"].contains(&&*two[1].shown)).map(|two| two[1].at).collect()
+    }
+
     /// The longest the core took to answer since `from` (it's asked every 20 ms).
     fn longest_silence_since(&self, from: Instant) -> Duration {
         let all = self.samples.lock().unwrap();
@@ -774,7 +781,15 @@ async fn a_poor_network_for(time: Duration) {
     for (who, w) in [("receiver", &s.receiver), ("sender", &s.sender)] {
         let (seen, longest) = (w.shown_since(from), w.longest_wait_since(from));
         eprintln!("a poor network, {who}: showed {seen:?}, longest wait {longest:?}");
-        assert_eq!(seen, ["moving"], "the {who}'s screen changed on a slow network");
+        // (GitHub's Windows now and then holds up everything here for a second, in beta.5 as well: 3 rounds of 18.
+        // Where the line itself was silent for three seconds, "Reconnecting" is what's true)
+        let silent: Vec<_> = w.stopped_moving_since(from).into_iter().map(|at| duo.air.silent_before(at)).collect();
+        let true_then = silent.iter().all(|s| s.is_some_and(|s| s >= 3 * S));
+        eprintln!("a poor network, {who}: the line was silent before each change for {silent:?}");
+        assert!(
+            seen == ["moving"] || (true_then && silent.len() <= 2),
+            "the {who}'s screen changed on a slow network: {seen:?}"
+        );
     }
 }
 
