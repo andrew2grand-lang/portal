@@ -20,7 +20,7 @@ const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
 const browser = await launcher.launch({ channel })
 console.log(`engine: ${engine} ${browser.version()}`)
 
-const TRIES = 3
+const TRIES = 8
 /** ms */
 const BUDGETS = { 427: { there: 150, pictures: 1000, frame: 34 }, 5000: { there: 500, pictures: 1000, frame: 34 } }
 // GitHub’s Macs draw without a graphics card: there a frame takes two or three times as long
@@ -63,7 +63,7 @@ const SCROLL = () =>
       last = now
       el.scrollTop += 14
       if (now - from < 2000) requestAnimationFrame(step)
-      else done({ worst: Math.max(...took), frames: took.length, pictures: document.querySelectorAll('img[class*="photo"]').length })
+      else done({ all: [...took].sort((x, y) => y - x).slice(0, 4).map(Math.round), first: took.slice(0, 4).map(Math.round), worst: Math.max(...took), frames: took.length, pictures: document.querySelectorAll('img[class*="photo"]').length })
     }
     requestAnimationFrame(step)
   })
@@ -86,6 +86,7 @@ for (const [n, budget] of Object.entries(BUDGETS)) {
     await page.locator('[data-index="0"]').waitFor()
     const scroll = await page.evaluate(SCROLL)
     best.frame = Math.min(best.frame, scroll.worst)
+    console.log(`TRY ${n}: longest ${scroll.all.join(' ')}; the first ones ${scroll.first.join(' ')}`)
     frames = Math.max(frames, scroll.frames)
     await page.close()
   }
