@@ -379,6 +379,38 @@ async fn why_one_stayed_is_known_here_with_an_older_version() {
     assert!(dir.path().join("Received/b.txt").is_file());
 }
 
+/// …and after a Pause in which they have come, it's an ordinary send again: nothing of the cloud's step is left.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn a_pause_until_the_cloud_is_through_with_an_older_version() {
+    let cloud = Arc::new(InCloud::with([("a.heic", Duration::from_secs(4), None)]));
+    let tweak = |c: &mut Config| {
+        c.fault_cloud = Some(cloud);
+        c.fault_rate = Some(4 * 1024 * 1024);
+    };
+    let (mut mac, _, old, dir, _) = both_with(tweak).await;
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    let paths: Vec<PathBuf> = ["a.heic", "film.mov"].map(|n| mac.dir.path().join(n)).to_vec();
+    std::fs::write(&paths[0], "a picture").unwrap();
+    std::fs::write(&paths[1], vec![3; 8 * 1024 * 1024]).unwrap();
+    mac.core.send(&id, paths).await.unwrap();
+    let step = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.from_cloud.is_some_and(|c| !c.over));
+    let tid = mac.wait_for("it gets it first", step).await.transfers[0].id;
+    mac.core.pause(tid).await;
+    mac.wait_for("paused", |s| s.transfers[0].phase == TransferPhase::Paused).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    mac.core.resume(tid).await;
+    let moves = |s: &Snapshot| s.transfers[0].phase == TransferPhase::Running && s.transfers[0].bytes > 1024 * 1024;
+    let s = mac.wait_for_within(LONG, "it goes", moves).await;
+    assert!(!step(&s), "{:?}", s.transfers[0].from_cloud);
+    let over = |s: &Snapshot| s.transfers[0].phase == TransferPhase::Done;
+    let s = mac.wait_for_within(LONG, "it's over", over).await;
+    assert!(s.transfers[0].missed.is_none());
+    for name in ["a.heic", "film.mov"] {
+        assert!(dir.path().join("Received").join(name).is_file(), "{name}: {}", old.all());
+    }
+}
+
 /// Mission 12 §36: files come from the cloud first, and the older version, which hears nothing of it, waits. One doesn't
 /// come: the rest goes, and it's named here with its reason.
 #[tokio::test(flavor = "multi_thread")]

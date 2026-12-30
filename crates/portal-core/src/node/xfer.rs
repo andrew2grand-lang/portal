@@ -381,6 +381,7 @@ impl Transfer {
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
+        self.cloud_anew();
         (self.asked, self.asked_amid) = (None, None);
         (self.asks, self.gone_from) = (None, None);
         // (whoever had to look at it there has)
@@ -499,6 +500,11 @@ impl Transfer {
         )
     }
 
+    /// Somebody has said yes to it, and it isn't over.
+    pub(super) fn has_begun(&self) -> bool {
+        matches!(self.phase, TransferPhase::Running | TransferPhase::Paused)
+    }
+
     /// Sender: all that stayed here, with the reasons this side knows, whatever the other one's report says of it: that
     /// names the first ones only, and an older version hands no reason back.
     fn stayed(&self, s: &Summary) -> Left {
@@ -528,6 +534,7 @@ impl Transfer {
 
     pub fn view(&self) -> TransferView {
         let offer = self.offer.as_ref();
+        let off = if self.active() { self.added.items_off() } else { HashSet::new() };
         // (over, but the rest of the same send is about to begin)
         let goes_on = self.goes_on();
         TransferView {
@@ -552,7 +559,7 @@ impl Transfer {
                             folder: i.kind == ItemKind::Folder,
                             bytes: i.bytes,
                             files: i.files,
-                            off: self.active() && self.added.is_off(at),
+                            off: off.contains(&at),
                         })
                         .collect()
                 })
@@ -2824,6 +2831,39 @@ mod tests {
         assert_eq!(times(&mut t, 2), 3, "on the next one again");
         t.manual_rev += 1;
         assert_eq!(times(&mut t, 2), 3, "and when it has changed");
+    }
+
+    /// Thousands of added files: the window hears of them many times a second, and the core does nothing else meanwhile.
+    #[test]
+    fn many_that_joined_are_told_in_no_time() {
+        let (n, at_once) = (30_000, 1000);
+        let tid = TransferId::from_number(1);
+        let mut offer = Offer {
+            tid,
+            items: Vec::new(),
+            total_bytes: n as u64,
+            file_count: n as u64,
+            dir_count: 0,
+            skipped: Vec::new(),
+            sender_role: crate::model::Role::Both,
+            chosen: vec![],
+        };
+        let mut t = Transfer::new(tid, Direction::In, DeviceId::random(), "Desk PC".into());
+        for from in (0..n).step_by(at_once) {
+            let (kind, name) = (ItemKind::File, |i: usize| format!("{i}"));
+            let new = from..from + at_once;
+            offer.items.extend(new.clone().map(|i| proto::OfferItem { name: name(i), kind, bytes: 1, files: 1 }));
+            let things = new.map(|i| proto::AddedThing { id: i as u64, name: name(i), kind, bytes: 1, files: 1 });
+            t.added.join(things.collect(), &offer, (from, from as u64));
+        }
+        (t.offer, t.phase) = (Some(offer), TransferPhase::Running);
+        let one = |_| {
+            let began = Instant::now();
+            assert_eq!(t.view().items.len(), n);
+            began.elapsed()
+        };
+        let took = (0..3).map(one).min().unwrap();
+        assert!(took < Duration::from_millis(250), "{took:?}");
     }
 
     /// Whole files count as well as bytes: on the sender those the other side

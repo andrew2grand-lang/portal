@@ -54,8 +54,6 @@ struct FrontState {
     carried: [AtomicU64; 2],
     /// Connections made to it.
     made: AtomicU64,
-    /// When something arrived at the far end, by direction, on a poor network (`silent_before`).
-    arrived: [Mutex<Vec<Instant>>; 2],
 }
 
 #[derive(Default)]
@@ -101,16 +99,6 @@ impl Air {
         self.state.loss.store(loss_per_1000, Ordering::Relaxed);
     }
 
-    /// How long nothing had arrived by then, the way that most goes. By its own rules a poor network is silent for
-    /// two seconds at most; the computer it runs on can make that longer, and then "Reconnecting" is right.
-    pub fn silent_before(&self, at: Instant) -> Option<Duration> {
-        let fronts = self.state.fronts.lock().unwrap();
-        let ways = fronts.values().flat_map(|f| f.arrived.iter().zip(&f.carried));
-        let (most, _) = ways.max_by_key(|(_, carried)| carried.load(Ordering::Relaxed))?;
-        let last = most.lock().unwrap().iter().copied().take_while(|then| *then <= at).last()?;
-        Some(at - last)
-    }
-
     /// The next connection to carry `after` bytes goes quiet for `quiet`, both ways.
     pub fn trip_next(&self, after: u64, quiet: Duration) {
         *self.state.trip.lock().unwrap() = Some(Trip { after, quiet });
@@ -150,7 +138,6 @@ impl Air {
             lines: [watch::channel(Line::default()).0, watch::channel(Line::default()).0],
             carried: Default::default(),
             made: AtomicU64::new(0),
-            arrived: Default::default(),
         });
         self.state.fronts.lock().unwrap().insert(addr, state.clone());
         let (stop, stopped) = watch::channel(false);
@@ -349,9 +336,6 @@ async fn pipe(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, way: usize, air: 
                 return;
             }
             front.carried[way].fetch_add(data.len() as u64, Ordering::Relaxed);
-            if loss > 0 {
-                front.arrived[way].lock().unwrap().push(Instant::now());
-            }
             let total = c.carried.fetch_add(data.len() as u64, Ordering::Relaxed) + data.len() as u64;
             {
                 let mut trip = air.trip.lock().unwrap();

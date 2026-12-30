@@ -156,3 +156,20 @@ describe('a dimmed computer’s words, contrast (WCAG AA)', () => {
     }
   }
 })
+
+// Mission 12, item 44: "the rings around the drop tile" are among what the owner likes as it is
+describe('the rings around the drop area stay as they are', () => {
+  const stage = readFileSync('src/window/stage/Stage.module.css', 'utf8')
+  it.each([
+    ['light', light, 'rgb(20 30 60 / 0.06)', 'rgb(20 30 60 / 0.08)'],
+    ['dark', dark, 'rgb(255 255 255 / 0.05)', 'rgb(255 255 255 / 0.07)'],
+  ])('%s', (_, b, outer, inner) => {
+    expect(b).toContain(`--well-ring-outer: ${outer};`)
+    expect(b).toContain(`--well-ring-inner: ${inner};`)
+  })
+  it('two of them, the outer one and the inner one', () => {
+    const ring = (n: number) => stage.slice(stage.indexOf(`.rings span:nth-child(${n}) {`)).split('}')[0]
+    expect(ring(1)).toContain('1px solid var(--well-ring-outer)')
+    expect(ring(2)).toContain('1px solid var(--well-ring-inner)')
+  })
+})

@@ -152,6 +152,12 @@ describe('what has been seen, per computer', () => {
     resetTips()
     expect(all()).toEqual(['send', 'clipboard', 'shelf'])
   })
+  // Mission 12, item 7: an update shows no tip that somebody has seen. This is what beta.4 and beta.5 wrote, where they wrote it
+  it('what an older version counted as seen stays seen', () => {
+    const older = new Map([['ithmo.tips.seen', '["send","clipboard","shelf"]']])
+    setTipStore({ getItem: (k) => older.get(k) ?? null, setItem: (k, v) => void older.set(k, v), removeItem: (k) => void older.delete(k) })
+    for (const panel of [null, 'clipboard', 'shelf'] as const) expect(nextTip(quiet({ panel }), 'idle', 'mac', loadSeen())).toBeNull()
+  })
   it('an unreadable store is no tips seen, never an error', () => {
     const raw = (v: string | null) => setTipStore({ getItem: () => v, setItem: () => {}, removeItem: () => {} })
     raw('{not json')
