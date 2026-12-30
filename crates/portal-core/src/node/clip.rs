@@ -606,7 +606,9 @@ impl Node {
         // opens it, as Send clipboard does
         if let Some(why) = waits {
             self.say("clipboard", "A copied picture wasn’t sent by itself", Some(why.clone()), Some(Tone::Dim));
-            let _ = why;
+            if self.store.settings().say_not_shared {
+                self.news(News::NotSynced { why, file: false });
+            }
         }
         // One picture file goes as the picture it is; other files stay for Send clipboard
         let (read, print) = match picture {
