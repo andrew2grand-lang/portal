@@ -28,13 +28,14 @@ export class Ledger {
   names = (...stands) => this.#names.filter(([, stand]) => stands.includes(stand)).map(([word]) => word)
 
   /** The same words for the same key, whatever it's about this time: one file or many (what came
-      together is one row, "Remove 3 files from history") */
+      together is one row, "Remove 3 files from history"); one screen, whether it finds none or no others */
   plain(text) {
     for (const [word, stand] of this.#names) text = text.replaceAll(word, stand)
     return text
       .replace(/\d+/g, 'N')
       .replace(/\bN (added )?(file|item|folder)s?\b/g, (_, added = '') => `N ${added}items`)
       .replace(/(Remove|Don’t send) N items/, '$1 <item>')
+      .replace('No other computers found', 'No computers found')
   }
 
   /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button.
