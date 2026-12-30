@@ -20,15 +20,27 @@ use common::{TestNode, Transfers, pair, start};
 use portal_app_lib::bridge::{self, Bridge};
 use portal_core::Core;
 use portal_core::events::{Direction, Snapshot, TransferPhase};
+use portal_core::ids::TransferId;
 use serde_json::{Value, json};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets};
 use tauri::webview::InvokeRequest;
-use tauri::{Webview, WebviewWindow, WebviewWindowBuilder};
+use tauri::{State, Webview, WebviewWindow, WebviewWindowBuilder};
 
 fn write(path: &Path, text: &str) -> PathBuf {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
     path.to_path_buf()
+}
+
+/// Of the app's own command only what the core answers: it tells the pop-up, too, and this mock app has none.
+mod without_the_popup {
+    use super::*;
+
+    #[tauri::command]
+    pub async fn portal_dismiss(core: State<'_, Core>, transfer_id: TransferId) -> Result<(), String> {
+        core.dismiss(transfer_id).await;
+        Ok(())
+    }
 }
 
 async fn deliver(from: &mut TestNode, to: &mut TestNode, file: &str) {
@@ -131,6 +143,7 @@ async fn the_core_answers_as_the_table_says() {
 
     let app = mock_builder()
         .manage(Bridge::new(mac.core.clone()))
+        .manage(mac.core.clone())
         .invoke_handler(tauri::generate_handler![
             bridge::portal_copy_received,
             bridge::portal_put_away,
@@ -147,7 +160,7 @@ async fn the_core_answers_as_the_table_says() {
             bridge::portal_take_off,
             bridge::portal_receive_into,
             bridge::portal_send_again,
-            bridge::portal_dismiss,
+            without_the_popup::portal_dismiss,
             bridge::portal_pair,
             bridge::portal_send,
             bridge::portal_send_clipboard,
