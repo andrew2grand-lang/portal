@@ -599,8 +599,13 @@ impl Node {
                 self.clip.answered = Some(read_at);
                 let app = from.name(source.as_deref());
                 self.say_private(&marker, source.as_deref(), app.as_deref(), None);
-                let guessed = browser::guessed(&marker);
-                let said = if guessed { clip::MAYBE_SAID } else { clip::PRIVATE_SAID }.into();
+                let guessed = clip::Guess::of(&marker);
+                let said = match guessed {
+                    None => clip::PRIVATE_SAID,
+                    Some(clip::Guess::Picture) => clip::PICTURE_SAID,
+                    Some(_) => clip::MAYBE_SAID,
+                }
+                .into();
                 let private = Some(PrivateCopy { app, count: read_at, guessed });
                 return answer(who, Ok(ClipSent { said, private, ..Default::default() }));
             }
@@ -682,8 +687,8 @@ impl Node {
     /// it holds).
     fn say_private(&mut self, marker: &str, source: Option<&str>, app: Option<&str>, tone: Option<Tone>) {
         let detail = source.map_or_else(|| marker.to_owned(), |s| format!("{marker}, from {s}"));
-        if browser::guessed(marker) {
-            return self.say("clipboard", clip::maybe_words(app), Some(detail), tone);
+        if let Some(guess) = clip::Guess::of(marker) {
+            return self.say("clipboard", clip::maybe_words(app, guess), Some(detail), tone);
         }
         self.say("clipboard", clip::private_words(app), Some(detail), tone);
     }
@@ -705,7 +710,7 @@ impl Node {
             return;
         }
         let count = self.clip.last_seen;
-        self.news(News::NotShared { app, count, guessed: browser::guessed(&copy.marker) });
+        self.news(News::NotShared { app, count, guessed: clip::Guess::of(&copy.marker) });
     }
 
     /// This person's own computers that are there: a private copy goes to no others.

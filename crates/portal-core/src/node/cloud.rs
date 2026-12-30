@@ -36,6 +36,9 @@ pub(super) struct Shows {
     enough: bool,
 }
 
+/// Send the rest, pressed when nothing asks for that (any more), or the send itself has gone.
+const NOT_WAITING: &str = "It isn’t waiting for that any more.";
+
 impl Shows {
     /// They're being fetched at this moment, here or there.
     pub fn comes(&self) -> bool {
@@ -170,7 +173,7 @@ impl Node {
     /// takes long; and then a press counts whatever has come since the key was drawn. (Was it the last one? Then the rest
     /// is all of it.)
     pub(super) fn send_the_rest(&mut self, tid: TransferId) -> Result<(), String> {
-        let Some(t) = find_mut(&mut self.transfers, tid) else { return Err("It isn’t there any more.".into()) };
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return Err(NOT_WAITING.into()) };
         let asks = t.phase == TransferPhase::Paused && matches!(t.asks, Some(Asks::Cloud { .. }));
         let waits = |v: FromCloudView| v.over || t.active();
         if !asks && t.from_cloud.slow && t.from_cloud.view.is_some_and(waits) {
@@ -179,7 +182,7 @@ impl Node {
             return Ok(());
         }
         if !asks {
-            return Err("It isn’t waiting for that any more.".into());
+            return Err(NOT_WAITING.into());
         }
         let Some(planned) = t.planned.clone() else { return Err("It isn’t there any more.".into()) };
         let mut plan = (*planned).clone();

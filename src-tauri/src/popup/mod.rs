@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use portal_core::events::{PairStep, Snapshot, TransferPhase};
+use portal_core::ids::TransferId;
 use portal_core::news::{Does, Help, Message, News};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -174,22 +175,14 @@ enum Where {
     Forward,
     /// The window is in front and shows it by itself.
     There,
+    /// …or in a note, if its screen for it isn't the one that's open (only the window knows: notes.ts).
     Note,
     PopUp,
     Nowhere,
 }
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
-    let on_its_own = matches!(
-        news,
-        News::Arrived { .. }
-            | News::WantsToSend { .. }
-            | News::WantsToPair { .. }
-            | News::Stopped { .. }
-            | News::NothingSent { .. }
-            | News::NothingArrived { .. }
-            | News::CloudAsks { .. }
-    );
+    let on_its_own = matches!(news, News::Arrived { .. } | News::WantsToSend { .. } | News::WantsToPair { .. });
     match () {
         _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
@@ -326,6 +319,34 @@ pub fn follow(app: &AppHandle, s: &Snapshot) {
     });
 }
 
+/// A person has put this delivery or send away in the window: nobody has to be told of it any more.
+pub fn put_away(app: &AppHandle, id: TransferId) {
+    if !BUSY.load(Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let acts = with(|p| p.stage.drop_if(|news| is_about(news, id), Instant::now()));
+        act_on(&handle, acts);
+    });
+}
+
+fn is_about(news: &News, id: TransferId) -> bool {
+    matches!(news, News::Arrived { transfer, .. } | News::Sent { transfer, .. } if *transfer == id)
+}
+
+/// A transfer that didn't go well: once it's off the list it was sent again or put away, and that's over. (Not one
+/// that's done: that's told until a person puts it away. The next one from the same computer takes its place on the
+/// list, and that says nothing of the first, which went unsaid.)
+fn over_without(news: &News) -> Option<TransferId> {
+    match news {
+        News::Stopped { transfer, .. } | News::NothingSent { transfer, .. } | News::NothingArrived { transfer, .. } => {
+            Some(*transfer)
+        }
+        _ => None,
+    }
+}
+
 fn is_over(s: &Snapshot, news: &News) -> bool {
     let the = |id| s.transfers.iter().find(|t| t.id == id);
     match news {
@@ -335,14 +356,9 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         News::WantsToPair { peer, .. } => {
             s.pairing.as_ref().is_none_or(|p| p.peer_id != *peer || p.mine || p.step != PairStep::Asked)
         }
-        News::Arrived { transfer, .. }
-        | News::Sent { transfer, .. }
-        | News::Stopped { transfer, .. }
-        | News::NothingSent { transfer, .. }
-        | News::NothingArrived { transfer, .. } => the(*transfer).is_none(),
         News::CloudAsks { transfer, .. } => the(*transfer).is_none_or(|t| t.asks.is_none()),
         News::PairingLocked { .. } => !s.me.pairing_locked,
-        _ => false,
+        _ => over_without(news).is_some_and(|id| the(id).is_none()),
     }
 }
 
@@ -713,17 +729,13 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
     }
 }
 
-async fn show_in_folder(
-    app: &AppHandle,
-    core: &portal_core::Core,
-    id: portal_core::ids::TransferId,
-) -> Result<(), String> {
+async fn show_in_folder(app: &AppHandle, core: &portal_core::Core, id: TransferId) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let s = core.snapshot().await.map_err(|e| e.to_string())?;
-    let there = s.transfers.iter().find(|t| t.id == id).and_then(|t| t.result.as_ref()?.reveal.clone());
-    let Some(path) = there else { return Err("Ithmo doesn’t know any more where it is. History may.".into()) };
-    if !std::path::Path::new(&path).exists() {
-        return Err(portal_core::open::not_there_words(&[path.into()]));
+    let Some(path) = core.where_it_is(id).await else {
+        return Err("Ithmo doesn’t know any more where it is. History may.".into());
+    };
+    if !path.exists() {
+        return Err(portal_core::open::not_there_words(&[path]));
     }
     app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
@@ -748,7 +760,6 @@ fn open(app: &AppHandle, news: &News) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_core::ids::TransferId;
     use portal_core::news::Arrived;
 
     fn arrived() -> News {
@@ -774,7 +785,7 @@ mod tests {
         News::WantsToSend { transfer: TransferId::from_number(1), from, laptop: true, what }
     }
     fn not_shared() -> News {
-        News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: false }
+        News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: None }
     }
 
     /// The window open, but behind the app somebody works in: that was the case in which
@@ -783,12 +794,18 @@ mod tests {
     fn in_front_its_a_note_in_the_window_otherwise_the_pop_up_and_never_both() {
         let to = |news: &News, in_front, forward| place_for(news, in_front, forward, true);
         assert_eq!([to(&not_shared(), true, true), to(&not_shared(), false, true)], [Where::Note, Where::PopUp]);
-        // What the window shows by itself needs no note there
-        let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
-        let none = News::NothingSent { transfer: TransferId::from_number(1), why: "Why".into() };
-        for news in [stopped, none] {
-            assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::There, Where::PopUp]);
+        // How a transfer ended is on the Send screen, and somebody may be in Settings: that a send had failed was
+        // said nowhere then. (The window leaves the note out where its screen says it: notes.test.ts)
+        let (transfer, why) = (TransferId::from_number(1), || "Why".to_owned());
+        for news in [
+            News::Stopped { transfer, why: why() },
+            News::NothingSent { transfer, why: why() },
+            News::NothingArrived { transfer, why: why() },
+            News::CloudAsks { transfer, what: "3 files didn’t come from OneDrive".into(), why: why() },
+        ] {
+            assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::Note, Where::PopUp]);
         }
+        // What the window shows by itself needs no note there
         for news in [arrived(), wants_to_send()] {
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);
         }
@@ -811,6 +828,17 @@ mod tests {
         for news in [arrived(), sent()] {
             assert_eq!(how(&news, false, false, false), (Where::Nowhere, false));
         }
+    }
+
+    /// A second delivery from the same computer, begun before the first one's bar was full: the first wasn't said.
+    /// Its place on the list was taken, and that looked as if somebody had put it away.
+    #[test]
+    fn whats_done_is_told_until_a_person_puts_it_away() {
+        assert_eq!([arrived(), sent()].map(|news| over_without(&news)), [None, None]);
+        let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
+        assert_eq!(over_without(&stopped), Some(TransferId::from_number(1)), "it was sent again, or put away");
+        let about = |n| [arrived(), sent()].map(|news| is_about(&news, TransferId::from_number(n)));
+        assert_eq!([about(1), about(2), about(3)], [[true, false], [false, true], [false, false]]);
     }
 
     /// The window hears it of every transfer the message is about: one to several computers is several.

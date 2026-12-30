@@ -759,10 +759,33 @@ pub struct PrivateCopy {
     pub app: Option<String>,
     /// The clipboard's change count: a key means this copy and no other.
     pub count: u64,
-    /// No app said so: it's from a browser, and Ithmo holds it back because it
-    /// may be a password (Mission 12, item 24).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub guessed: bool,
+    /// No app said so: Ithmo holds it back, and this is why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guessed: Option<Guess>,
+}
+
+/// Why Ithmo holds back a copy that no app marked: it's from a browser, and not from a web page
+/// (Mission 12, item 24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guess {
+    /// It may be a password.
+    Password,
+    /// …from a browser that doesn't say of everything where it was copied (Firefox).
+    Unsaid,
+    /// The browser's own picture, which is no password.
+    Picture,
+}
+
+impl Guess {
+    /// From what the log says of it (`browser::held_back`). None: an app marked it.
+    pub fn of(marker: &str) -> Option<Self> {
+        browser::guessed(marker).then(|| match () {
+            _ if browser::of_a_picture(marker) => Self::Picture,
+            _ if browser::unsaid(marker) => Self::Unsaid,
+            _ => Self::Password,
+        })
+    }
 }
 
 /// On screen when a copy was marked private (Mission 04 §4.3). It doesn't say
@@ -772,13 +795,17 @@ pub const PRIVATE_SAID: &str = "The app you copied this from marked it as privat
 /// The same for one from a browser that no app marked (`browser::held_back`).
 pub const MAYBE_SAID: &str =
     "This may be a password, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
+pub const PICTURE_SAID: &str = "This picture isn’t from a web page and may be private, so it wasn’t sent.";
 
 /// What a pop-up says about a private copy: who marks it, or that Ithmo holds it back.
-pub fn private_line(app: Option<&str>, guessed: bool) -> String {
+pub fn private_line(app: Option<&str>, guessed: Option<Guess>) -> String {
     match (app, guessed) {
-        (Some(app), true) => format!("It may be a password from {app}"),
-        (None, true) => "It may be a password".into(),
-        (app, false) => format!("{} marks copies as private", app.unwrap_or("That app")),
+        (app, Some(Guess::Picture)) => {
+            format!("A picture from {} itself, not a web page", app.unwrap_or("the browser"))
+        }
+        (Some(app), Some(_)) => format!("It may be a password from {app}"),
+        (None, Some(_)) => "It may be a password".into(),
+        (app, None) => format!("{} marks copies as private", app.unwrap_or("That app")),
     }
 }
 
@@ -793,11 +820,13 @@ pub fn private_words(app: Option<&str>) -> String {
 }
 
 /// The same for one that no app marked (`browser::held_back`).
-pub fn maybe_words(app: Option<&str>) -> String {
-    match app {
-        Some(name) => format!("This copy from {name} may be a password, so it wasn’t sent"),
-        None => "This copy may be a password, so it wasn’t sent".into(),
-    }
+pub fn maybe_words(app: Option<&str>, guess: Guess) -> String {
+    let (what, may_be) = match guess {
+        Guess::Picture => ("picture", "private"),
+        Guess::Password | Guess::Unsaid => ("copy", "a password"),
+    };
+    let from = app.map(|name| format!(" from {name}")).unwrap_or_default();
+    format!("This {what}{from} may be {may_be}, so it wasn’t sent")
 }
 
 /// The app's friendly name for the "Not shared" note, when we know it.

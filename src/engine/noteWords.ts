@@ -250,20 +250,31 @@ export function aboutKind(a: Action): string | undefined {
 /** They mark everything that's copied in them: "Password managers do the same" would be about themselves */
 const PASSWORD_APP = /pass|warden|dashlane|keychain/i
 
+/** Why Ithmo holds back a copy that no app marked (`Guess` in the core's clip.rs): from a browser's own window or
+    page it may be a password; `unsaid`: the browser doesn't say of everything where it was copied (Firefox);
+    `picture`: one of the browser's own, and no password */
+export type Guess = 'password' | 'unsaid' | 'picture'
+
 /** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other. `guessed`: nobody
-    marked it; it's from a browser's own window or page, and may be a password (Mission 12, item 24) */
-export function privateNote(app: string | undefined, count: number, guessed = false): NoteWords {
+    marked it, and this is why it stayed (Mission 12, item 24) */
+export function privateNote(app: string | undefined, count: number, guessed?: Guess): NoteWords {
   const asks = `${app ?? 'The app you copied this from'} asks other apps not to share what you copy there.`
   const line = app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`
   return {
     kind: 'clipboard',
     icon: 'lock',
-    title: { words: guessed ? 'Not sent: it may be a password' : 'Not sent: it’s marked private' },
+    title: { words: !guessed ? 'Not sent: it’s marked private' : guessed === 'picture' ? 'Not sent: it may be private' : 'Not sent: it may be a password' },
     // (no app: it's from before Ithmo was opened, on a Mac, and nothing says afterwards where it was copied)
-    line: !guessed ? line : app ? `You copied it in ${app} itself, not on a web page.` : 'Ithmo didn’t see where it was copied.',
+    line: guessed ? heldLine(app, guessed) : line,
     keys: [key('Put on Shelf', { type: 'clipToShelf', count }), key('Send anyway', { type: 'sendPrivate', count })],
     failed: true,
   }
+}
+
+function heldLine(app: string | undefined, guessed: Guess): string {
+  if (guessed === 'picture') return `It’s a picture from ${app ?? 'the browser'} itself, not from a web page.`
+  if (!app) return 'Ithmo didn’t see where it was copied.'
+  return guessed === 'unsaid' ? `${app} doesn’t say where it was copied.` : `You copied it in ${app} itself, not on a web page.`
 }
 
 /** Files are on the clipboard ("2 files on the clipboard", says the core): they go as a transfer, after one press */

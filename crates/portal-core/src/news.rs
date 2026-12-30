@@ -19,11 +19,11 @@ use crate::proto::TransferId;
 pub enum News {
     /// A private copy stayed on this computer. `count`: the clipboard's change
     /// count, so that Send anyway means this copy and no other.
-    /// `guessed`: no app marked it, it's from a browser and may be a password.
+    /// `guessed`: no app marked it, and Ithmo holds it back because of this.
     NotShared {
         app: Option<String>,
         count: u64,
-        guessed: bool,
+        guessed: Option<crate::clip::Guess>,
     },
     /// Send clipboard, from the shortcut or the menu: it went to these. `files`:
     /// so many were on it, and are on their way as a transfer.
@@ -457,6 +457,7 @@ impl News {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::Guess;
 
     fn arrived(what: Arrived, together: bool) -> News {
         News::Arrived {
@@ -485,12 +486,16 @@ mod tests {
         let tid = TransferId::from_number(1);
         let table = [
             (
-                News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: false },
+                News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: None },
                 ("Not shared", "Tor Browser marks copies as private", "Send anyway", Some(5000)),
             ),
             (
-                News::NotShared { app: Some("Edge".into()), count: 7, guessed: true },
+                News::NotShared { app: Some("Edge".into()), count: 7, guessed: Some(Guess::Password) },
                 ("Not shared", "It may be a password from Edge", "Send anyway", Some(5000)),
+            ),
+            (
+                News::NotShared { app: Some("Edge".into()), count: 7, guessed: Some(Guess::Picture) },
+                ("Not shared", "A picture from Edge itself, not a web page", "Send anyway", Some(5000)),
             ),
             (
                 News::ClipboardSent { to: vec!["Desk PC".into()], files: None },
@@ -609,7 +614,10 @@ mod tests {
     #[test]
     fn an_app_nobody_can_name_is_that_app() {
         let line = |guessed| News::NotShared { app: None, count: 1, guessed }.message().line;
-        assert_eq!([line(false), line(true)], ["That app marks copies as private", "It may be a password"]);
+        assert_eq!(
+            [line(None), line(Some(Guess::Password))],
+            ["That app marks copies as private", "It may be a password"]
+        );
     }
 
     #[test]

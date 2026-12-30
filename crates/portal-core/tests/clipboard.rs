@@ -656,7 +656,7 @@ async fn a_password_copied_from_a_browser_stays_here_and_that_is_said() {
         mac_clip.set_front(Some("com.ithmo.desktop"), None);
         let refused = mac.core.send_clipboard(None).await.unwrap();
         assert!(refused.to.is_empty() && refused.said.starts_with("This may be a password"), "{refused:?}");
-        assert!(refused.private.is_some_and(|p| p.guessed));
+        assert!(refused.private.is_some_and(|p| p.guessed.is_some()));
         assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "never in Recent");
     }
     // It was a mistake, or it's needed there: Send anyway, marked private from then on
@@ -1047,7 +1047,10 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "it lies open in Recent");
     let asks = mac.core.send_clipboard(None).await.unwrap();
-    assert!(asks.to.is_empty() && asks.private.as_ref().is_some_and(|p| p.guessed && p.app.is_none()), "{asks:?}");
+    assert!(
+        asks.to.is_empty() && asks.private.as_ref().is_some_and(|p| p.guessed.is_some() && p.app.is_none()),
+        "{asks:?}"
+    );
     assert!(asks.said.starts_with("This may be a password"), "{asks:?}");
     assert_eq!(pc_clip.current(), Read::Empty);
     // While it's paused it isn't read either, but which app was in front is known; back on, it's still what it was
@@ -1152,7 +1155,10 @@ async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_
         assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
         copied_in(chrome, "hunter22").await;
         let asks = mac.core.send_clipboard(None).await.unwrap();
-        assert!(asks.private.is_some_and(|p| p.guessed && p.app.is_some()), "a password from Chrome's own window");
+        assert!(
+            asks.private.is_some_and(|p| p.guessed.is_some() && p.app.is_some()),
+            "a password from Chrome's own window"
+        );
         assert!(mac.core.snapshot().await.unwrap().clips.iter().all(|c| !c.preview.contains("hunter")));
         if time == 1 {
             let clip = again.clone();

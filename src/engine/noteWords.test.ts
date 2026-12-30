@@ -225,13 +225,21 @@ describe('Send clipboard', () => {
   })
   // Mission 12, item 24: Chrome marks nothing there, so nothing is said of Chrome that isn’t so
   it('what may be a password from a browser: why it stayed, and the same two ways on', () => {
-    const n = privateNote('Google Chrome', 41, true)
+    const n = privateNote('Google Chrome', 41, 'password')
     expect(n.title.words).toBe('Not sent: it may be a password')
     expect(n.line).toBe('You copied it in Google Chrome itself, not on a web page.')
     expect(labels(n)).toEqual(['Put on Shelf', 'Send anyway'])
     expect(does(n, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
     // The first walk on a Mac: it said so of what a terminal had copied, and nobody knew
-    expect(privateNote(undefined, 41, true).line).toBe('Ithmo didn’t see where it was copied.')
+    expect(privateNote(undefined, 41, 'password').line).toBe('Ithmo didn’t see where it was copied.')
+  })
+  // The review of the whole: Firefox names no page for "Copy email address" on a web page, and a picture is no password
+  it('what isn’t known of a copy, or isn’t so, isn’t said', () => {
+    const unsaid = privateNote('Firefox', 41, 'unsaid')
+    expect([unsaid.title.words, unsaid.line]).toEqual(['Not sent: it may be a password', 'Firefox doesn’t say where it was copied.'])
+    const picture = privateNote('Edge', 41, 'picture')
+    expect([picture.title.words, picture.line]).toEqual(['Not sent: it may be private', 'It’s a picture from Edge itself, not from a web page.'])
+    expect(does(picture, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
   })
   it('a password manager isn’t compared with password managers', () => {
     for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)

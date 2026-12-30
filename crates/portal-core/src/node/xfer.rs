@@ -2424,9 +2424,11 @@ impl Node {
     }
 
     /// Where its things are, for Copy: on screen, or it has just left it.
-    fn copies(&self, tid: TransferId) -> Vec<PathBuf> {
+    pub(super) fn copies(&self, tid: TransferId) -> Vec<PathBuf> {
         let on_screen = find(&self.transfers, tid).map(|t| t.saved_in_all());
-        on_screen.or_else(|| self.leaving.get(&tid).map(|put| put.whole())).unwrap_or_default()
+        let leaving = || self.leaving.get(&tid).map(|put| put.whole());
+        let lately = || self.lately.iter().find(|(id, _)| *id == tid).map(|(_, at)| at.clone());
+        on_screen.or_else(leaving).or_else(lately).unwrap_or_default()
     }
 
     /// A delivery that's on the clipboard has moved since it was copied: a paste
