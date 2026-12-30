@@ -12,7 +12,8 @@ import { over } from './popup.mjs'
 import { closeWindow } from './window.mjs'
 
 const ADD = 'Pair another computer'
-const NONE = 'No computers found'
+/** (No others: one is paired) */
+const NONE = /^No (other )?computers found$/
 
 /** The list of computers nearby, from Settings; `looking`: also while it says that there are none */
 async function nearby(t) {
@@ -22,7 +23,7 @@ async function nearby(t) {
   await until('it looks for more', () => page.on(/^(Pair another computer|No (other )?computers found)$/))
 }
 const lookAgain = async (t) => {
-  if ((await t.page.heading()) === NONE) await t.page.press({ name: 'Look again', place: NONE }, 'it looks once more', () => t.page.on(ADD))
+  if (NONE.test(await t.page.heading())) await t.page.press({ name: 'Look again', place: NONE }, 'it looks once more', () => t.page.on(ADD))
 }
 
 /** On a real network computers find each other by themselves; this one doesn't call out, so

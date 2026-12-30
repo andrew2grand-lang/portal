@@ -249,8 +249,12 @@
 .pickMeta .metaText {
   position: relative;
 }
-/* The whole word, where only the shorter one shows: there to be measured */
+/* The whole word: a box of its own, so that it's told when it gets wider. Where only the shorter one shows it's
+   there to be measured */
 .wholeWord {
+  display: inline-block;
+}
+.wholeWord[data-hidden] {
   position: absolute;
   visibility: hidden;
 }

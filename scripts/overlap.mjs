@@ -197,6 +197,16 @@ const CASES = [
   ['online-some-closed', 'online&devices=4&why=closed'],
   // …and on the tiles, at every width at which they're drawn differently: two, three and five of them
   ...[2, 3, 5].map((n) => [`tiles-${n}`, `online&devices=${n}&why=closed,other_network`, null, { sizes: TILES, devices: [1] }]),
+  // …also when the letters come later than the tiles, as on a slow computer: the tile stays as wide, its word doesn't
+  ['tiles-late-letters', 'offline&devices=3&away=1&why=closed', async (p) => {
+    const style = await p.addStyleTag({ content: '[data-state-word] { letter-spacing: -2px }' })
+    for (const width of [700, 552]) {
+      await p.setViewportSize({ width, height: 780 })
+      await p.waitForTimeout(300)
+    }
+    await style.evaluate((el) => el.remove())
+    await p.waitForTimeout(400)
+  }, { sizes: [[552, 780]], devices: [1] }],
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],

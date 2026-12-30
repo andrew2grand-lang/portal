@@ -325,7 +325,8 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
 }
 
 /** How it goes with a computer, on its tile: the whole word wherever there's room for it, else its shorter form
-    (`shorter`); never cut (Mission 12 §12). Decided before it's painted, and again whenever the tile gets another width */
+    (`shorter`); never cut (Mission 12 §12). Decided before it's painted, and again whenever the tile gets another width
+    or the word does (its letters can come later than the tile) */
 function TileWord({ word }: { word: string }) {
   const el = useRef<HTMLSpanElement>(null)
   const whole = useRef<HTMLSpanElement>(null)
@@ -339,12 +340,13 @@ function TileWord({ word }: { word: string }) {
     look()
     const ro = new ResizeObserver(look)
     ro.observe(row)
+    ro.observe(words)
     return () => ro.disconnect()
   }, [word])
   const cut = tight && short !== word
   return (
     <span ref={el} className={s.metaText} data-state-word="">
-      <span ref={whole} className={cut ? s.wholeWord : undefined}>
+      <span ref={whole} className={s.wholeWord} data-hidden={cut ? '' : undefined}>
         {word}
       </span>
       {cut && short}
