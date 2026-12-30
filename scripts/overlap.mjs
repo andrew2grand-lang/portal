@@ -962,6 +962,12 @@ function measure() {
       }
     }
   }
+  // A name in two parts, for the dots in its middle: a space where they meet is drawn ("Harbour atdusk.jpg")
+  for (const head of document.querySelectorAll('[data-ellipsis]')) {
+    const tail = head.nextElementSibling
+    if (!tail || !(/\s$/.test(head.textContent) || /^\s/.test(tail.textContent))) continue
+    if ([head, tail].some((e) => !/pre|break-spaces/.test(getComputedStyle(e).whiteSpace))) problems.push(`a space is lost in “${head.textContent}${tail.textContent}”`)
+  }
   // A computer's tile: why it isn't there, whole, or in its shorter form (Mission 12 §12: "Ithmo is clos…")
   for (const el of document.querySelectorAll('[data-picker] [data-state-word]')) {
     const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
