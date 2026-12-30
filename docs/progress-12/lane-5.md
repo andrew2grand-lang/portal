@@ -80,6 +80,12 @@ header, an open page wins there, too (`views.ts`). With "Bring Ithmo forward whe
 | 5.9 four dots; "they" without anybody | right, both | a tile's name is shortened in its middle as every other name is; "Your files go as soon as …" | pictures; `splitName.test.ts` |
 | 5.10 it doesn't say how to update | right | "Update Ithmo on Desk PC: Settings, then Check for updates.", in the window and in the core; a report still knows the old sentence, for logs that have it | `deviceWords.test.ts`, `versions.rs`, `report.rs` |
 
+On GitHub: the whole walk through the real app is green on Windows (373 checks) and Linux (257), run 52788653394, state cbc0b3ef. The core's
+tests: `versions` and `report` are green on both. The window's checks, run 52788648321: green but for three, none of them Ithmo's: a page of
+the Shelf was still fading after 0.7 s on Linux (the check waits for it now), Chrome's page never loaded once, and a frame of 50 ms (34
+allowed) while 5,000 tiles scroll in Edge. That last one was tried side by side on this state and on the one before 5.1 (runs 52800453565,
+52800466806, eight tries each): the same on both, one frame of 33 ms in each try. That check stands at its limit.
+
 ### Proofs of the first review
 
 The core's part of 2, 3, 4 and 6: the five new tests were red on `5bc39119` (run 52164934484) and are green with the repair (run 52165397410: `shelf`, `clipboard`, `lib`, `report`, CI on Linux). The reviewer's own script (`review-5/b.mjs`), run on the repaired state, says the right thing at every step.
