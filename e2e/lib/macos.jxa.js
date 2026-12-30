@@ -172,7 +172,11 @@ const can = {
   },
   copy({ text, textOf, files, private: secret }) {
     void pasteboard().clearContents // (without brackets: that's how this bridge calls it)
-    if (files) pasteboard().writeObjects($(files.map((f) => $.NSURL.fileURLWithPath(f))))
+    if (files) {
+      pasteboard().writeObjects($(files.map((f) => $.NSURL.fileURLWithPath(f))))
+      // (over at once, this program took the second file with it: 11 times of 24 only the first was there)
+      delay(0.4)
+    }
     else pasteboard().setStringForType(textOf ? $.NSString.stringWithContentsOfFileEncodingError(textOf, $.NSUTF8StringEncoding, null) : $(text), 'public.utf8-plain-text')
     if (secret) pasteboard().setStringForType($(''), SECRET)
     return {}

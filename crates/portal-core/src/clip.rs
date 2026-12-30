@@ -539,6 +539,15 @@ impl MemoryClipboard {
         let beside = Beside { page: page.map(Into::into), native: false };
         self.set(Read::Contents { contents: c, ours: false, beside });
     }
+    /// The app that has begun to copy something writes on: this is there now, and it's the same copy. (A Mac's
+    /// number goes up once, when an app begins; Windows' goes up again, and it tells of it.)
+    pub fn goes_on(&self, r: Read) {
+        if self.knows_whose() {
+            self.set(r);
+        } else {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).1 = r;
+        }
+    }
     /// Another app copies `c` just before it's read here the next time: after
     /// the look that said there's something to read.
     pub fn copy_at_next_read(&self, c: Contents) {

@@ -116,7 +116,6 @@ How point 7 was read: "the key is there as soon as there's a rest" holds once it
 - Added files that wait for a cloud that never answers: the line says so, and × takes them off; Send the rest is only there before the send begins.
 - **On 28 Dec at 02:51 I typed `npx eslint`** where the project's own `oxlint` was meant. eslint isn't in this project, so `npx` fetched it (10.17, into `~/.npm/_npx/515228b7c8d004a2`) and ran it once: a download that isn't allowed on this Mac. Nothing in the repo changed, and `vite.js`, `tsc` and `tauri.js` were in place afterwards. It isn't deleted. Call the tools by their path in `node_modules/.bin`.
 - 2.5 GB of my own output lie in the session's task folder (`bl6qsg1n1.output`, a command that read what it wrote; stopped after a minute). `rm` isn't allowed here, so it's still there.
-- The side branch `mission-12-files-try` had, for a few pushes, the name of the owner's own folder from his screenshot in made-up paths ("/Users/sam/Desktop/…"). It's out of everything that was pushed to `mission-12-files`; the side branch's old commits still have it.
 - `keep-wip-…` branches are local copies of unfinished states: nothing in them that isn't here.
 - `skip` with `idx: 0` before `done`, and `take_off` from the sender: the comments in `proto.rs` don't say it yet (not my file); `docs/PROTOCOL.md` does.
 - A test in `old_version` needs the word `add` in `fixtures/beta4/driven.rs` and `beta5/driven.rs`: whoever keeps a built one has to build it again (`check.yml`, "long outages", does).

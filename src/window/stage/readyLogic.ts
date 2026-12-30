@@ -206,11 +206,14 @@ export const largeEnough = (picture: { w: number; h: number }, frame: { w: numbe
 /** So much of the next row shows at least, and so much space gives way for it at most (ReadyGrid.module.css) */
 export const STRIP = 18
 export const GIVES = 42
+/** …and so much of it is cut off at least: the line with its name, and enough of the picture itself. Whole, with only
+    its name missing, it looked like the last row, above all a dark one on the dark card */
+const CUT = 24 + 20
 /** The grid scrolls, `view` px of it in view: how much more that has to be so that a tile of the next row is cut by the
     edge, and everybody sees that there's more. Less (below 0) where a whole row would end right there */
 export function stripFor(view: number, pitch: number, cell: number): number {
   const strip = view % pitch
-  const most = cell - 24
+  const most = cell - CUT
   if (strip >= STRIP && strip <= most) return 0
   if (strip > most && strip < cell) return most - strip
   return strip < STRIP ? STRIP - strip : pitch + STRIP - strip
