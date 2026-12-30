@@ -783,8 +783,8 @@ const NOTES = [
 /** Ithmo's pop-up over the desktop (Mission 11 §7.1): every message, small and open, and the longest ones,
     as wide as they get. A page of its own, as large as they need it; no card, no window: [name, query, size] */
 const POPUPS = [
-  ['popup', 'popup&view=popup&msg=all', [820, 2100]],
-  ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
+  ['popup', 'popup&view=popup&msg=all', [820, 2340]],
+  ['popup-long', 'popup&view=popup&msg=long', [820, 980]],
 ]
 
 /** What a new size closes, like the ⓘ's note: its line is another one in a short window. So these are
