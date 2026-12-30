@@ -220,9 +220,10 @@ try {
     const now = read('settings.json')
     const said = (v) => JSON.stringify(v)
     const wrong = Object.keys(was).filter((key) => {
-      // (as in `an_update_asks_nothing_and_finds_every_setting_as_it_was`: nobody asks these any more, and "Ask me" is one folder)
+      // (as in `an_update_asks_nothing_and_finds_every_setting_as_it_was`: nobody asks these any more, and "Ask me" is
+      // one folder. That's how it's read; the file is written anew only when somebody changes something)
       if (['received_before', 'place_asked', 'managers_told'].includes(key)) return false
-      if (key === 'many' && was[key] === 'ask') return now[key] !== 'folder'
+      if (key === 'many' && was[key] === 'ask') return !['ask', 'folder'].includes(now[key])
       return said(now[key]) !== said(was[key])
     })
     check(`the new one over ${version}, while it runs: every setting is as it was`, over.code === 0 && it.ok && !wrong.length, wrong.map((k) => `${k}: ${said(was[k])} → ${said(now[k])}`).join('; ') || `${Object.keys(was).length} settings`)
