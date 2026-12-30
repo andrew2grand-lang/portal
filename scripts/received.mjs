@@ -695,6 +695,18 @@ const CASES = [
       const show = page.getByRole('button', { name: 'Show what was added' })
       await show.click()
       await page.waitForTimeout(600)
+      // (it's open and stands still for eight frames: GitHub's Mac had hardly drawn one by then)
+      await page.evaluate(async () => {
+        const box = document.querySelector('[class*="_addedBox"]').parentElement
+        const until = performance.now() + 8000
+        for (let same = 0, last = ''; same < 8 && performance.now() < until; ) {
+          await new Promise((done) => requestAnimationFrame(done))
+          const { y, height } = box.getBoundingClientRect()
+          const now = `${y} ${height}`
+          same = now === last ? same + 1 : 0
+          last = now
+        }
+      })
       await turns(row, 'a row’s ×')
       await page.keyboard.press('Escape')
       const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)
