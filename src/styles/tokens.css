@@ -644,6 +644,8 @@
   --pick-max: 280px;
   --pick-tile: 44px;
   --pick-tile-short: 38px;
+  --pick-tile-tight: 34px; /* in a narrow tile the picture gives way, not the words */
+  --pick-tile-tightest: 32px;
   --pick-tick: 20px;
   --pick-tick-ring: 0 0 0 2px #ffffff;
   --pick-ring-width: 2px;

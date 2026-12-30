@@ -124,6 +124,7 @@
   mask: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 .pick {
+  container: pick / inline-size;
   display: flex;
   flex: 1 0 var(--pick-min);
   align-items: center;
@@ -151,14 +152,11 @@
     max-width: none;
   }
 }
-/* …also five, up to where there's room for them as they are: their pictures give way, not their names */
+/* …also five, up to where there's room for them as they are */
 @media (min-width: 900px) and (max-width: 1010px) {
   .picks > .pick:nth-last-child(5):first-child,
   .picks > .pick:nth-last-child(5):first-child ~ .pick {
-    --pick-tile: 34px;
     flex-basis: var(--pick-min-narrow);
-    gap: 8px;
-    padding-inline: 7px 5px;
   }
 }
 .pick:hover:not([data-on]):not([data-off]) {
@@ -247,6 +245,37 @@
   min-width: 0;
   color: var(--text-2);
   font-size: var(--text-meta);
+}
+.pickMeta .metaText {
+  position: relative;
+}
+/* The whole word, where only the shorter one shows: there to be measured */
+.wholeWord {
+  position: absolute;
+  visibility: hidden;
+}
+/* In a narrow tile the picture gives way, not the name and not how it goes (Mission 12 §12: "Ithmo is clos…"):
+   with this every word a tile can show, or its shorter form (`TileWord`), is whole in the narrowest one */
+@container pick (max-width: 176px) {
+  .pickTile {
+    width: var(--pick-tile-tight);
+    height: var(--pick-tile-tight);
+  }
+  .pickText {
+    margin-left: -4px;
+  }
+}
+@container pick (max-width: 147px) {
+  .pickTile {
+    width: var(--pick-tile-tightest);
+    height: var(--pick-tile-tightest);
+  }
+  .pickText {
+    margin-inline: -4px;
+  }
+  .pickMeta {
+    gap: 5px;
+  }
 }
 /* + : pair another computer */
 .pickAdd {
