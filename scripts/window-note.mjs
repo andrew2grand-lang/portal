@@ -167,7 +167,7 @@ const CASES = [
   ['a private copy: what it says', 'online&clip=private', async (p) => {
     await sendClipboard(p)
     const n = await until(p, { title: PRIVATE })
-    equal(n.line, 'Tor Browser asks other apps not to share what you copy there. Password managers do the same.', 'its line')
+    equal(n.line, '“Tor Browser” asks other apps not to share what you copy there. Password managers do the same.', 'its line')
     equal(n.keys, ['Put on Shelf', 'Send anyway'], 'its keys')
     ok(n.alert, 'a screen reader isn’t told at once (role="alert")')
     equal(await foot(p), FOOT, 'in the foot')
@@ -179,7 +179,7 @@ const CASES = [
   }],
   ['a private copy from a password manager isn’t compared with one', 'online&clip=private&app=KeePassXC', async (p) => {
     await sendClipboard(p)
-    await until(p, { title: PRIVATE, line: 'KeePassXC asks other apps not to share what you copy there.' })
+    await until(p, { title: PRIVATE, line: '“KeePassXC” asks other apps not to share what you copy there.' })
   }],
   ['Send anyway sends that copy', 'online&clip=private', async (p) => {
     await sendClipboard(p)

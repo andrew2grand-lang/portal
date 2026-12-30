@@ -19,11 +19,11 @@ use crate::proto::TransferId;
 pub enum News {
     /// A private copy stayed on this computer. `count`: the clipboard's change
     /// count, so that Send anyway means this copy and no other.
-    /// `guessed`: no app marked it, it's from a browser and may be a password.
+    /// `guessed`: no app marked it, and Ithmo holds it back because of this.
     NotShared {
         app: Option<String>,
         count: u64,
-        guessed: bool,
+        guessed: Option<crate::clip::Guess>,
     },
     /// Send clipboard, from the shortcut or the menu: it went to these. `files`:
     /// so many were on it, and are on their way as a transfer.
@@ -217,6 +217,10 @@ pub struct Message {
     pub title: Title,
     /// Open, it adds this.
     pub line: String,
+    /// The names in it (computers, files, folders): without room for all of the line they're shortened, and what
+    /// happened stays. What stands in “…” is one as well, and the shell adds the computers it knows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     /// At most two, the main one last.
     pub keys: Vec<Key>,
     /// It has a × of its own (one that nobody has to answer, with a key on it).
@@ -450,13 +454,26 @@ impl News {
                 (Icon::Warn, Title::of(what.clone()), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
         };
-        Message { kind: self.kind(), icon, title, line, keys, close, stays }
+        let names = self.names().into_iter().filter(|name| line.contains(name)).map(str::to_owned).collect();
+        Message { kind: self.kind(), icon, title, line, names, keys, close, stays }
+    }
+
+    fn names(&self) -> Vec<&str> {
+        match self {
+            News::NotShared { app, .. } => app.iter().map(String::as_str).collect(),
+            News::ClipboardSent { to, .. } => to.iter().map(String::as_str).collect(),
+            News::Sent { part: Some(part), .. } | News::Arrived { part: Some(part), .. } => vec![&part.first],
+            News::Sent { to, .. } => to.iter().map(String::as_str).collect(),
+            News::Arrived { from, place, .. } => vec![from, place],
+            _ => vec![],
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::Guess;
 
     fn arrived(what: Arrived, together: bool) -> News {
         News::Arrived {
@@ -485,12 +502,20 @@ mod tests {
         let tid = TransferId::from_number(1);
         let table = [
             (
-                News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: false },
-                ("Not shared", "Tor Browser marks copies as private", "Send anyway", Some(5000)),
+                News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: None },
+                ("Not shared", "“Tor Browser” marks copies as private", "Send anyway", Some(5000)),
             ),
             (
-                News::NotShared { app: Some("Edge".into()), count: 7, guessed: true },
+                News::NotShared { app: Some("Edge".into()), count: 7, guessed: Some(Guess::Password) },
                 ("Not shared", "It may be a password from Edge", "Send anyway", Some(5000)),
+            ),
+            (
+                News::NotSynced { why: "It’s on the Desktop, where macOS asks first".into(), file: false },
+                ("Not synced", "It’s on the Desktop, where macOS asks first", "Send it now", Some(8000)),
+            ),
+            (
+                News::NotShared { app: Some("Edge".into()), count: 7, guessed: Some(Guess::Picture) },
+                ("Not shared", "A picture from Edge itself, not a web page", "Send anyway", Some(5000)),
             ),
             (
                 News::ClipboardSent { to: vec!["Desk PC".into()], files: None },
@@ -506,10 +531,10 @@ mod tests {
             ),
             (
                 News::ClipboardNotSent {
-                    why: "Tor Browser marks copies as private".into(),
+                    why: "“Tor Browser” marks copies as private".into(),
                     help: Help::SendAnyway { count: 7 },
                 },
-                ("Clipboard not sent", "Tor Browser marks copies as private", "Send anyway", Some(8000)),
+                ("Clipboard not sent", "“Tor Browser” marks copies as private", "Send anyway", Some(8000)),
             ),
             (
                 arrived(several(3, Several::Photos), false),
@@ -607,9 +632,31 @@ mod tests {
     }
 
     #[test]
+    fn a_line_says_which_names_are_in_it() {
+        let names = |news: News| news.message().names;
+        assert_eq!(
+            names(arrived(Arrived::One { name: "plan.pdf".into(), folder: false }, false)),
+            ["Desk PC", "Downloads"]
+        );
+        assert_eq!(
+            names(sent(&["Desk PC", "Studio"], Arrived::One { name: "a".into(), folder: false }, None)),
+            ["Desk PC", "Studio"]
+        );
+        // (only what's in the line: "To 3 computers")
+        let three = sent(&["Desk PC", "Studio", "Attic"], Arrived::One { name: "a".into(), folder: false }, None);
+        assert_eq!(names(three), [""; 0]);
+        let part = Part { came: 25, of: 27, first: "IMG_2042.heic".into() };
+        let some = Arrived::Several { count: 25, kind: Several::Files };
+        assert_eq!(names(sent(&["Desk PC"], some, Some(part))), ["IMG_2042.heic"]);
+    }
+
+    #[test]
     fn an_app_nobody_can_name_is_that_app() {
         let line = |guessed| News::NotShared { app: None, count: 1, guessed }.message().line;
-        assert_eq!([line(false), line(true)], ["That app marks copies as private", "It may be a password"]);
+        assert_eq!(
+            [line(None), line(Some(Guess::Password))],
+            ["That app marks copies as private", "It may be a password"]
+        );
     }
 
     #[test]

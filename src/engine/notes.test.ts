@@ -95,15 +95,30 @@ describe('what the screen says already', () => {
     expect(says('arrived', { sessions: [arrived] })).toBe(true)
     expect(says('arrived', { sessions: [arrived], panel: 'history' })).toBe(false)
   })
+  // The review of the whole: that a send had failed was said nowhere while somebody was in Settings
+  it('how a transfer ended: its own screen, whatever it was; on every other page it’s a note', () => {
+    for (const phase of ['failed', 'declined', 'blocked', 'paused', 'transfer'] as const) {
+      const sessions = [{ ...stopped, phase } as Session]
+      expect(says('stopped', { sessions }), phase).toBe(true)
+      for (const panel of ['settings', 'clipboard', 'shelf', 'history'] as const) expect(says('stopped', { sessions, panel }), `${phase}, ${panel}`).toBe(false)
+    }
+    expect(says('stopped', { sessions: [arrived] })).toBe(false)
+  })
+  it('…and it goes with that transfer: sent again, or put away', () => {
+    const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }
+    const seen = askedStill(askedStill([note(1, 'stopped')], none), { ...none, stopped: true })
+    expect(ids(seen)).toEqual([1])
+    expect(ids(askedStill(seen, none))).toEqual([])
+  })
   it('that a send is complete: its screen says it, and while its bar still fills it’s about to; no other page does', () => {
     for (const phase of ['done', 'transferring']) expect(says('sent', { sessions: [{ ...sent, phase } as Session] }), phase).toBe(true)
     for (const panel of ['settings', 'clipboard', 'shelf', 'history'] as const) expect(says('sent', { sessions: [sent], panel }), panel).toBe(false)
     expect(says('sent', { sessions: [arrived] })).toBe(false)
   })
   it('the note about it goes with the send', () => {
-    const seen = askedStill([note(1, 'sent')], { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: true })
+    const seen = askedStill([note(1, 'sent')], { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: true, stopped: false })
     expect(ids(seen)).toEqual([1])
-    expect(ids(askedStill(seen, { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false }))).toEqual([])
+    expect(ids(askedStill(seen, { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }))).toEqual([])
   })
   it('“Pairing is locked” stands above the stage, but not in Settings', () => {
     const settings = { pairingLocked: true } as World['settings']
@@ -121,7 +136,7 @@ describe('what the screen says already', () => {
 })
 
 describe('a question that was answered elsewhere', () => {
-  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false }
+  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }
   it('goes once the core doesn’t have it any more, not before it has said so', () => {
     const list = [note(1, 'wants_to_send'), note(2, 'setting')]
     // The note can be quicker than the news it's about

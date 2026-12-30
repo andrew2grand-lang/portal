@@ -1919,7 +1919,7 @@ export function installMockCore(scenario: string, os: Os) {
           const asked = a.peerIds as DeviceId[] | null
           const to = clipTargets(asked)
           // (once something else was copied it's no private copy any more: `__mock.copyAgain()`)
-          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount, ...(params.has('guessed') && { guessed: true }) } } satisfies CoreClipSent
+          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount, ...(params.has('guessed') && { guessed: clipKind === 'picture' ? ('picture' as const) : ('password' as const) }) } } satisfies CoreClipSent
           if (clipKind === 'files') {
             const dir = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
             return { said: '2 files on the clipboard', files: [`${dir}Floor plan.dwg`, `${dir}Site photos`] } satisfies CoreClipSent

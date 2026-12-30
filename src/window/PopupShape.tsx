@@ -6,7 +6,7 @@ import type { CSSProperties, ReactNode, Ref } from 'react'
 import { XIcon } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import type { MotionStyle, MotionValue } from 'motion/react'
-import { splitName } from '../components/FileName/splitName'
+import { letters, splitName } from '../components/FileName/splitName'
 import { NewsIcon } from '../components/NewsIcon/NewsIcon'
 import type { CoreMessage } from '../core/bridge'
 import type { PopupPress } from '../core/popup'
@@ -62,7 +62,7 @@ export function PopupShape({ message, layout, open, at, small, wide, line, keys,
           <motion.div style={{ opacity: line }}>
             <Words kind="line" k={message.line} className={`${s.line} ${s.lineWords}`} style={{ maxWidth: layout.line }}>
               <span className={s.cut} data-ellipsis="">
-                {message.line}
+                {layout.says ?? message.line}
               </span>
             </Words>
           </motion.div>
@@ -135,11 +135,13 @@ function Piece({ kind, className, style, children }: WordsProps) {
 function Title({ title: { name, words }, cut }: { title: CoreMessage['title']; cut?: Layout['name'] }) {
   if (!name || !cut) return <span className={s.whole}>{name ? `${name} ${words}` : words}</span>
   const { head, rest } = pieces(name, words)
+  // (of what's never seen nothing is there: larger, as it opens, a slice of the next letter came out before the dots)
+  const shown = letters(head).slice(0, cut.letters).join('')
   const wide = ([small, open]: [number, number]) => vars({ '--is': small, '--is-open': open }) as CSSProperties
   return (
     <>
       <span className={s.piece} data-ellipsis="" style={wide(cut.head)}>
-        {head}
+        {shown}
       </span>
       <span className={s.piece} style={wide(cut.dots)}>
         …

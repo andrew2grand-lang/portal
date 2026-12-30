@@ -2,6 +2,7 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke as ask } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
+import type { Guess } from '../engine/noteWords'
 import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
 import { OPENS, whileWorking } from './working'
 
@@ -418,9 +419,9 @@ export interface CoreClipSent {
   /** Files were on the clipboard: nothing was sent, and these can go as a transfer */
   files: string[]
   /** It's marked private, so nothing was sent (Mission 11 §7.2): by which app, where that's known, and the
-      clipboard's change count, so that Send anyway means this copy and no other. `guessed`: no app marked it; it's
-      from a browser and may be a password (Mission 12, item 24) */
-  private?: { app?: string; count: number; guessed?: boolean } | null
+      clipboard's change count, so that Send anyway means this copy and no other. `guessed`: no app marked it, and
+      this is why it stayed (Mission 12, item 24) */
+  private?: { app?: string; count: number; guessed?: Guess } | null
 }
 
 /** Something worth saying to somebody who isn't looking (Mission 11 §7.1; `news.rs` in the core has every word of it):
@@ -458,6 +459,8 @@ export interface CoreMessage {
   title: { name?: string; words: string }
   /** Open, it adds this line */
   line: string
+  /** The names in it, which give way when there isn't room for all of it */
+  names?: string[]
   /** At most two, the main one last */
   keys: { does: CoreDoes; label: string; main: boolean }[]
   /** It has a × of its own */

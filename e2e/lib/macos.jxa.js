@@ -181,6 +181,18 @@ const can = {
     if (secret) pasteboard().setStringForType($(''), SECRET)
     return {}
   },
+  /** Words copied while this program is in front, with nothing beside them, and at once on to another one: as fast as
+      somebody can press the keys. (Which window it is nobody asks: programs come forward as a whole) */
+  'copy and go on'({ text, from, to }) {
+    const programs = Application('System Events').processes
+    programs.byName(from).frontmost = true
+    delay(0.9)
+    void pasteboard().clearContents
+    pasteboard().setStringForType($(text), 'public.utf8-plain-text')
+    delay(0.05)
+    programs.byName(to).frontmost = true
+    return {}
+  },
   folders() {
     const finder = Application('Finder')
     const path = (item) => decodeURIComponent(item.url().replace(/^file:\/\//, '')).replace(/\/$/, '')

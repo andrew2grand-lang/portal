@@ -2,6 +2,7 @@
    it is, and what a screen reader hears. How it's drawn is in Popup.tsx. */
 import type { CoreMessage, CoreNewsKind } from '../core/bridge'
 import type { PopupEvent, PopupPointer } from '../core/popup'
+import { letters, splitName } from '../components/FileName/splitName'
 
 /* ---- What follows what -------------------------------------------------------- */
 
@@ -128,7 +129,9 @@ export interface Layout {
   line: number
   /** A name that's too long for one of the two: how much of its first part shows, small and open, and
       of the dots after it. Whole letters, so the dots are right behind the last one */
-  name?: { head: [number, number]; dots: [number, number] }
+  name?: { head: [number, number]; dots: [number, number]; letters: number }
+  /** The line as it stands there, if it isn't the message's own: with its names shortened */
+  says?: string
   /** Where the keys begin when it's open */
   keysX: number
   /** How far open it is (0 to 1) when there's room for the line, and for the keys */
@@ -147,9 +150,43 @@ const HIGH_ENOUGH = 0.6
 /** The title in this much room: a name gives way, in whole letters, and nothing else does */
 function fit({ title, name }: Natural, room: number) {
   const cut = title > room && !!name
-  if (!cut) return { cut, width: Math.min(title, room), head: name?.letters.at(-1) ?? 0, dots: 0 }
-  const head = name.letters.findLast((reach) => reach + name.dots + name.rest <= room) ?? 0
-  return { cut, width: Math.min(head + name.dots + name.rest, room), head, dots: name.dots }
+  if (!cut) return { cut, width: Math.min(title, room), head: name?.letters.at(-1) ?? 0, dots: 0, letters: name?.letters.length ?? 0 }
+  const shows = name.letters.findLastIndex((reach) => reach + name.dots + name.rest <= room)
+  const head = name.letters[shows] ?? 0
+  return { cut, width: Math.min(head + name.dots + name.rest, room), head, dots: name.dots, letters: shows + 1 }
+}
+
+/** The room for the words when it's open (px): the keys are always whole */
+const after = (keys: number, s: Sizes) => (keys ? s.gap + keys + s.keysEnd : s.endOpen)
+export const lineRoom = (keys: number, s: Sizes) => s.maxOpen - s.xOpen - after(keys, s)
+
+/** At the start and at the end of a shortened name at least so many letters stay */
+const NAME_KEEPS = 4
+/** The line in this much room: the names in it give way in their middle, the longest first, so that what happened
+    always stands ("DESKTOP-4F…oom-3 isn’t connected right now"). Where that isn't enough its second half goes, and
+    what's left is still a sentence: "It was paused for too long(, so DESKTOP-4F… removed what had arrived)".
+    `width`: of any words, in the line's own letters */
+export function fitLine(line: string, names: string[], width: (words: string) => number, room: number): string {
+  if (width(line) <= room) return line
+  const quoted = [...line.matchAll(/“([^”]+)”/g)].map(([, name]) => name)
+  const all = [...new Set([...names, ...quoted])]
+    .filter((name) => name && line.includes(name))
+    .map((name) => {
+      const end = splitName(name, NAME_KEEPS)[1]
+      return { name, end, head: letters(name.slice(0, name.length - end.length)), shows: Infinity }
+    })
+    .filter((n) => n.head.length > NAME_KEEPS + 1)
+  const now = () => all.reduce((said, n) => (n.shows >= n.head.length ? said : said.replace(n.name, () => `${n.head.slice(0, n.shows).join('').trimEnd()}…${n.end.trimStart()}`)), line)
+  for (const n of all) n.shows = n.head.length
+  for (;;) {
+    const longest = all.reduce<(typeof all)[number] | undefined>((a, b) => (b.shows > NAME_KEEPS && (!a || b.shows > a.shows) ? b : a), undefined)
+    if (!longest) {
+      const half = Math.max(line.lastIndexOf(', '), line.lastIndexOf(' and '))
+      return half > 0 ? fitLine(line.slice(0, half), names, width, room) : now()
+    }
+    longest.shows--
+    if (width(now()) <= room) return now()
+  }
 }
 
 export function layout(natural: Natural, s: Sizes): Layout {
@@ -157,12 +194,10 @@ export function layout(natural: Natural, s: Sizes): Layout {
   const roomSmall = s.max - s.x - s.end
   const inSmall = fit(natural, roomSmall)
   const small = even(s.x + inSmall.width + s.end)
-  // The keys are always whole; the words have what's left
-  const after = keys ? s.gap + keys + s.keysEnd : s.endOpen
-  const room = s.maxOpen - s.xOpen - after
+  const room = lineRoom(keys, s)
   const inOpen = fit(natural, room / s.grow)
   const lineOpen = Math.min(line, room)
-  const open = even(s.xOpen + Math.max(inOpen.width * s.grow, lineOpen) + after)
+  const open = even(s.xOpen + Math.max(inOpen.width * s.grow, lineOpen) + after(keys, s))
   // Everything in it stands at its place from the left edge and moves on by `shift` as it opens; the
   // right edge gets there first
   const shift = s.xOpen - s.x
@@ -173,7 +208,7 @@ export function layout(natural: Natural, s: Sizes): Layout {
     open,
     title: [most(inSmall.width, roomSmall), most(inOpen.width, room / s.grow)],
     line: most(line, room),
-    name: inSmall.cut || inOpen.cut ? { head: [inSmall.head, inOpen.head], dots: [inSmall.dots, inOpen.dots] } : undefined,
+    name: inSmall.cut || inOpen.cut ? { head: [inSmall.head, inOpen.head], dots: [inSmall.dots, inOpen.dots], letters: Math.max(inSmall.letters, inOpen.letters) } : undefined,
     keysX: open - s.keysEnd - keys,
     lineFrom: from(HIGH_ENOUGH, (s.x + lineOpen + LINE_AIR - small) / gains),
     keysFrom: from(0, 1 - (s.keysEnd - KEYS_AIR) / gains),

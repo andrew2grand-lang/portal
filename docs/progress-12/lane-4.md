@@ -37,8 +37,8 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 - **Two leaks found on the way:** a password without a mark that a dictation app puts back, or that comes out of Windows' clipboard history,
   is a plain text from another app by then. `node/before.rs` remembers the last 32 that were held back, by their fingerprints.
 - **On a Mac** (`look-mac` in `mac.yml`, run 52210645271): Chrome and Edge as on Windows, but private windows mark nothing there. Firefox and Safari say no page for anything, so a password from them goes like any other text.
-- **What can't be told:** a password on a web page; on a Mac, one from Chrome's own window when another app is in front within half a second
-  (macOS doesn't say who copied, only who is in front, and Ithmo asks nothing more about the desktop, DECISIONS 657).
+- **What can't be told:** a password on a web page; on a Mac, one from Firefox or Safari. (One from Chrome's own window, with another app in front
+  within half a second, was a third: point 4.4 below. macOS tells which app comes to the front, and still nothing is asked about the desktop, DECISIONS 657.)
 
 ### Line by line against the brief: what isn't proved the way it's worded there
 | Item | *Prove* of the brief | How far it is |
@@ -116,6 +116,20 @@ before and after somebody has allowed it. Says it no although it's allowed, one 
 between found words without the mark that makes them private, or the first of two files. It's read 0.1 s after it was first seen now, as on Windows, and belongs to the app in front at first sight. Red first:
 `a_copy_thats_still_being_written_is_read_once_its_all_there` (52217599386). It can be taken out by itself.
 
+### The review of the whole (30 Dec, points 4.1 to 4.10)
+| Point | Was it right | What there is now | Proof |
+|---|---|---|---|
+| 4.1 a picture on a Mac's Desktop stays, and nothing says why | yes | "Not synced", "It's on the Desktop, where macOS asks first" (Documents, Downloads, iCloud Drive, a cloud folder, another drive each by their name), with **Send it now**: that's Send clipboard, it opens the place, and from then on they go by themselves. Each time until then; only with "Say when a copy isn't shared" on; by the file's name alone, so nothing of macOS's comes up by itself | `pictures_on_the_desktop_go_by_themselves…` (red first: run 52771815545), `a_picture_where_a_mac_would_ask_first…`; on a real Mac "A picture on the Desktop…": the note, the press, and the next one by itself (52781297531) |
+| 4.2 a send that fails is silent while another page is open | yes | stopped, declined, not accepted, nothing sent, nothing arrived, and a cloud that waits for an answer are notes with Open, unless their own screen is open; seen there, they aren't said again; gone with the transfer | `popup/mod.rs` `in_front_its_a_note…`, `notes.test.ts`; in the walk on Windows "With Ithmo in front…" (run 52773278615) |
+| 4.3 a delivery goes unsaid when the next begins | yes, and my own repair of point 11 had made it so | only a person's putting it away (`portal_dismiss`) takes it back. Found on the way: Copy and Show of such a pop-up didn't know any more where it was; the core remembers it for the last eight | `whats_done_is_told_until_a_person_puts_it_away`, `one_whose_place_the_next_has_taken_can_still_be_copied_and_shown` (red first: 52771815545); in the walk on Windows "The next one begins before its bar is full…" (52773278615) |
+| 4.4 a password goes if somebody changes apps within half a second (Mac) | yes | macOS tells of each app that comes to the front (`NSWorkspaceDidActivateApplicationNotification`), by its id and nothing else; a password app or a browser that was in front since the last look counts, and its rule holds. No polling, nothing about windows, no new dependency. A commit of its own | `a_password_stays_however_quickly…` (red first: 52771736738), `fronts.rs`; on a real Mac "Copied in Chrome's own window, and on to Finder at once…": eight of eight stayed as Google Chrome's, Finder in front already for all eight when Ithmo read them, and the next ordinary copy went (52792393994) |
+| 4.5 copied files with the shortcut don't wait for a computer that has just come | yes | `arriving` counts, as in the window | read; the core's side is item 21's |
+| 4.6 three sentences | yes | "“Firefox” doesn't say where it was copied."; of a picture "A picture from Edge itself, not a web page" and "Not sent: it may be private"; "Passwords stay here when Ithmo can tell." | `noteWords.test.ts`, `browser.rs`, `news.rs` |
+| 4.7 the reason is cut with a long name | yes | names give way in their middle (computers, files, apps, folders); where that isn't enough the second half-sentence goes ("It was paused for too long") | `popupLogic.test.ts`; `scripts/popup.mjs`: no line of any message is cut at its end |
+| 4.8 a slice of a letter before the dots | yes | letters that never show aren't there | the same script |
+| 4.9 "this PC" on the Mac's sheet | yes | the list follows the system | the sheet |
+| 4.10 "Passwords marks copies as private" | yes | an app's name that begins a sentence stands in quotes, in the pop-up, the notes and Details | `news.rs`, `noteWords.test.ts` |
+
 **Not mended, on purpose**
 - 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
 - 6: somebody copies a password in an app on a Mac, leaves it on the clipboard and dictates into the same app: "Not shared" comes once for it. Nothing on a Mac tells that from a second password copied there.
@@ -154,6 +168,14 @@ between found words without the mark that makes them private, or the first of tw
 - 28: pictures have no bookmark, though the drawing shows one | the Shelf keeps text only
 - 28: the words "An image" stay | they are the copy's name in Details and History too
 
+- 4.1: a picture copied where a Mac asks first says so each time until that place was opened once, and only with "Say when a copy isn't shared" on | silence looked like a fault; the switch is there for who doesn't want to hear it
+- 4.1: the place is told by the file's path alone, nothing of the file is asked before the press | asking is what brings macOS's question up
+- 4.3: what's done is told until a person puts it away; that the next one takes its place on the list doesn't take it back | nobody had seen the first one
+- 4.4: which app came to the front since the last look is told by macOS, by the app's id; nothing is asked about windows. The last eight ids stay in memory while Ithmo runs, never in a file; only those since the last look count | DECISIONS 657 stays as it is
+- 4.4: ordinary words without a mark, copied within half a second after Chrome was in front, stay as well | in doubt private wins, and one press sends them
+- 4.7: in the pop-up names give way first, in their middle; then the second half of the sentence | the reason is what somebody has to read
+- 4.10: an app's name that begins a sentence stands in quotes | "Passwords marks copies as private" reads like a sentence about passwords
+
 ## What the real Mac has shown (walk 52210645271, 28 Dec)
 - **11, 23, 25, 38, 39:** every check of the pop-up green: "sent" and "arrived" with another program in front, none with Ithmo in front, the window coming forward, Received at once, one message for two computers, 51 files, nothing said of what was put away.
   "Wants to send" was there after 0.09 to 0.11 s, "arrived" with the window closed after 0.10 and 0.16 s.
@@ -161,18 +183,23 @@ between found words without the mark that makes them private, or the first of tw
 - **24:** the browsers, point 15.
 - **Not measured there:** what doing nothing costs (`idle.mjs` with `mac`): twice a second the change number, also while sharing is paused.
 
-## Where the branch stands (28 Dec, 05:20)
-- With `mission-12-all` 65d1c15d in it: the core on Linux (lib 342, clipboard 52, dictation 15, news 11, join 28, next 10: run 52217848640) and on Windows (lib 341, clipboard 52, dictation 15, news 11: 52217851650); Clippy and the real Windows clipboard (52220943280);
-  the walk's parts of this lane on Windows 105 checks and on Linux 53, none to look at (52220793558); 1,314 unit tests here.
-- Red on the way and not of this lane, both on Windows and once: `join.rs` `closed_and_opened_again_after_they_joined` stood still at 3 of 25 MB for 10 s (52217851650; alone 5 of 5 green, 52220475172); `launch.rs`, one restart of 34 took 7.1 s and not 5 (52220943280).
+## Where the branch stands (30 Dec)
+- With `mission-12-all` 7f29735f in it (lane 3's repairs): the core on Linux (lib 344, clipboard 53, dictation 15, copy 8, news 11, report 26, received 11, put_away 38: run 52787984337) and on Windows (lib 343, put_away 37, the rest the same: 52787990197); the app's tests, Clippy, the real Windows clipboard and the Mac's part of `portal-sys` as types (52791662427, red only for `launch.rs`, below);
+  on a real Mac the clipboard's part, 41 checks and none to look at (52792393994). Here 1,326 unit tests.
+- With 7e140e8e, before lane 3's repairs: the walk's parts of this lane on Windows 106 checks and on Linux 53, none to look at (52773278615); the pop-up's part on a real Mac green, 4.2 and 4.3 with it (52781297531); the pop-up's 220 films and the 50 notes in Chrome and in WebKit.
 
-## Not proved when this was written (28 Dec)
-- **On a real Mac**: points 13 and 14 with their repairs (`gh workflow run e2e.yml --ref mission-12-clipboard-try-mac -f mac=true -f trial=true -f only="welcome looking pairing clipboard"`, about four minutes: it copies the two files twelve more times); whether `access` says no for a folder nobody has allowed yet, and yes afterwards (item 19, Downloads: `Places::saved_in`); what doing nothing costs there.
+## Not proved (30 Dec)
+- **On a real Mac**: whether macOS's own question comes with "Send it now", and what somebody sees who says no to it: GitHub's Macs allow everything, so there the picture went without one (item 19, 4.1); what doing nothing costs there. (Points 13 and 14 were proved since: 52225070937.)
+- Seen on GitHub's Mac, and not this lane's: "Received, one file: its picture opens it" is red there, twice (52773295382, 52781297531). Its screen is 768 pixels high, and Received shows no picture to press; the name's key is there, but the check ended before it. Whether that's meant at this height isn't looked into.
+- **Not this lane's, and open: an app that's opened again connects more slowly than in beta.5.** `launch.rs`, `two_apps_opened_together_connect_within_five_seconds`, the case "Restart" (closed for 20 s, then opened again), on GitHub's Windows, six times a row, two restarts each time:
+  beta.5 (db9f2c8a) 0.0 to 3.0 s, 0 of 12 red; the present state in the same run 3.6 to 7.1 s, 3 of 12 red (52799261502). It's older than the review of the whole: e2bd86b6 6 of 6 red, 7e140e8e 6, 57a73a08 6, 366095b4 6, 7f29735f 2, this lane before the last merge 1 (52797725027). The test allows 5 s, so one full check is green and the next red.
+  The joined branch with lane 2's last repairs (80f403da): 3.6 to 7.1 s, 2 of 12 red (52800722340); one of the two wasn't a restart but "Late, follower first, offset 20 s", 7.9 s.
+  Both versions of the test measure from "both are up" to "both connected". Which commit it came with, and whether Linux and a Mac have it too, isn't looked into.
 - `wifi.rs`, `a_slow_link_with_latency_is_used_at_close_to_full_speed`, not of this lane: red once on Windows inside the full check (13.9 and 13.1 of 16 MB/s, 14.4 wanted, run 52167536735), green by itself there and on Linux (runs 52170572698, 52170575533). Why it was slow isn't known.
 
 ## Needs the owner
 - 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go? (Now: they stay, one press sends them.)
-- 19: macOS asks somebody whether an app may read their Desktop, Documents, Downloads, iCloud Drive or another drive, the first time it does. Ithmo doesn't bring that question up by itself: a picture copied there in Finder waits for Send clipboard. Once that was pressed on one, and allowed, pictures from the same place go by themselves, also after a restart; after an update the first one waits again, because an update can take macOS's answer back. Downloads opens by itself once something has arrived there and the folder may be read. Should Ithmo ask once for all of them, at a moment of its own?
+- 19: macOS asks somebody whether an app may read their Desktop, Documents, Downloads, iCloud Drive or another drive, the first time it does. Ithmo doesn't bring that question up by itself: a picture copied there in Finder waits, and says so with "Send it now" (4.1). Once that or Send clipboard was pressed on one, and allowed, pictures from the same place go by themselves, also after a restart; after an update the first one waits again, because an update can take macOS's answer back. Downloads opens by itself once something has arrived there and the folder may be read. Should Ithmo ask once for all of them, at a moment of its own?
 - 28: the drawing shows a bookmark on a picture, but the Shelf keeps only text. Should it keep pictures one day? (Now: no bookmark on pictures.)
 
 ## For the next one who carries on
