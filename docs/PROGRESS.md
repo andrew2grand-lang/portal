@@ -149,13 +149,15 @@ Nothing here holds the beta up: the safest choice is built each time.
 
 **To decide, whenever you like:**
 - **Pictures a browser takes itself** (Edge's Web capture) say "Not shared" now, because they come without a page, as a password does. One press sends them. Should they go by themselves?
-- **A picture copied in Desktop, Documents, Downloads or iCloud Drive on a Mac:** macOS asks before an app may read there. Ithmo doesn't bring that question up by itself, so such a picture waits for Send clipboard. Should Ithmo ask once, at a moment of its own?
+- **A picture copied in Desktop, Documents, Downloads or iCloud Drive on a Mac:** macOS asks before an app may read there. Ithmo doesn't bring that question up by itself; it says "Not synced" with "Send it now", and after that press they go by themselves from there. Should Ithmo ask once, at a moment of its own?
 - **The Shelf keeps only text,** so pictures in Clipboard's Recent have no bookmark, though the drawing shows one. Should it keep pictures one day?
 - **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
 - **Four things of the look,** as they were in beta.5 or as built, none of them broken: a switch that's off in dark looks dead (its knob hardly stands out from its track); Copy on a Shelf note is grey until your change is saved, your drawing 04 shows it live; in a wide window, files that wait while nobody's there keep the older, narrow column (picture on this Mac: `docs/design-refs-12/work/final/s34/pics2/waitf-1274-dark.png`), and Settings' title and Done stand at the window's edges.
 
 **To know:**
-- **On a Mac, Ithmo can tell a password from Chrome's and Edge's own pages, but not one from Firefox or Safari:** measured on GitHub's Mac, those two say nothing about where a copy was made, so a password copied there looks like any other word and goes. Help will say so. (On Windows, Firefox can be told, too.)
+- **On a Mac, Ithmo can tell a password from Chrome's and Edge's own pages, but not one from Firefox or Safari:** measured on GitHub's Mac, those two say nothing about where a copy was made, so a password copied there looks like any other word and goes. Help says so. (On Windows, Firefox can be told, too.)
+- Files that Google Drive only streams on Windows: whether they can be told from ordinary ones isn't known (Google's pages don't say). If not, they're read slowly in the middle of the send, as before.
+- Going back from beta.6 to beta.5 by hand: it starts, asks once more where files go, and forgets the notes of transfers that were given up. By reading, not tried.
 - With Settings or Help open and Ithmo in front, somebody's offer shows only as the red number on the icon. It was so in beta.5; nothing was changed.
 - Picked with "Add folder", or on a Mac, in the very moment in which Ithmo's page crashes: that's lost, as before. ("Add files" on Windows is mended.)
 - A private copy that another tool puts back as plain text can't be told from any other text.
@@ -164,7 +166,7 @@ Nothing here holds the beta up: the safest choice is built each time.
 
 **Can't be tried here, so it's in your test round:** a Mac with its lid shut, a real drop of the Wi-Fi, iCloud and OneDrive with real files, the password keys in Edge and Chrome, Wispr Flow, the end of a real Windows session, a phone's folder in "Add files".
 
-**To delete, only when you say so:** the lanes' worktrees in `.claude/worktrees/` with their build folders (`target/lanes`, about 35 GB), and the side branches on GitHub (`mission-12-*-try*`, `-red*`, `-rare`, `-speed*`, `-macs-1` and such).
+**To delete, only when you say so:** the lanes' worktrees in `.claude/worktrees/` with their build folders (`target/lanes`, about 35 GB), the review's worktrees among them, and the side branches on GitHub (`mission-12-*-try*`, `-red*`, `-rare*`, `-speed*`, `-macs-*`, `-all-walk`, `-files-runs`, `-window-frames-*` and such).
 
 # Mission 11: bulletproof
 
