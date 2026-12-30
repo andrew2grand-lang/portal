@@ -165,6 +165,7 @@
   --items-head: 57px; /* the item in flight, and Show all */
   --items-added: 49px; /* "3 more items added" */
   --item-row: 52px; /* a row of the open list (Rows.tsx reads it) */
+  --take-off-size: 58px; /* in the list of what was added: room before × for the red Remove, 66 px wider */
   --add-row-h: 44px; /* "Add to this send"; Cancel's question takes its place */
   --way-dim: 0.55; /* the bar while nobody is there to take anything */
   /* ---- The Shelf: room to write (Mission 11 §6; ref 04). In rem where words are in it ---- */
@@ -298,6 +299,7 @@
   --owner-card-height: 96px;
   --share-card-width: 380px; /* Clipboard's "Share my clipboard with" */
   --check-mark: 24px; /* No computers found: the ? beside each question */
+  --key-md-height: 43px; /* a key's, with the skirt it stands on */
   --key-sm-height: 32px; /* a small key's height (Key.module.css), to line words up with one */
   /* A small sheet over the window (Mission 11 §11.2) */
   --sheet-width: 460px;
@@ -383,6 +385,7 @@
   --danger-soft: rgb(217 61 66 / 0.09);
   --progress-track: rgb(20 30 60 / 0.07);
   --progress-fill: linear-gradient(90deg, var(--brand-blue), var(--brand-violet) 55%, var(--brand-orange));
+  --progress-first: var(--text-1); /* files come from the cloud before they're sent (Mission 12 §36) */
   --gradient-outline: linear-gradient(100deg, var(--brand-blue), var(--brand-violet) 52%, var(--brand-orange));
 
   /* ---- The Ithmo tile with rings (Mission 09 §1.1) ----------------------- */
@@ -392,9 +395,10 @@
   --ithmo-tile-glow:
     radial-gradient(closest-side at 34% 50%, rgb(79 107 255 / 0.42), transparent),
     radial-gradient(closest-side at 66% 50%, rgb(255 138 76 / 0.38), transparent);
-  --ithmo-ring-1: rgb(124 140 255 / 0.85);
-  --ithmo-ring-2: rgb(167 123 239 / 0.55);
-  --ithmo-ring-3: rgb(240 138 106 / 0.32);
+  /* Blue, grey, orange: no purple (Mission 12, item 1) */
+  --ithmo-ring-1: rgb(60 110 255 / 0.6);
+  --ithmo-ring-2: rgb(140 140 150 / 0.38);
+  --ithmo-ring-3: rgb(255 130 60 / 0.4);
   --ithmo-ring-width: 1.5px;
   --ithmo-pulse: 2.8s;
 
@@ -449,27 +453,28 @@
   --pop-keys-end: 10px;
   --pop-key-h: 30px;
   --radius-pop-key: 10px;
-  /* Its colours. The light on its lower edge: blue from the left, orange from the right */
-  --pop-bg: #ffffff;
-  --pop-hair: #cdd2dc; /* the edge above that light: 1.5:1, so a white pop-up ends somewhere on a white page */
-  --pop-mid: #eceef3;
+  /* Its colours, once: it's always dark, whatever Ithmo is (the owner's decision, Mission 12 item 38). The light on its
+     lower edge: blue from the left, orange from the right */
+  --pop-bg: #0b0b0c;
+  --pop-hair: #323235;
+  --pop-mid: #3a3a3c;
   --pop-edge: linear-gradient(180deg, var(--pop-hair) 0%, var(--pop-hair) 40%, transparent 90%);
   --pop-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, var(--pop-mid) 50%, #ffc9a6 70%, #ff9452 94%);
-  --pop-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 3px rgb(20 30 60 / 0.14), 0 8px 20px -6px rgb(20 30 60 / 0.3);
-  --pop-shadow-open: 0 0 0 1px rgb(20 30 60 / 0.06), 0 2px 6px rgb(20 30 60 / 0.12), 0 18px 40px -12px rgb(20 30 60 / 0.36);
-  --pop-text: #14161c;
-  --pop-text-2: #5b6270;
-  --pop-ok: #1f9d45;
+  --pop-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 8px 20px -6px rgb(0 0 0 / 0.5);
+  --pop-shadow-open: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
+  --pop-text: #f7f7f8;
+  --pop-text-2: #b3b3b7;
+  --pop-ok: #34c759;
   --pop-ok-tick: #ffffff;
-  --pop-warn: #b85c00;
-  --pop-key-face: #ffffff;
-  --pop-key-hover: #f3f5f9;
+  --pop-warn: #ffab4a;
+  --pop-key-face: #1d1d1f;
+  --pop-key-hover: #2a2a2c;
   --pop-key-text: var(--pop-text);
-  --pop-key-edge: 0 0 0 1px #e1e4ec, 0 1.5px 0 #d0d5e0;
-  --pop-main-face: #1b1f2a;
-  --pop-main-hover: #2b3142;
-  --pop-main-text: #ffffff;
-  --pop-main-edge: 0 1.5px 0 #05070c;
+  --pop-key-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 1.5px 0 #000000;
+  --pop-main-face: #f7f7f8;
+  --pop-main-hover: #ffffff;
+  --pop-main-text: #131316;
+  --pop-main-edge: 0 1.5px 0 #b9b9bd;
   /* The note over the window's foot: what failed or needs a decision (Mission 11 §7.2, ref 05). A quiet
      edge, and light on its lower side, blue to orange, as on Ithmo's pop-up over the desktop */
   --float-w: 430px;
@@ -494,11 +499,13 @@
   --sync-thumb: #ffffff;
   --sync-thumb-shadow: 0 1px 2px rgb(20 30 60 / 0.3), 0 0 0 1px rgb(20 30 60 / 0.04);
   /* The Shelf's red "Remove" (Mission 10 §5): the same in light and dark B */
-  --key-remove-face: linear-gradient(180deg, #f0524a 0%, #e03a32 100%);
+  --key-remove-face: linear-gradient(180deg, #d8362f 0%, #c92f28 100%);
   --key-remove-skirt: #a8221b;
   --key-remove-skirt-edge: 0 0 0 1px rgb(120 20 15 / 0.45);
   --key-remove-bevel: inset 0 1px 0 rgb(255 255 255 / 0.28);
   --key-remove-text: #ffffff;
+  /* (darker under the pointer, in both themes: lighter, its words couldn't be read) */
+  --key-remove-hover: brightness(0.95);
   --sheet-bg: #ffffff;
   --sheet-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 30px 60px -20px rgb(10 14 30 / 0.5);
   --choice-bg: #f4f5f8;
@@ -509,7 +516,7 @@
 
   /* ---- Looking for your computers (Mission 09 §3.1, ref 05) ------------- */
   --looking-rings-h: 196px;
-  --looking-rings-h-short: 96px;
+  --looking-rings-h-short: 104px;
   --looking-rings-fade: 24px; /* the outer ring is larger than this room: it fades out at its edges, instead of being cut */
   --looking-rings-tuck: 26px; /* how far the outer ring runs behind the list */
   --note-bg: rgb(79 107 255 / 0.07);
@@ -518,11 +525,13 @@
   --note-tile-icon: #ffffff;
 
   /* ---- Waiting for your computers and the send list (Mission 09 §4) ---- */
-  --waiting-min: 72px;
+  --waiting-min: 90px; /* the smallest three rings, and 8 px over and under them */
+  --waiting-words: 270px;
+  /* A soft blue from the top left, a soft orange from the bottom right (Mission 12, item 1, ref 08) */
   --waiting-bg:
-    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.12), transparent 70%),
-    linear-gradient(180deg, #f7f6ff 0%, #fff6f1 100%);
-  --waiting-ring: inset 0 0 0 1px rgb(124 110 255 / 0.15);
+    radial-gradient(56% 82% at 22% 0%, rgb(47 107 255 / 0.09), transparent 100%),
+    radial-gradient(56% 82% at 82% 100%, rgb(255 122 48 / 0.09), transparent 100%), #ffffff;
+  --waiting-ring: inset 0 0 0 1px rgb(20 40 90 / 0.1);
   --queue-item-bg: #ffffff;
   --queue-item-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 2px 6px -3px rgb(20 30 60 / 0.12);
 
@@ -548,6 +557,26 @@
   --ready-page-shadow: drop-shadow(0 4px 6px rgb(20 30 60 / 0.14));
   --ready-folder-w: 60px; /* its drawing's own size; 66 × 53 with the air around it */
   --ready-folder-h: 44px;
+  /* In a wide window (Mission 12, item 6, refs 01 and 02): larger tiles, and larger still from 1500 px on;
+     what stands over and under them, and the keys together */
+  --ready-draw: 1; /* a drawing's lines and letters, to its page's size */
+  --ready-wide-tile-w: 160px;
+  --ready-wide-tile-h: 122px;
+  --ready-wide-cell-w: 190px; /* a tile, and 30 px to the next */
+  --ready-wide-cell-h: 146px; /* a tile, 7 px, and its name's line (read by the script: no calc) */
+  --ready-full-tile-w: 190px;
+  --ready-full-tile-h: 144px;
+  --ready-full-cell-w: 220px;
+  --ready-full-cell-h: 168px;
+  --ready-wide-row-gap: 24px;
+  --ready-wide-pad: 12px;
+  --ready-wide-head-gap: 28px;
+  --ready-wide-keys-gap: 36px;
+  --ready-wide-keys: 600px;
+  --ready-one-gap: 26px;
+  --ready-one-keys-gap: 32px;
+  --ready-one-keys: 520px;
+  --ready-one-name: 420px;
   --ready-remove: 24px;
   --ready-remove-bg: #ffffff;
   --ready-remove-ring: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px -1px rgb(20 30 60 / 0.35);
@@ -611,11 +640,14 @@
   --pick-height: 64px;
   --pick-height-short: 54px; /* the smallest windows */
   --pick-min: 172px; /* past this many side by side, the row scrolls */
-  --pick-min-narrow: 148px;
+  --pick-min-narrow: 148px; /* …also for five in a wide window, from 900 px on */
   --pick-max: 280px;
   --pick-tile: 44px;
   --pick-tile-short: 38px;
+  --pick-tile-tight: 34px; /* in a narrow tile the picture gives way, not the words */
+  --pick-tile-tightest: 32px;
   --pick-tick: 20px;
+  --pick-tick-tight: 16px; /* …and its tick leaves the smaller picture free */
   --pick-tick-ring: 0 0 0 2px #ffffff;
   --pick-ring-width: 2px;
   --pick-on-bg: #ffffff;
@@ -850,9 +882,9 @@
   --ithmo-tile-face: linear-gradient(180deg, #2b2b2d 0%, #151516 100%);
   --ithmo-tile-base: #000000;
   --ithmo-tile-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
-  --ithmo-ring-1: rgb(170 164 214 / 0.34);
-  --ithmo-ring-2: rgb(178 160 205 / 0.28);
-  --ithmo-ring-3: rgb(240 150 116 / 0.24);
+  --ithmo-ring-1: rgb(120 160 255 / 0.5);
+  --ithmo-ring-2: rgb(190 186 190 / 0.28);
+  --ithmo-ring-3: rgb(255 150 95 / 0.3);
 
   /* The welcome: the window's own near-black, the two brand splashes faint */
   --welcome-ground:
@@ -869,23 +901,7 @@
   --choice-on-bg: #1f1f1f;
   --choice-on-ring: inset 0 0 0 2px #ededed;
 
-  /* The pop-up over the desktop: near-black, its keys as the app's small ones, the main one white */
-  --pop-bg: #0b0b0c;
-  --pop-hair: #323235;
-  --pop-mid: #3a3a3c;
-  --pop-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 8px 20px -6px rgb(0 0 0 / 0.5);
-  --pop-shadow-open: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
-  --pop-text: #f7f7f8;
-  --pop-text-2: #b3b3b7;
-  --pop-ok: #34c759;
-  --pop-warn: #ffab4a;
-  --pop-key-face: #1d1d1f;
-  --pop-key-hover: #2a2a2c;
-  --pop-key-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 1.5px 0 #000000;
-  --pop-main-face: #f7f7f8;
-  --pop-main-hover: #ffffff;
-  --pop-main-text: #131316;
-  --pop-main-edge: 0 1.5px 0 #b9b9bd;
+  /* The note over the window's foot: near-black, as the pop-up over the desktop is */
   --float-face: #0b0b0c;
   --float-edge: #303033;
   --float-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, #3a3a3c 50%, #ffc9a6 70%, #ff9452 94%);
@@ -902,9 +918,9 @@
   --note-ring: inset 0 0 0 1px rgb(142 168 255 / 0.22);
 
   --waiting-bg:
-    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.22), transparent 70%),
-    linear-gradient(180deg, rgb(124 110 255 / 0.14) 0%, rgb(255 138 76 / 0.07) 100%);
-  --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.22);
+    radial-gradient(56% 82% at 22% 0%, rgb(94 143 255 / 0.13), transparent 100%),
+    radial-gradient(56% 82% at 82% 100%, rgb(255 138 76 / 0.1), transparent 100%), #111111;
+  --waiting-ring: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   --queue-item-bg: #111111;
   --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
   --ready-tile-bg: #171717;

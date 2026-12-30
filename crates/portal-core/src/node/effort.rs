@@ -51,6 +51,10 @@ use crate::model::DeviceId;
 
 /// Nothing goes out this long after a wake.
 pub const SETTLE: Duration = Duration::from_secs(3);
+/// A computer that was back for a moment and says it's asleep isn't tried for this long: a shut Mac
+/// lets everybody in for the seconds it's awake (Mission 12 §21), and once it's opened it connects
+/// by itself.
+pub const ASLEEP: Duration = Duration::from_secs(30);
 /// Nobody found for this long: ask the addresses one by one.
 pub const SWEEP_AFTER: Duration = Duration::from_secs(5);
 /// Looked at once a second or so: what's due within this is due now, so that
@@ -199,11 +203,13 @@ struct One {
     held: Option<Instant>,
     /// Connected since then: the count is kept until that has lasted `BRIEF`.
     up: Option<Instant>,
+    /// "Try again now" was pressed for it then.
+    pressed: Option<Instant>,
 }
 
 impl One {
     fn new(now: Instant) -> Self {
-        Self { from: now, waits: false, tries: Series::default(), held: None, up: None }
+        Self { from: now, waits: false, tries: Series::default(), held: None, up: None, pressed: None }
     }
 
     /// Its connection is too new to count.
@@ -310,6 +316,19 @@ impl Effort {
         true
     }
 
+    /// "Try again now" for this one (Mission 12 §5): it's tried at once, and as after a
+    /// change from here on. False: that had just been pressed.
+    pub fn press(&mut self, id: &DeviceId, now: Instant) -> bool {
+        if self.one(id, now).pressed.is_some_and(|t| now.duration_since(t) < AGAIN) {
+            return false;
+        }
+        self.changed(now);
+        self.settled = now;
+        let one = self.one(id, now);
+        (one.from, one.held, one.tries, one.pressed) = (now, None, Series::default(), Some(now));
+        true
+    }
+
     /// The window was opened or closed.
     pub fn show(&mut self, on: bool, now: Instant) {
         if on && !self.showing {
@@ -392,7 +411,8 @@ impl Effort {
             let (settled, change, mode) = (self.settled, self.change, self.mode(a.waits));
             let one = self.one(&a.id, now.min(change));
             if a.waits && !one.waits && now > one.from {
-                // It begins to wait now, however long the computer's been away
+                // It begins to wait now, however long the computer's been away, and whatever it said last
+                one.held = None;
                 let begun = one.tries.done.is_some();
                 if begun {
                     one.from = now;
@@ -648,6 +668,33 @@ mod tests {
         assert_eq!(life.times(|o| *o == Out::Try(d.clone())).len(), 60);
     }
 
+    /// "Try again now": at once, and the count starts over. Trying by itself goes on just as often.
+    #[test]
+    fn a_press_tries_at_once_and_starts_the_count_over() {
+        let (d, other) = (DeviceId::random(), DeviceId::random());
+        let mut life = Life::new(&[(&d, true), (&other, false)]);
+        life.effort.show(false, life.now);
+        life.pass(700); // every 15 s by now
+        assert_eq!(life.tries().last(), Some(&690), "{:?}", life.tries());
+        let to = |life: &Life, id: &DeviceId| life.times(|o| *o == Out::Try(id.clone())).len();
+        let before = to(&life, &d);
+        assert!(life.effort.press(&d, life.now));
+        life.pass(5);
+        assert_eq!(to(&life, &d) - before, 5, "now, and every second again");
+        assert!(life.sent.contains(&(700, Out::Announce)) && life.sent.contains(&(700, Out::Ask)));
+        // One that told us not to connect: a person says otherwise
+        life.effort.hold(&d, life.now, s(60));
+        let before = to(&life, &d);
+        assert!(life.effort.press(&d, life.now));
+        life.pass(1);
+        assert_eq!(to(&life, &d) - before, 1);
+        // Pressed over and over it's one press
+        let now = life.now;
+        assert!(life.effort.press(&d, now) && !life.effort.press(&d, now + Duration::from_millis(900)));
+        // …but each computer has its own, and "Look again" too
+        assert!(life.effort.press(&other, now) && life.effort.again(now, 0) && life.effort.press(&d, now + s(1)));
+    }
+
     // ---- signs of it -----------------------------------------------------
 
     #[test]
@@ -689,6 +736,22 @@ mod tests {
         assert_eq!(life.tries(), [0]);
         life.pass(4);
         assert_eq!(life.tries().len(), 2);
+    }
+
+    /// It said "asleep" a moment ago, so it's left alone for half a minute. Then somebody presses Resume for a
+    /// transfer with it: that doesn't wait for the half minute.
+    #[test]
+    fn a_transfer_that_begins_to_wait_isnt_held_back() {
+        let d = DeviceId::random();
+        let mut life = Life::new(&[(&d, false)]);
+        life.pass(10);
+        life.effort.hold(&d, life.now, ASLEEP);
+        let before = life.tries().len();
+        life.pass(5);
+        assert_eq!(life.tries().len(), before, "left alone");
+        life.away[0].waits = true;
+        life.pass(3);
+        assert_eq!(life.tries()[before..], [15, 16, 17], "tried at once, and every second");
     }
 
     #[test]

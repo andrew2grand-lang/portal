@@ -180,7 +180,8 @@
   --key-hover: var(--key-row-hover);
 }
 
-/* The Shelf's second press (Mission 10 §5, refs/02): a solid red key, white words */
+/* The one red (Mission 12, item 9): what ends or deletes something after a question, or with its second press
+   (Mission 10 §5, refs/02). A solid red key, white words */
 .key[data-variant='remove'] {
   --key-face: var(--key-remove-face);
   --key-skirt: var(--key-remove-skirt);
@@ -188,6 +189,7 @@
   --key-bevel: var(--key-remove-bevel);
   --key-drop: none;
   --key-text: var(--key-remove-text);
+  --key-hover: var(--key-remove-hover);
 }
 
 /* Removes things everywhere (Clear Shelf): the plain cap, its words in red */
@@ -202,7 +204,8 @@
     outline: 1px solid;
     outline-offset: -1px;
   }
-  .key:disabled {
+  .key:disabled,
+  .key[data-grey] {
     outline-color: GrayText;
   }
   .key:focus-visible {
@@ -223,20 +226,26 @@
 /* Flat and sunken, whatever the variant (Review 07: a dark raised key with
    grey words still looked ready to press) */
 .key:disabled .face,
-.key[data-variant='ink']:disabled .face {
+.key[data-grey] .face,
+.key[data-variant='ink']:disabled .face,
+.key[data-variant='ink'][data-grey] .face {
   background: var(--surface-sunken);
   box-shadow: none;
   color: var(--text-3);
   filter: none;
 }
 .key:disabled .glow,
-.key:disabled .face::before {
+.key[data-grey] .glow,
+.key:disabled .face::before,
+.key[data-grey] .face::before {
   opacity: 0;
 }
-.key:disabled .base {
+.key:disabled .base,
+.key[data-grey] .base {
   opacity: 0;
 }
 /* (its opacity is written on the shadow itself, by Motion) */
-.key:disabled .drop {
+.key:disabled .drop,
+.key[data-grey] .drop {
   visibility: hidden;
 }

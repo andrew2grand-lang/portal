@@ -7,6 +7,8 @@ import type { Box, Under } from './freeSpot'
 
 /** Everything that can be pressed or typed in */
 const KEYS = 'button, a[href], input, textarea, select, [role="checkbox"], [role="switch"], [role="tab"]'
+/** The keys in a list's rows that somebody may want at any moment (Pause, ×): not under it, where there's room beside */
+const ROWS = '[data-row-keys] li'
 /** What a note may lie over: a list, and what opens it; the drop area; and a page it can be scrolled away from */
 const SOFT = 'li, [data-list-toggle], [data-drop], [data-note-room]'
 /** Never: a screen's main keys, what somebody types in, and the keys of a page that's open over it (that page's
@@ -16,7 +18,7 @@ const MAIN = '[data-main-keys] *, [data-variant="ink"], input:not([type="checkbo
 const POPOVERS = '[role="menu"], [data-popover]'
 /** Sheets over the whole window (Sheet.tsx, ReportSheet.tsx) */
 const SHEET = '[data-sheet]'
-/** The note's lower edge is this far over the window's foot: on the card's own lower edge */
+/** The note's lower edge is this far over the row of the window's foot: on the card's own lower edge */
 const OVER_FOOT = 6
 
 const boxOf = (el: Element): Box => {
@@ -38,12 +40,13 @@ function thingsUnder(view: HTMLElement, card: HTMLElement): Under[] {
   const rise = new DOMMatrixReadOnly(getComputedStyle(view).transform).m42
   const things: Under[] = []
   for (const key of view.querySelectorAll<HTMLElement>(KEYS)) {
-    if (key.closest(SOFT) && !key.closest('[role="dialog"]')) continue
+    const row = key.closest(ROWS)
+    if (!row && key.closest(SOFT) && !key.closest('[role="dialog"]')) continue
     // Only the part that's in view counts: what's scrolled away is under nothing
     let box = common(boxOf(key), boxOf(card))
     for (let up = key.parentElement; up && up !== view; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) box = common(box, boxOf(up))
     if (empty(box) || getComputedStyle(key).visibility === 'hidden') continue
-    things.push({ box: { ...box, top: box.top - rise, bottom: box.bottom - rise }, weight: key.matches(MAIN) ? 'main' : 'key' })
+    things.push({ box: { ...box, top: box.top - rise, bottom: box.bottom - rise }, weight: row ? 'row' : key.matches(MAIN) ? 'main' : 'key' })
   }
   return things
 }

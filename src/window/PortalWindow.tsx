@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ArchiveIcon,
@@ -17,9 +17,10 @@ import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { core } from '../core/bridge'
 import { usePortal } from '../engine/context'
-import { tellWriting } from '../engine/shelfNote'
+import { bringBack, keepDrafts, tellWriting } from '../engine/shelfNote'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
-import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
+import { shorter } from '../engine/transferState'
+import { arrivalFor, busyWith, canGet as canGetNow, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
 import { Foot } from './Details'
@@ -32,6 +33,7 @@ import { UpdateNotice } from './UpdateNotice'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext } from './WindowContext'
 import { WindowNote } from './WindowNote'
+import { useArrivals } from './useArrivals'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
@@ -51,6 +53,7 @@ const pages: Partial<Record<Panel, { title: string; back?: Panel }>> = {
 export function PortalWindow({ side, native = false }: { side: Side; native?: boolean }) {
   const { world, dispatch } = usePortal()
   useTellWriting()
+  useArrivals()
   const page = world.panel ? pages[world.panel] : undefined
   const view = viewFor(world)
   // The share card at the clipboard switch: its own key opens it, and the Clipboard tip's
@@ -128,10 +131,29 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
   )
 }
 
-/** The app hears whether something typed here isn't kept yet: a restart for an update would lose it (updates.rs).
+/** The app hears whether something typed here would be lost: Quit asks first then, and so does a restart for an
+    update (quit.rs, updates.rs). What isn't private is written down while it's typed, and it's back after a start.
     From this window only: the small accept window has a memory of its own, and nothing is typed there. */
 function useTellWriting() {
   useEffect(() => tellWriting((on) => void core.writing(on).catch((e: unknown) => console.error('writing', e))), [])
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    let gone = false
+    void core
+      .draft()
+      .then(
+        (had) => (bringBack(had), had),
+        (e: unknown) => void console.error('draft', e),
+      )
+      // (not before: an empty box would be taken for an emptied one)
+      .then((had) => {
+        if (!gone) stop = keepDrafts(core.keepDraft, had)
+      })
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
 }
 
 /** "Settings" and Done; on its pages, the page's name and Back */
@@ -302,6 +324,36 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
   return <Header {...peerLook(world, peer)} />
 }
 
+/** How it goes with a computer, on its tile: the whole word wherever there's room for it, else its shorter form
+    (`shorter`); never cut (Mission 12 §12). Decided before it's painted, and again whenever the tile gets another width
+    or the word does (its letters can come later than the tile) */
+function TileWord({ word }: { word: string }) {
+  const el = useRef<HTMLSpanElement>(null)
+  const whole = useRef<HTMLSpanElement>(null)
+  const [tight, setTight] = useState(false)
+  const short = shorter(word)
+  useLayoutEffect(() => {
+    const [box, words] = [el.current, whole.current]
+    const row = box?.parentElement
+    if (!box || !words || !row) return
+    const look = () => setTight(words.getBoundingClientRect().width > row.getBoundingClientRect().right - box.getBoundingClientRect().left)
+    look()
+    const ro = new ResizeObserver(look)
+    ro.observe(row)
+    ro.observe(words)
+    return () => ro.disconnect()
+  }, [word])
+  const cut = tight && short !== word
+  return (
+    <span ref={el} className={s.metaText} data-state-word="">
+      <span ref={whole} className={s.wholeWord} data-hidden={cut ? '' : undefined}>
+        {word}
+      </span>
+      {cut && short}
+    </span>
+  )
+}
+
 /** Several paired computers (the owner's Send review): a tile each, its
     icon, name and one status line. A connected one is chosen with a tap
     (white, a dark outline, a tick on its icon) and another tap adds the
@@ -309,7 +361,7 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
     its reason and can't be chosen; if it was chosen it's chosen again when
     it's back. One with a transfer under way stays as it is while it's away:
     what's added now goes there too, once it's back (Mission 11 §3.2). The tiles scroll sideways when they don't fit; + pairs another. */
-function DevicePicker({ paired }: { paired: Peer[] }) {
+export function DevicePicker({ paired }: { paired: Peer[] }) {
   const { world, dispatch } = usePortal()
   const row = useRef<HTMLDivElement>(null)
   const [fade, setFade] = useState<{ start: boolean; end: boolean }>({ start: false, end: false })
@@ -330,11 +382,14 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
     for (const child of el.children) ro.observe(child)
     return () => ro.disconnect()
   }, [measure, paired.length])
+  // As it's shown (item 21: a computer that has just come back is grey until it has stayed, and can be ticked)
   const canGet = (p: Peer) => p.status === 'connected' || !!busyWith(world, p.id)
   const chosen = paired.filter((p) => canGet(p) && world.target.includes(p.id))
   const toggle = (p: Peer) => {
-    if (!canGet(p)) return
-    const on = world.target.includes(p.id)
+    if (!canGet(p) && !canGetNow(p)) return
+    // (without its tick on the screen, a press gives it one)
+    const on = canGet(p) && world.target.includes(p.id)
+    if (!on && world.target.includes(p.id)) return
     // One always stays chosen
     if (on && chosen.length === 1 && chosen[0].id === p.id) return
     dispatch({ type: 'setTarget', ids: on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id] })
@@ -362,9 +417,9 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                aria-disabled={can ? undefined : true}
+                aria-disabled={can || canGetNow(p) ? undefined : true}
                 aria-label={`${p.name}, ${word}`}
-                title={p.name}
+                title={`${p.name}, ${word}`}
                 className={s.pick}
                 data-on={on ? '' : undefined}
                 data-off={can ? undefined : ''}
@@ -382,7 +437,7 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
                   <span className={s.pickName}>{p.name}</span>
                   <span className={s.pickMeta}>
                     <span className={s.dot} data-presence={presence} />
-                    <span className={s.metaText}>{word}</span>
+                    <TileWord word={word} />
                   </span>
                 </span>
               </button>

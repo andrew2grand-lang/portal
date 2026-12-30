@@ -1,7 +1,9 @@
 //! A link = one TLS 1.3 connection after the hello exchange.
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
@@ -9,6 +11,7 @@ use portal_core::net::link::{self, HandshakeError, Inbound, Link, LinkEvent};
 use portal_core::net::{dial, listen};
 use portal_core::proto::{self, ByeWhy, Frame, Hello, Msg, TransferId};
 use portal_core::tls;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 fn tid(n: u64) -> TransferId {
@@ -45,8 +48,17 @@ async fn pair_of_links(
     server: &End,
     client: &End,
 ) -> (Link, mpsc::Receiver<LinkEvent>, Link, mpsc::Receiver<LinkEvent>) {
+    pair_of_links_by(server, client, |addr| addr).await
+}
+
+/// The same, where the client dials another address than the server's own.
+async fn pair_of_links_by(
+    server: &End,
+    client: &End,
+    way: impl FnOnce(SocketAddr) -> SocketAddr,
+) -> (Link, mpsc::Receiver<LinkEvent>, Link, mpsc::Receiver<LinkEvent>) {
     let listeners = listen::bind(0, true).await.unwrap();
-    let addr: SocketAddr = format!("127.0.0.1:{}", listeners.port).parse().unwrap();
+    let addr = way(format!("127.0.0.1:{}", listeners.port).parse().unwrap());
     let server_cfg = tls::server_config(&server.id).unwrap();
     let server_hello = hello(&server.id, "Server", proto::PROTOCOL_VERSION);
     let (stx, srx) = mpsc::channel(64);
@@ -257,7 +269,6 @@ async fn a_peer_on_another_protocol_version_gets_a_clear_error() {
     let tcp = dial::dial(addr, None, Duration::from_secs(3)).await.unwrap();
     let mut tls = link::connect_tls(tcp, tls::client_config(&c.id, None).unwrap()).await.unwrap();
     proto::write_frame(&mut tls, &Frame::Control(Msg::Hello(hello(&c.id, "Future", 99)))).await.unwrap();
-    use tokio::io::AsyncWriteExt;
     tls.flush().await.unwrap();
 
     match accept.await.unwrap() {
@@ -368,4 +379,58 @@ async fn file_data_leaves_in_small_pieces_and_a_message_overtakes_it() {
     while take(sink.recv().await.unwrap()) < 24 * chunk.len() {}
     sending.await.unwrap();
     assert!(got == chunk.repeat(24), "every byte, in order");
+}
+
+/// A line in front of `to` that lets through 1,000 bytes every tenth of a second towards it, once `slow` says so.
+fn a_trickle(to: SocketAddr, slow: Arc<AtomicBool>) -> SocketAddr {
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = door.local_addr().unwrap();
+    door.set_nonblocking(true).unwrap();
+    let door = tokio::net::TcpListener::from_std(door).unwrap();
+    tokio::spawn(async move {
+        let (near, _) = door.accept().await.unwrap();
+        let far = tokio::net::TcpStream::connect(to).await.unwrap();
+        far.set_nodelay(true).unwrap();
+        let ((mut from, mut back), (mut answers, mut on)) = (near.into_split(), far.into_split());
+        tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
+        let mut buf = vec![0; 64 * 1024];
+        loop {
+            let slow = slow.load(Ordering::Relaxed);
+            let most = if slow { 1000 } else { buf.len() };
+            let Ok(n @ 1..) = from.read(&mut buf[..most]).await else { return };
+            if slow {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            if on.write_all(&buf[..n]).await.is_err() {
+                return;
+            }
+        }
+    });
+    addr
+}
+
+/// Outage case 9b: on a poor network the bytes of one encrypted record (16 KB) come over more than a second, and
+/// the next one is held up as well. They're a sign of life when they arrive, not when their record is whole. That
+/// the records are late still says how slow this network is, and how long it may be quiet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bytes_that_trickle_in_are_a_sign_of_life() {
+    let (s, c) = (end(), end());
+    let slow = Arc::new(AtomicBool::new(false));
+    let (server_link, _srx, client_link, _crx) = pair_of_links_by(&s, &c, |to| a_trickle(to, slow.clone())).await;
+    server_link.set_busy(true);
+    let (sink_tx, _sink) = mpsc::channel(16);
+    server_link.set_sink(Some(sink_tx));
+    slow.store(true, Ordering::Relaxed);
+    client_link.send_data(vec![7; 160 * 1024]).await.unwrap();
+    // (what was on its way before it became slow)
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (from, mut longest) = (Instant::now(), Duration::ZERO);
+    while from.elapsed() < Duration::from_secs(11) {
+        longest = longest.max(server_link.quiet_for());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let limit = server_link.quiet_limit();
+    eprintln!("a trickle of 10 KB/s: quiet for {longest:?} at most, and it may be for {limit:?}");
+    assert!(longest < Duration::from_millis(800), "it counts as quiet for {longest:?} while bytes come all the time");
+    assert!(limit > Duration::from_secs(4), "a slow network, and only {limit:?} are allowed");
 }

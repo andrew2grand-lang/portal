@@ -1,13 +1,14 @@
 //! What Received asks about where a delivery is (Mission 11 §4.5, §8.2): more
-//! than fifty things at once in Downloads can be kept together and put back
-//! again, and the first delivery ever asks where files go from now on. They
-//! move at once, and everything that speaks of the delivery follows: "saved in
+//! than fifty things at once are in one folder by themselves, never loose first,
+//! and can be put back again (Mission 12 §15), or the other way round with
+//! "Loose" in Settings; and the first delivery ever asks where files go from now
+//! on. They move at once, and everything that speaks of the delivery follows: "saved in
 //! …", Show, Copy, Recent and History.
 
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{TestNode, Transfers, pair_ours, start, start_in};
@@ -15,7 +16,8 @@ use portal_core::clip::{MemoryClipboard, Read};
 use portal_core::events::{Place, PutAwayView, Snapshot, TakenName, TransferPhase, TransferView};
 use portal_core::ids::TransferId;
 use portal_core::model::Incoming;
-use portal_core::node::{Config, SettingsPatch};
+use portal_core::net::networks::{NetId, Place as NetworkPlace};
+use portal_core::node::{Config, FaultPlace, SettingsPatch};
 use portal_core::store::{Many, ReceiveMode};
 
 const LONG: Duration = Duration::from_secs(40);
@@ -43,8 +45,9 @@ impl Two {
         .await;
         let addr = mac.addr().parse().unwrap();
         pair_ours(&mut mac, &mut pc, addr).await;
-        // (the first delivery's question has its own tests)
-        pc.core.update_settings(SettingsPatch { place_asked: Some(true), ..Default::default() }).await;
+        // (the first delivery's question has its own tests; and most of these begin with many that are loose)
+        let settings = SettingsPatch { place_asked: Some(true), many: Some(Many::Loose), ..Default::default() };
+        pc.core.update_settings(settings).await;
         Self { mac, pc, clip, last: None }
     }
 
@@ -52,6 +55,17 @@ impl Two {
     async fn at_first() -> Self {
         let two = Self::new().await;
         two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
+        two
+    }
+
+    /// As it comes: nobody has chosen anything for many at once.
+    async fn as_it_comes() -> Self {
+        Self::folder(|_| {}).await
+    }
+
+    async fn folder(on_pc: impl FnOnce(&mut Config)) -> Self {
+        let two = Self::with(|_| {}, on_pc).await;
+        two.setting(SettingsPatch { many: Some(Many::default()), ..Default::default() }).await;
         two
     }
 
@@ -103,6 +117,13 @@ impl Two {
     /// …when nothing more is moving, wherever that is.
     async fn settled(&mut self) -> TransferView {
         view(&self.pc.wait_for_within(LONG, "settled", |s| asked(s).is_some_and(|p| !p.moving)).await)
+    }
+
+    /// Presses the key in the line about so many at once, with the first question.
+    async fn these(&mut self, id: TransferId, place: Place) -> PutAwayView {
+        self.pc.core.put_away(id, place).await.unwrap();
+        let there = |s: &Snapshot| asked(s).is_some_and(|p| p.together == Some(place == Place::Together) && !p.moving);
+        view(&self.pc.wait_for_within(LONG, "moved", there).await).put_away.unwrap()
     }
 
     async fn both_parts(&mut self) -> TransferView {
@@ -181,6 +202,140 @@ async fn more_than_fifty_can_be_kept_together_and_put_back() {
     assert_eq!(two.pc.core.history().await[0].reveal.as_deref(), Some(dir.join("IMG_0000.jpg").to_str().unwrap()));
 }
 
+/// What everybody gets (Mission 12 §15): fifty stay loose, fifty-one are in one folder, folders among them too,
+/// and a folder with 500 files is one thing. While they come it's said that they'll be together.
+#[tokio::test]
+async fn as_it_comes_more_than_fifty_are_in_one_folder() {
+    let mut two = Two::as_it_comes().await;
+    let files = two.files(0..50);
+    assert_eq!(two.send(files).await.put_away, None, "fifty aren't more than fifty");
+    assert_eq!(two.there().len(), 50);
+
+    let mut mixed = two.files(100..148);
+    for n in 0..3 {
+        let folder = two.mac.dir.path().join(format!("out/Trip {n}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("notes.txt"), "x").unwrap();
+        mixed.push(folder);
+    }
+    let got = two.send(mixed).await;
+    let offered = got.put_away.clone().expect("the way back is offered");
+    assert_eq!((offered.many, offered.chosen, offered.answered), (true, Place::Together, false));
+    let folder = two.pc.received().join(&offered.folder);
+    assert!(is_the_folder(&offered.folder) && names(&folder).len() == 51, "{offered:?}");
+    assert_eq!(two.there().len(), 51, "fifty from before, and the folder");
+    assert_eq!(got.result.unwrap().saved_to.as_deref(), folder.to_str());
+
+    let folder = two.mac.dir.path().join("out/Photos");
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..500 {
+        std::fs::write(folder.join(format!("{n}.jpg")), "x").unwrap();
+    }
+    assert_eq!(two.send(vec![folder]).await.put_away, None);
+    assert_eq!(names(&two.pc.received().join("Photos")).len(), 500, "it's a folder already: it gets no second one");
+}
+
+/// "Leave them loose", and back again: names and dates are what they were.
+#[tokio::test]
+async fn leave_them_loose_and_back_changes_no_name_and_no_date() {
+    let mut two = Two::as_it_comes().await;
+    let files = two.files(0..51);
+    let day = |n: usize| filetime::FileTime::from_unix_time(1_600_000_000 + 86_400 * n as i64, 0);
+    for (n, f) in files.iter().enumerate() {
+        filetime::set_file_mtime(f, day(n)).unwrap();
+    }
+    let got = two.send(files).await;
+    let (dir, folder) = (two.pc.received(), two.pc.received().join(got.put_away.unwrap().folder));
+    let as_sent = |dir: &Path| {
+        for n in 0..51 {
+            let f = dir.join(format!("IMG_{n:04}.jpg"));
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("picture {n}"));
+            let is = filetime::FileTime::from_last_modification_time(&std::fs::metadata(&f).unwrap());
+            assert_eq!(is.unix_seconds(), day(n).unix_seconds(), "{}", f.display());
+        }
+    };
+    as_sent(&folder);
+    let loose = two.choose(got.id, Place::Loose).await;
+    assert_eq!(loose.put_away.unwrap().note, None);
+    as_sent(&dir);
+    assert!(!folder.exists() && two.there().len() == 51);
+    two.choose(got.id, Place::Together).await;
+    as_sent(&folder);
+    assert_eq!(two.there().len(), 1);
+    // This was about these: the next ones are as Settings says
+    assert_eq!(two.pc.core.snapshot().await.unwrap().me.many, Many::Folder);
+}
+
+/// Eight presses in four seconds, and nothing happened: all 548 had been moved by hand (his log, 26 Dec). It's said
+/// once, and there's nothing left to choose.
+#[tokio::test]
+async fn with_nothing_left_of_it_its_said_once_and_the_choice_goes() {
+    // (their folder as a whole, or what's in it)
+    for (many, whole) in [(Many::Folder, true), (Many::Folder, false), (Many::Loose, false)] {
+        let mut two = Two::as_it_comes().await;
+        two.setting(SettingsPatch { many: Some(many), ..Default::default() }).await;
+        let files = two.files(0..51);
+        let got = two.send(files).await;
+        let saved_to = PathBuf::from(got.result.unwrap().saved_to.unwrap());
+        if whole {
+            std::fs::rename(&saved_to, two.pc.dir.path().join("moved by hand")).unwrap();
+        } else {
+            for name in names(&saved_to).iter().filter(|n| n.ends_with(".jpg")) {
+                std::fs::remove_file(saved_to.join(name)).unwrap();
+            }
+        }
+        let other = if many == Many::Folder { Place::Loose } else { Place::Together };
+        two.pc.core.put_away(got.id, other).await.unwrap();
+        let gone = |s: &Snapshot| s.transfer().is_some_and(|t| t.put_away.is_none());
+        let now = view(&two.pc.wait_for("the choice goes", gone).await);
+        let said = format!(
+            "They aren’t in {} any more. They may have been moved or deleted.",
+            saved_to.file_name().unwrap().to_string_lossy()
+        );
+        assert_eq!(now.result.unwrap().notes, [said], "{many:?}, as a whole: {whole}");
+        assert!(two.pc.core.put_away(got.id, other).await.is_err(), "there's nothing to choose");
+    }
+}
+
+/// While they come both know: the receiver says so, and the sender may, before it sends; but only when Settings
+/// there says it, and as soon as it does.
+#[tokio::test]
+async fn both_know_before_that_they_will_be_together() {
+    let slow = |c: &mut Config| c.fault_rate = Some(4 * 1024 * 1024);
+    let mut two = Two::with(slow, |_| {}).await;
+    let (mac, pc) = (two.mac.id().await, two.pc.id().await);
+    let told = |is: bool| {
+        let pc = pc.clone();
+        move |s: &Snapshot| s.peers.iter().any(|p| p.id == pc && p.one_folder == is)
+    };
+    two.mac.wait_for("Loose", told(false)).await;
+    two.setting(SettingsPatch { many: Some(Many::Folder), ..Default::default() }).await;
+    two.mac.wait_for("One folder", told(true)).await;
+    two.setting(SettingsPatch { receive_mode: Some(ReceiveMode::AppFolder), ..Default::default() }).await;
+    two.mac.wait_for("in the Ithmo folder, with everything else", told(false)).await;
+    two.setting(SettingsPatch { receive_mode: Some(ReceiveMode::Loose), ..Default::default() }).await;
+    two.mac.wait_for("One folder again", told(true)).await;
+    assert!(two.pc.core.snapshot().await.unwrap().peers.iter().any(|p| p.id == mac));
+
+    for (n, is) in [(50, true), (49, false)] {
+        let mut files = two.files(n * 100..n * 100 + n);
+        let film = two.mac.dir.path().join(format!("out/film {n}.mov"));
+        std::fs::write(&film, vec![7; 8 * 1024 * 1024]).unwrap();
+        files.push(film);
+        two.start(files).await;
+        let moving = |s: &Snapshot| s.transfer().is_some_and(|t| t.bytes > 1024 * 1024 && t.result.is_none());
+        let s = two.pc.wait_for_within(LONG, "moving", moving).await;
+        assert_eq!(view(&s).one_folder, is, "{} things", n + 1);
+        assert!(two.there().iter().all(|n| !n.starts_with(&format!("IMG_{n}"))), "nothing is loose while they come");
+        let done = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done);
+        assert!(!view(&two.pc.wait_for_within(LONG, "saved", done).await).one_folder);
+        for node in [&mut two.mac, &mut two.pc] {
+            node.wait_for_within(LONG, "over", done).await;
+            node.dismiss().await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn its_offered_only_for_many_loose_things() {
     let mut two = Two::new().await;
@@ -206,7 +361,8 @@ async fn its_offered_only_for_many_loose_things() {
     })
     .await;
     let files = two.files(200..251);
-    assert_eq!(two.send(files).await.put_away, None, "the person has said: loose, always");
+    let offered = two.send(files).await.put_away.expect("loose, as the person has said, and the other way is offered");
+    assert_eq!((offered.many, offered.chosen), (true, Place::Loose));
 }
 
 /// "One folder": it's made with the move out of the hidden folder.
@@ -229,7 +385,7 @@ async fn with_one_folder_nothing_is_ever_loose() {
     });
     let files = two.files(0..60);
     let got = two.send(files).await;
-    assert_eq!(got.put_away, None, "nothing to ask");
+    assert!(got.put_away.is_some_and(|p| p.chosen == Place::Together), "and the way back");
     let there: Vec<_> = two.there().into_iter().filter(|n| !n.starts_with('.')).collect();
     assert!(there.len() == 1 && is_the_folder(&there[0]), "{there:?}");
     assert_eq!(names(&two.pc.received().join(&there[0])).len(), 60);
@@ -268,7 +424,7 @@ async fn a_cancel_leaves_no_folder() {
 /// transfer of their own; it's one send all the same, of sixty.
 #[tokio::test]
 async fn several_parts_of_one_send_are_counted_and_moved_together() {
-    let mut two = in_two_parts(40, Rest::Short, Many::Ask).await;
+    let mut two = in_two_parts(40, Rest::Short, Many::Loose).await;
     two.pc.accept(false).await;
     let got = two.both_parts().await;
     let offered = got.put_away.expect("sixty in all");
@@ -285,7 +441,7 @@ async fn several_parts_of_one_send_are_counted_and_moved_together() {
 /// The person says no to what was added: the first part was a lot by itself, and is asked about.
 #[tokio::test]
 async fn a_no_to_the_second_part_leaves_the_question_about_the_first() {
-    let mut two = in_two_parts(55, Rest::Short, Many::Ask).await;
+    let mut two = in_two_parts(55, Rest::Short, Many::Loose).await;
     two.pc.decline().await;
     let first = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done && t.put_away.is_some());
     let got = view(&two.pc.wait_for_within(LONG, "the first part has its question", first).await);
@@ -296,7 +452,7 @@ async fn a_no_to_the_second_part_leaves_the_question_about_the_first() {
 /// The rest is cancelled: what had arrived before says so after all, with its question.
 #[tokio::test]
 async fn a_cancel_of_the_second_part_leaves_the_question_about_the_first() {
-    let mut two = in_two_parts(55, Rest::Long, Many::Ask).await;
+    let mut two = in_two_parts(55, Rest::Long, Many::Loose).await;
     two.pc.accept(false).await;
     let over = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Cancelled);
     two.pc.wait_for_within(LONG, "under way", |s| s.transfer().is_some_and(|t| t.bytes > 1024 * 1024)).await;
@@ -319,7 +475,7 @@ async fn with_one_folder_all_the_parts_are_in_it() {
         let ever_loose = watch(&two, first + 20);
         two.pc.accept(false).await;
         let got = two.both_parts().await;
-        assert_eq!(got.put_away, None, "{first}");
+        assert!(got.put_away.is_some_and(|p| p.many && p.chosen == Place::Together), "{first}");
         let folder = |two: &Two| two.there().into_iter().find(|n| is_the_folder(n));
         let there = |two: &Two| folder(two).map_or(0, |f| names(&two.pc.received().join(f)).len());
         let until = Instant::now() + LONG;
@@ -349,7 +505,7 @@ async fn one_folder_is_only_for_what_would_lie_loose() {
     two.setting(SettingsPatch { many: Some(Many::Folder), receive_mode: mode, ..Default::default() }).await;
     let files = two.files(0..51);
     assert_eq!(two.send(files).await.put_away, None);
-    assert_eq!(two.there().iter().filter(|n| n.ends_with(".jpg")).count(), 51, "in the folder that was chosen for it");
+    assert_eq!(names(&two.pc.received().join("Ithmo")).len(), 51, "in the folder that's for it");
 }
 
 /// Was one of the second part's files ever loose, until all of them are in the folder?
@@ -624,6 +780,93 @@ async fn the_ithmo_folder_is_made_in_the_folder_somebody_chose() {
     assert_eq!((receives(&two).await, two.there()), (dir, vec!["IMG_0000.jpg".to_owned()]));
 }
 
+/// A folder of one's own, picked on the first question (Mission 12 §16): what has just arrived goes there, too, in
+/// each of the three ways, and so does what comes after. What the bar says is where the file is.
+#[tokio::test]
+async fn a_folder_picked_on_received_takes_this_delivery_along() {
+    for (place, inside) in
+        [(Place::Loose, ""), (Place::AppFolder, "Ithmo"), (Place::Numbered, "Ithmo 001 – from MacBook Pro")]
+    {
+        let mut two = Two::at_first().await;
+        let one = two.files(0..1);
+        let got = two.send(one).await;
+        if place != Place::Loose {
+            two.choose(got.id, place).await;
+        }
+        let own = two.pc.dir.path().join("Desktop/New arrivals");
+        std::fs::create_dir_all(&own).unwrap();
+        two.pc.core.receive_into(own.clone(), Some(got.id)).await.unwrap();
+        let there = own.join(inside).join("IMG_0000.jpg");
+        let arrived = |s: &Snapshot| {
+            let p = asked(s).is_some_and(|p| p.answered && !p.moving && p.chosen == place);
+            p && s.transfer().and_then(|t| t.result.as_ref()).is_some_and(|r| r.open.as_deref() == there.to_str())
+        };
+        let s = two.pc.wait_for_within(LONG, "it went along", arrived).await;
+        assert!(there.is_file(), "{place:?}");
+        let says = if place == Place::AppFolder { own.join("Ithmo") } else { own.clone() };
+        assert_eq!((Path::new(&s.me.receive_dir), s.me.receive_chosen), (&*says, true), "{place:?}");
+        assert_eq!(view(&s).result.unwrap().saved_to.as_deref(), there.parent().unwrap().to_str());
+        assert_eq!(two.there(), Vec::<String>::new(), "{place:?}: nothing is left behind, no empty folder either");
+        // Another picture now is another way in the same folder
+        two.choose(got.id, Place::Loose).await;
+        assert_eq!(names(&own), ["IMG_0000.jpg"], "{place:?}");
+        two.choose(got.id, place).await;
+        two.pc.core.dismiss(got.id).await;
+        let next = two.files(1..2);
+        let next = two.send(next).await;
+        assert_eq!(next.put_away, None, "it's answered");
+        assert!(Path::new(&next.result.unwrap().first.unwrap()).starts_with(&own), "{place:?}");
+    }
+}
+
+/// "Picking an option and then pressing Show in Finder must keep the choice" (Mission 12 §8). It's saved with the
+/// press itself: whatever comes next, or if Ithmo is closed in the same moment, the next delivery goes there.
+#[tokio::test]
+async fn a_choice_counts_whatever_comes_right_after_it() {
+    for (place, mode, inside) in [
+        (Place::AppFolder, ReceiveMode::AppFolder, "Ithmo"),
+        (Place::Numbered, ReceiveMode::Numbered, "Ithmo 002 – from MacBook Pro"),
+        (Place::Loose, ReceiveMode::Loose, ""),
+    ] {
+        let mut two = Two::at_first().await;
+        if place == Place::Loose {
+            two.setting(SettingsPatch {
+                receive_mode: Some(ReceiveMode::Numbered),
+                place_asked: Some(false),
+                ..Default::default()
+            })
+            .await;
+        }
+        let one = two.files(0..1);
+        let got = two.send(one).await;
+        assert!(got.put_away.is_some_and(|p| !p.many), "it asks");
+        // (Show and Copy are asked for in the same breath, and the screen is left)
+        two.pc.core.put_away(got.id, place).await.unwrap();
+        let _ = two.pc.core.copy_received(got.id).await;
+        two.pc.core.dismiss(got.id).await;
+        assert_eq!(two.mode().await, mode);
+        let next = two.files(1..2);
+        assert_eq!(two.send(next).await.put_away, None, "{place:?}: it asks again");
+        assert!(two.pc.received().join(inside).join("IMG_0001.jpg").is_file(), "{place:?}: {:?}", two.there());
+    }
+}
+
+/// One that nothing can be saved in: it's said, and the old one stays, for this delivery and for the next.
+#[tokio::test]
+async fn a_folder_that_cant_be_written_to_changes_nothing() {
+    let mut two = Two::at_first().await;
+    let one = two.files(0..1);
+    let got = two.send(one).await;
+    let before = two.pc.core.snapshot().await.unwrap().me.receive_dir;
+    let gone = two.pc.dir.path().join("Backups");
+    let said = two.pc.core.receive_into(gone, Some(got.id)).await.unwrap_err();
+    assert_eq!(said, "“Backups” isn’t there any more.");
+    let s = two.pc.core.snapshot().await.unwrap();
+    assert_eq!(s.me.receive_dir, before);
+    assert!(asked(&s).is_some_and(|p| !p.answered && p.chosen == Place::Loose), "it still asks");
+    assert_eq!(two.there(), ["IMG_0000.jpg"]);
+}
+
 /// It's chosen in Settings while Received asks, another way or another folder: then it
 /// doesn't ask any more, and what's there stays.
 #[tokio::test]
@@ -656,9 +899,8 @@ async fn every_time_on_one_leaves_the_other_its_question() {
     two.pc.wait_for("still asks", |s| asked(s).is_some_and(|p| p.many) && s.me.many == Many::Folder).await;
     two.choose(got.id, Place::Together).await;
     assert_eq!(many(&two).await, Many::Folder);
-    // Now it's what's chosen here too: it goes along from here on
     two.choose(got.id, Place::Loose).await;
-    assert_eq!(many(&two).await, Many::Loose);
+    assert_eq!(many(&two).await, Many::Folder, "it wasn't ticked for this one");
 }
 
 /// Ithmo went down in the middle: the next start does the rest, and History knows.
@@ -725,17 +967,45 @@ async fn every_time_from_now_on_follows_the_last_press() {
     let got = two.send(files).await;
     let many = async |two: &Two| two.pc.core.snapshot().await.unwrap().me.many;
     two.choose(got.id, Place::Together).await;
-    assert_eq!(many(&two).await, Many::Ask, "not without being asked to");
+    assert_eq!(many(&two).await, Many::Loose, "not without being asked to");
     two.setting(SettingsPatch { many: Some(Many::Folder), ..Default::default() }).await;
     two.choose(got.id, Place::Loose).await;
     assert_eq!(many(&two).await, Many::Loose);
     two.choose(got.id, Place::Together).await;
     assert_eq!(many(&two).await, Many::Folder);
     two.pc.core.dismiss(got.id).await;
-    // The next ones aren't asked about, and go into a folder of their own
+    // The next ones go into a folder of their own
     let files = two.files(100..151);
-    assert_eq!(two.send(files).await.put_away, None);
+    assert!(two.send(files).await.put_away.is_some_and(|p| p.chosen == Place::Together));
     assert_eq!(two.there().iter().filter(|n| is_the_folder(n) || n.starts_with("From MacBook Pro")).count(), 2);
+}
+
+/// "Let's just not make it every time the network changes": it asks somebody new once, wherever the computer is
+/// by then (Mission 12 §7).
+#[tokio::test]
+async fn another_network_between_two_deliveries_asks_nothing() {
+    let at = |network: &str| NetworkPlace::On(vec![(0, NetId::named(network))]);
+    let place: FaultPlace = Arc::new(Mutex::new(at("home")));
+    let on_pc = place.clone();
+    let mut two = Two::with(|_| {}, |c| c.fault_place = Some(on_pc)).await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
+    let one = two.files(0..1);
+    let first = two.send(one).await;
+    assert!(first.put_away.is_some_and(|p| !p.many), "somebody new is asked");
+    // (Done without choosing is an answer, too: the window says so)
+    two.setting(SettingsPatch { place_asked: Some(true), ..Default::default() }).await;
+    two.pc.core.dismiss(first.id).await;
+    for network in ["hotspot", "work"] {
+        *place.lock().unwrap() = at(network);
+        let until = Instant::now() + LONG;
+        while !two.pc.drain_logs().iter().any(|l| l.contains("The network changed")) {
+            assert!(Instant::now() < until, "it doesn't notice {network}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let n = two.there().len();
+        let next = two.files(n..n + 1);
+        assert_eq!(two.send(next).await.put_away, None, "{network}");
+    }
 }
 
 /// The first delivery ever: where files go from now on. What's pressed is the
@@ -805,15 +1075,103 @@ async fn chosen_in_settings_its_never_asked() {
     assert_eq!(two.send(one).await.put_away, None);
 }
 
-/// A first delivery that's also a big one: that comes first, and the other with the next.
+/// A new computer's first delivery has more than fifty loose files (Mission 12 §5): they're in one folder, and the first
+/// question comes with it (Mission 11 §8.2 had put it off to the next one). What's said about the folder has its way
+/// back; that's about these, and answers nothing.
 #[tokio::test]
-async fn never_both_questions_at_once() {
-    let mut two = Two::at_first().await;
+async fn a_big_first_delivery_is_in_one_folder_and_brings_the_first_question() {
+    let mut two = Two::as_it_comes().await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
     let many = two.files(0..51);
     let got = two.send(many).await;
-    assert!(got.put_away.expect("asked").many);
-    two.pc.core.put_away(got.id, Place::Numbered).await.expect_err("that isn't one of these two");
+    let p = got.put_away.clone().expect("asked");
+    assert_eq!((p.many, p.chosen, p.together, p.answered), (false, Place::Loose, Some(true), false));
+    assert!(is_the_folder(&p.folder), "{p:?}");
+    assert_eq!(names(&two.pc.received().join(&p.folder)).len(), 51, "never loose");
+
+    let loose = two.these(got.id, Place::Apart).await;
+    assert_eq!((loose.together, loose.answered, two.there().len()), (Some(false), false, 51));
+    let back = two.these(got.id, Place::Together).await;
+    assert_eq!((back.together, back.answered, two.there()), (Some(true), false, vec![back.folder.clone()]));
+
+    // One of the pictures: from now on. These stay as they are, and the key is still about them, in the folder it names
+    two.pc.core.put_away(got.id, Place::AppFolder).await.unwrap();
+    let p = two.settled().await.put_away.unwrap();
+    assert_eq!((p.chosen, p.together, p.answered), (Place::AppFolder, Some(true), true));
+    assert_eq!((two.mode().await, two.there()), (ReceiveMode::AppFolder, vec![p.folder.clone()]));
+    let loose = two.these(got.id, Place::Apart).await;
+    assert_eq!((loose.chosen, two.there().len(), two.mode().await), (Place::AppFolder, 51, ReceiveMode::AppFolder));
+    two.pc.core.put_away(got.id, Place::Numbered).await.unwrap();
+    let p = two.settled().await.put_away.unwrap();
+    assert_eq!((p.chosen, p.together, two.there().len()), (Place::Numbered, Some(false), 51));
     two.pc.core.dismiss(got.id).await;
     let one = two.files(60..61);
-    assert!(!two.send(one).await.put_away.expect("asked now").many);
+    assert_eq!(two.send(one).await.put_away, None, "it's answered");
+}
+
+/// …and none of the pictures ever moves so many out of their folder, not the one that's ticked already either: a
+/// picture is the answer to where files go from now on, and nothing else.
+#[tokio::test]
+async fn a_picture_never_moves_so_many_out_of_their_folder() {
+    let mut two = Two::as_it_comes().await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
+    let many = two.files(0..51);
+    let got = two.send(many).await;
+    let folder = got.put_away.clone().expect("asked").folder;
+    for (place, mode) in [
+        (Place::Loose, ReceiveMode::Loose),
+        (Place::AppFolder, ReceiveMode::AppFolder),
+        (Place::Numbered, ReceiveMode::Numbered),
+        (Place::Loose, ReceiveMode::Loose),
+    ] {
+        two.pc.core.put_away(got.id, place).await.unwrap();
+        let p = two.settled().await.put_away.unwrap();
+        assert_eq!(
+            (two.there(), names(&two.pc.received().join(&folder)).len()),
+            (vec![folder.clone()], 51),
+            "{place:?}"
+        );
+        assert_eq!((p.chosen, p.together, p.answered), (place, Some(true), true), "{place:?}");
+        assert_eq!(two.mode().await, mode);
+    }
+    two.pc.core.dismiss(got.id).await;
+    let one = two.files(60..61);
+    assert_eq!(two.send(one).await.put_away, None, "it's answered");
+}
+
+/// More than fifty were to come, and fewer did (Mission 12 §37): they're in their folder, and the way back is there.
+#[cfg(unix)]
+#[tokio::test]
+async fn when_fewer_than_fifty_come_of_more_the_way_back_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut two = Two::as_it_comes().await;
+    let files = two.files(0..51);
+    files[..10].iter().for_each(|f| std::fs::set_permissions(f, PermissionsExt::from_mode(0o000)).unwrap());
+    let got = two.send(files).await;
+    let p = got.put_away.clone().expect("the way back is offered");
+    assert_eq!((p.many, p.chosen, names(&two.pc.received().join(&p.folder)).len()), (true, Place::Together, 41));
+    two.choose(got.id, Place::Loose).await;
+    assert_eq!(two.there().len(), 41);
+    two.choose(got.id, Place::Together).await;
+    assert_eq!(names(&two.pc.received().join(&p.folder)).len(), 41);
+}
+
+/// A folder of one's own that's called Ithmo: it's that one with each of the three, never the one it's in; also after
+/// a restart, and Received in another way.
+#[tokio::test]
+async fn a_chosen_folder_called_ithmo_is_the_one() {
+    let two = Two::at_first().await;
+    let own = two.pc.dir.path().join("Desktop/Ithmo");
+    std::fs::create_dir_all(&own).unwrap();
+    let now = async |two: &Two| {
+        let me = two.pc.core.snapshot().await.unwrap().me;
+        (PathBuf::from(me.receive_dir), me.receive_mode, me.receive_chosen)
+    };
+    two.pc.core.receive_into(own.clone(), None).await.unwrap();
+    for mode in
+        [ReceiveMode::Loose, ReceiveMode::AppFolder, ReceiveMode::Numbered, ReceiveMode::AppFolder, ReceiveMode::Loose]
+    {
+        two.setting(SettingsPatch { receive_mode: Some(mode), ..Default::default() }).await;
+        assert_eq!(now(&two).await, (own.clone(), mode, true));
+    }
 }

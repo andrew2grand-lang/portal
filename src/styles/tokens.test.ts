@@ -93,20 +93,35 @@ describe('the Ready to send grid’s tiles and the file page, contrast (WCAG AA)
   }
 })
 
-/* Mission 11 §7.1: Ithmo's pop-up over the desktop has colours of its own */
-describe('the pop-up, contrast (WCAG AA)', () => {
+/* Mission 12, items 9 and 41: the one red of every key that ends or deletes something after a question */
+describe('the red key, contrast (WCAG AA)', () => {
+  const steps = (b: string) => [...((b.includes('--key-remove-face:') ? b : light).match(/--key-remove-face:\s*linear-gradient\((.+)\);/)?.[1] ?? '').matchAll(/#[0-9a-f]{6}/g)].map(([v]) => v)
   for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
-    it(`${theme}: its words and the words on its keys ≥ 4.5, also under the pointer`, () => {
-      const on = [['pop-text', 'pop-bg'], ['pop-text-2', 'pop-bg'], ...['face', 'hover'].flatMap((f) => [['pop-key-text', `pop-key-${f}`], ['pop-main-text', `pop-main-${f}`]])]
-      // (a dark block has only what it changes)
-      const own = (name: string) => hex(b.includes(`--${name}:`) ? b : light, name === 'pop-key-text' ? 'pop-text' : name)
-      for (const [text, ground] of on) expect(ratio(text === 'pop-key-text' ? hex(b, 'pop-text') : own(text), own(ground)), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
-    })
-    it(`${theme}: its signs ≥ 3, and its edge told apart from a page of its own colour (1.5)`, () => {
-      for (const sign of ['pop-ok', 'pop-warn']) expect(ratio(hex(b, sign), hex(b, 'pop-bg')), sign).toBeGreaterThanOrEqual(3)
-      expect(ratio(hex(b, 'pop-hair'), hex(b, 'pop-bg'))).toBeGreaterThanOrEqual(1.5)
+    it(`${theme}: its white words ≥ 4.5 on every step of it`, () => {
+      expect(steps(b).length).toBeGreaterThanOrEqual(2)
+      for (const step of steps(b)) expect(ratio(hex(light, 'key-remove-text'), step), step).toBeGreaterThanOrEqual(4.5)
     })
   }
+  it('it never gets lighter under the pointer', () => {
+    expect(Number(light.match(/--key-remove-hover:\s*brightness\(([\d.]+)\)/)?.[1])).toBeLessThanOrEqual(1)
+    expect(dark).not.toContain('--key-remove-hover')
+  })
+})
+
+/* Mission 11 §7.1: Ithmo's pop-up over the desktop has colours of its own; and once, for it's always dark
+   (Mission 12, item 38) */
+describe('the pop-up, contrast (WCAG AA)', () => {
+  it('its words and the words on its keys ≥ 4.5, also under the pointer', () => {
+    const on = [['pop-text', 'pop-bg'], ['pop-text-2', 'pop-bg'], ...['face', 'hover'].flatMap((f) => [['pop-text', `pop-key-${f}`], ['pop-main-text', `pop-main-${f}`]])]
+    for (const [text, ground] of on) expect(ratio(hex(light, text), hex(light, ground)), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+  })
+  it('its signs ≥ 3, and its edge told apart from a page of its own colour (1.5)', () => {
+    for (const sign of ['pop-ok', 'pop-warn']) expect(ratio(hex(light, sign), hex(light, 'pop-bg')), sign).toBeGreaterThanOrEqual(3)
+    expect(ratio(hex(light, 'pop-hair'), hex(light, 'pop-bg'))).toBeGreaterThanOrEqual(1.5)
+  })
+  it('the dark theme has none of its own', () => {
+    expect(dark).not.toMatch(/--pop-/)
+  })
 })
 
 /* Mission 11 §10: the values that lost their blue, and what is written or drawn on them */
@@ -140,4 +155,21 @@ describe('a dimmed computer’s words, contrast (WCAG AA)', () => {
       })
     }
   }
+})
+
+// Mission 12, item 44: "the rings around the drop tile" are among what the owner likes as it is
+describe('the rings around the drop area stay as they are', () => {
+  const stage = readFileSync('src/window/stage/Stage.module.css', 'utf8')
+  it.each([
+    ['light', light, 'rgb(20 30 60 / 0.06)', 'rgb(20 30 60 / 0.08)'],
+    ['dark', dark, 'rgb(255 255 255 / 0.05)', 'rgb(255 255 255 / 0.07)'],
+  ])('%s', (_, b, outer, inner) => {
+    expect(b).toContain(`--well-ring-outer: ${outer};`)
+    expect(b).toContain(`--well-ring-inner: ${inner};`)
+  })
+  it('two of them, the outer one and the inner one', () => {
+    const ring = (n: number) => stage.slice(stage.indexOf(`.rings span:nth-child(${n}) {`)).split('}')[0]
+    expect(ring(1)).toContain('1px solid var(--well-ring-outer)')
+    expect(ring(2)).toContain('1px solid var(--well-ring-inner)')
+  })
 })

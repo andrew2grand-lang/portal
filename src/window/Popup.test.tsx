@@ -17,7 +17,7 @@ const NOT_SHARED: CoreMessage = {
   kind: 'not_shared',
   icon: 'lock',
   title: { words: 'Not shared' },
-  line: 'Tor Browser marks copies as private',
+  line: '“Tor Browser” marks copies as private',
   keys: [{ does: 'send_anyway', label: 'Send anyway', main: false }],
   close: true,
   stays: 5000,
@@ -51,7 +51,7 @@ describe('the pop-up', () => {
   it('open: its title, its line, its keys, and a ×', () => {
     const { text, buttons } = draw(NOT_SHARED, true)
     expect(text).toContain('Not shared')
-    expect(text).toContain('Tor Browser marks copies as private')
+    expect(text).toContain('“Tor Browser” marks copies as private')
     expect(buttons.map((b) => [b.name, b.does])).toEqual([['Open Ithmo', 'card'], ['Send anyway', 'send_anyway'], ['Close', 'close']])
   })
 
@@ -77,7 +77,7 @@ describe('the pop-up', () => {
 
   it('of a title that’s too long only the name gives way, in its middle: its end and what happened stay', () => {
     const quote: CoreMessage = { ...WANTS, title: { name: 'The_Big_Kitchen_Final_Quote_2027.pdf', words: 'arrived' } }
-    const cut = draw(quote, false, {}, { ...LAYOUT, name: { head: [63, 140], dots: [11, 11] } })
+    const cut = draw(quote, false, {}, { ...LAYOUT, name: { head: [63, 140], dots: [11, 11], letters: 99 } })
     expect(cut.html).toMatch(/<span[^>]*data-ellipsis=""[^>]*>The_Big_Kitchen_Final_Quote<\/span><span[^>]*>…<\/span><span[^>]*>_2027.pdf arrived<\/span>/)
     // …and one that fits is one piece: letters that join stay joined
     expect(draw(quote, false).html).toContain('>The_Big_Kitchen_Final_Quote_2027.pdf arrived<')

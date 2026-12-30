@@ -3,9 +3,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, arrivedNote, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
-import type { Action, NoteDoes, Peer, World } from './types'
+import type { Action, FileItem, NoteDoes, Peer, Session, World } from './types'
 
 const B = deviceId('b'.repeat(32))
 const C = deviceId('c'.repeat(32))
@@ -19,8 +19,11 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   decline: { type: 'decline', id: transferId('01') },
   cancel: { type: 'cancel', id: transferId('01') },
   continue: { type: 'continue', id: transferId('01') },
+  sendTheRest: { type: 'sendTheRest', id: transferId('01') },
+  takeOff: { type: 'takeOff', id: transferId('01'), ids: null },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
+  tryNow: { type: 'tryNow', id: B },
   sendAgain: { type: 'sendAgain', id: transferId('01') },
   historySendAgain: { type: 'historySendAgain', id: historyId('01') },
   putAway: { type: 'putAway', id: transferId('01'), place: 'together' },
@@ -31,7 +34,6 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   copyDownloadLink: { type: 'copyDownloadLink' },
   clearHistory: { type: 'clearHistory' },
   historyRemove: { type: 'historyRemove', ids: [historyId('01')] },
-  historyUndo: { type: 'historyUndo' },
   shelfAdd: { type: 'shelfAdd', name: '', text: 'hello', private: false },
   shelfEdit: { type: 'shelfEdit', id: shelfId('01'), text: 'hello again', private: true, seen: { text: 'hello', private: false, stamp: 1 } },
   shelfRead: { type: 'shelfRead', id: shelfId('01'), answered: () => {} },
@@ -71,6 +73,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   sendText: { type: 'sendText', ids: [B], text: 'hello' },
   removeClip: { type: 'removeClip', id: clipId(1) },
   copyClip: { type: 'copyClip', id: clipId(1) },
+  clipRead: { type: 'clipRead', id: clipId(1), answered: () => {} },
   clearClips: { type: 'clearClips' },
   copyTechnicalLog: { type: 'copyTechnicalLog' },
   saveTechnicalLog: { type: 'saveTechnicalLog' },
@@ -97,6 +100,7 @@ const sentences = rust.flatMap((text) => [...text.matchAll(/"((?:[^"\\\n]|\\.)*)
 const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.sendClipboard, ['Desk PC isn’t connected right now.', 'None of them is connected right now: Desk PC and Studio.', 'Pair with your other computer first.', 'The clipboard is empty. Copy something first.', 'Another app is using the clipboard right now. Try again in a moment.', 'Files are on the clipboard, but they couldn’t be read. Drop them on the window instead.']],
   [EXAMPLES.copyClip, ['That item isn’t kept any more.']],
+  [EXAMPLES.clipRead, ['That item isn’t kept any more.']],
   [EXAMPLES.saveClipImage, ['That image isn’t kept any more.']],
   [EXAMPLES.shelfAdd, ['The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],
   [EXAMPLES.shelfPutReceived, ['Only text goes on the Shelf, and that item isn’t kept any more.', 'The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],
@@ -107,7 +111,6 @@ const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.pairCode, ['Type the 6 digits shown on Desk PC.']],
   [EXAMPLES.openFile, ['It isn’t in Downloads any more. It may have been moved or deleted.', 'That file can’t be opened from here.']],
   [EXAMPLES.continue, ['“plan.pdf” still isn’t there.']],
-  [EXAMPLES.historyUndo, ['Too late to undo.', 'Nothing to undo.']],
   [EXAMPLES.putAway, ['That isn’t here any more.', 'That can’t be chosen here.']],
   [EXAMPLES.sendAgain, ['There’s nothing to send again.', 'Desk PC isn’t connected right now.']],
   [EXAMPLES.historySendAgain, ['That isn’t in History any more.', 'That was moved or deleted.', 'Desk PC isn’t paired any more.']],
@@ -118,9 +121,15 @@ const every: [string, NoteWords][] = [
     whys.flatMap((why) => (['mac', 'win'] as const).map((side): [string, NoteWords] => [`${a.type} · ${why ?? 'technical'} · ${side}`, said(a, why, world(), side)])),
   ),
   ...['Tor Browser', 'KeePassXC', undefined].map((app): [string, NoteWords] => [`private · ${app}`, privateNote(app, 41)]),
+  ...['Google Chrome', undefined].map((app): [string, NoteWords] => [`may be a password · ${app}`, privateNote(app, 41, 'password')]),
   ['kept beside', keptBeside],
   ['files', filesNote('2 files on the clipboard', ['/a', '/b'], world())],
   ['nothing ticked', nothingTicked],
+  ['not added', notAdded(1)],
+  ['not added, several', notAdded(12)],
+  ['a folder not added', foldersNotAdded(1)],
+  ['folders not added', foldersNotAdded(12)],
+  ['folders that may be missing', foldersNotAdded(null)],
   ['start', startNote(true)],
   ['start, in part', startNote(false)],
   ...[
@@ -168,7 +177,7 @@ describe('every failure in the window', () => {
     expect(none).toEqual(['setOpenAtLogin'])
   })
   it('has no Try again where the core’s answer will be the same', () => {
-    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.historyUndo, 'Too late to undo.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
+    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
       expect(labels(said(a, why)), why).toEqual([])
   })
   it('Try again does the same thing once more', () => {
@@ -198,7 +207,6 @@ describe('the core’s sentences that something helps with', () => {
   })
   it('any other sentence of the core is shown as it is', () => {
     expect(said(EXAMPLES.continue, '“plan.pdf” still isn’t there.')).toMatchObject({ title: { words: 'The transfer can’t go on yet' }, line: '“plan.pdf” still isn’t there.' })
-    expect(said(EXAMPLES.historyUndo, 'Too late to undo.').line).toBe('Too late to undo.')
   })
 })
 
@@ -207,7 +215,7 @@ describe('Send clipboard', () => {
   it('a private copy: by which app, and the two ways on (the brief’s own words)', () => {
     const n = privateNote('Tor Browser', 41)
     expect(n.title.words).toBe('Not sent: it’s marked private')
-    expect(n.line).toBe('Tor Browser asks other apps not to share what you copy there. Password managers do the same.')
+    expect(n.line).toBe('“Tor Browser” asks other apps not to share what you copy there. Password managers do the same.')
     expect(n.keys).toEqual([
       { label: 'Put on Shelf', does: { type: 'clipToShelf', count: 41 } },
       { label: 'Send anyway', does: { type: 'sendPrivate', count: 41 } },
@@ -215,8 +223,26 @@ describe('Send clipboard', () => {
     expect(n.icon).toBe('lock')
     expect(privateNote(undefined, 41).line).toMatch(/^The app you copied this from asks other apps not to share what you copy there\./)
   })
+  // Mission 12, item 24: Chrome marks nothing there, so nothing is said of Chrome that isn’t so
+  it('what may be a password from a browser: why it stayed, and the same two ways on', () => {
+    const n = privateNote('Google Chrome', 41, 'password')
+    expect(n.title.words).toBe('Not sent: it may be a password')
+    expect(n.line).toBe('You copied it in Google Chrome itself, not on a web page.')
+    expect(labels(n)).toEqual(['Put on Shelf', 'Send anyway'])
+    expect(does(n, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
+    // The first walk on a Mac: it said so of what a terminal had copied, and nobody knew
+    expect(privateNote(undefined, 41, 'password').line).toBe('Ithmo didn’t see where it was copied.')
+  })
+  // The review of the whole: Firefox names no page for "Copy email address" on a web page, and a picture is no password
+  it('what isn’t known of a copy, or isn’t so, isn’t said', () => {
+    const unsaid = privateNote('Firefox', 41, 'unsaid')
+    expect([unsaid.title.words, unsaid.line]).toEqual(['Not sent: it may be a password', '“Firefox” doesn’t say where it was copied.'])
+    const picture = privateNote('Edge', 41, 'picture')
+    expect([picture.title.words, picture.line]).toEqual(['Not sent: it may be private', 'It’s a picture from Edge itself, not from a web page.'])
+    expect(does(picture, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
+  })
   it('a password manager isn’t compared with password managers', () => {
-    for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)
+    for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`“${app}” asks other apps not to share what you copy there.`)
   })
   it('nobody there: it can wait on the Shelf, if that computer is yours', () => {
     const n = said(EXAMPLES.sendClipboard, away)
@@ -313,6 +339,27 @@ describe('one thing after another', () => {
   it('names the computer and the folder it’s about', () => {
     expect(said(EXAMPLES.removePeer).title.words).toBe('Desk PC wasn’t removed')
     expect(said(EXAMPLES.renamePeer).line).toBe('It’s still called Desk PC.')
-    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to sam/Downloads.')
+    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to Downloads.')
+  })
+})
+
+describe('“… arrived”, with Show', () => {
+  const file = (name: string, kind: FileItem['kind'] = 'file') => ({ name, kind, bytes: 1 }) as FileItem
+  const came = (items: FileItem[], over: Partial<Session> = {}, before?: { items: number; bytes: number }) =>
+    arrivedNote({ id: transferId('01'), peer: B, direction: 'in', phase: 'done', payload: { items, totalBytes: 1, before }, ...over } as Session, world())
+  it('names one, counts several, and says from whom', () => {
+    expect(came([file('plan.pdf')])).toMatchObject({ title: { name: 'plan.pdf', words: 'arrived' }, line: 'From Desk PC', icon: 'file' })
+    expect(came([file('Site photos', 'folder')]).icon).toBe('folder')
+    expect(came([file('a.jpg'), file('b.jpg')]).title).toEqual({ words: '2 items arrived' })
+  })
+  it('counts all parts of a send, as Received does', () => {
+    expect(came([file('last.pdf')], {}, { items: 2, bytes: 5 }).title).toEqual({ words: '3 items arrived' })
+  })
+  // (the review of the whole: "27 items arrived", and then Show said "Received 25 of 27")
+  it('what didn’t come isn’t counted as arrived: in the pop-up’s words (news.rs)', () => {
+    const missed = (names: string[], of: number) => ({ missed: { files: names.length, of, items: names.map((path) => ({ path, why: '' })) } })
+    const all = Array.from({ length: 27 }, (_, i) => file(`IMG_${i}.jpg`))
+    expect(came(all, missed(['Trip/IMG_2042.heic', 'IMG_2043.heic'], 27))).toMatchObject({ title: { words: '25 of 27 arrived' }, line: '2 didn’t come: IMG_2042.heic and 1 more' })
+    expect(came([file('plan.pdf')], missed(['notes.txt'], 2))).toMatchObject({ title: { words: '1 of 2 arrived' }, line: '1 didn’t come: notes.txt' })
   })
 })

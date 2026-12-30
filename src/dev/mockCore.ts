@@ -3,7 +3,7 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CorePressed, CoreReach, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { installMockHandle } from './mockHandle'
 import { noteSamples } from './noteSamples'
 import type { NoteSample } from './noteSamples'
@@ -11,7 +11,7 @@ import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
 import { plainLines } from '../engine/shelfNote'
-import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
 import type { DeviceId } from '../engine/ids'
 
 export { scenarioList as scenarios }
@@ -33,6 +33,7 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     // A pairing's defaults since Mission 08 §2.1: Ask every time, the Shelf shared
     incoming: 'ask',
     accepts: null,
+    oneFolder: true,
     incompatible: null,
     revoked: false,
     disconnected: false,
@@ -74,10 +75,16 @@ function extraPeers(n: number): CorePeer[] {
     reach: online
       ? null
       : unreachable
-        ? { state: 'unreachable', sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from 192.168.1.${40 + i}`, nextTryMs: null, step: 'trying_known' }
+        ? { state: 'unreachable', why: whyAway(i + 1), sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from 192.168.1.${40 + i}`, nextTryMs: null, step: 'trying_known' }
         : { state: 'connecting', sinceMs: Date.now() - 3000, attempts: 3, lastFailure: null, nextTryMs: null, step: 'trying_found' },
     clip: pairedClip,
   }))
+}
+
+/** `&why=closed`, or one for each computer: `&why=asleep,not_found` (Mission 12 §12) */
+function whyAway(i: number): CoreReach['why'] {
+  const whys = (new URLSearchParams(window.location.search).get('why') ?? 'not_found').split(',') as NonNullable<CoreReach['why']>[]
+  return whys[i % whys.length]
 }
 
 /** A drawn landscape for an image's preview, its colours by its name (the
@@ -101,6 +108,10 @@ function mockPreview(name: string): string {
     `<path d='M0 88 Q40 58 80 82 T160 74 V120 H0Z' fill='${land}'/><path d='M0 100 Q50 84 100 100 T160 96 V120 H0Z' fill='${land}' opacity='0.7'/></svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
+
+/** A copied picture, 1280 × 853, drawn this wide */
+const copiedPicture = (wide: number) =>
+  mockThumbnail('dusk').replace(encodeURIComponent("width='256' height='192'"), encodeURIComponent(`width='${wide}' height='${Math.round((wide * 853) / 1280)}' preserveAspectRatio='xMidYMid slice'`))
 
 function hashOf(text: string): number {
   let h = 2166136261
@@ -253,6 +264,9 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
 }
 
 /** `&taken=1`, `&taken=3`, `&taken=60`: so many of its names were taken there */
+/** `&tiny=1`: the first one is a picture of a few pixels, and so are the others: the drawing stays */
+const tiny = (t: CoreTransfer): CoreTransfer => (t.result && new URLSearchParams(window.location.search).has('tiny') ? { ...t, result: { ...t.result, picture: false } } : t)
+
 function someTaken(t: CoreTransfer): CoreTransfer {
   const n = Number(new URLSearchParams(window.location.search).get('taken') ?? 0)
   if (!n || !t.result || t.direction !== 'in') return t
@@ -263,12 +277,24 @@ function someTaken(t: CoreTransfer): CoreTransfer {
 }
 
 /** The receive folder: Downloads, or one of the person's own (`&dir=From the PC`) */
+/** Another folder was chosen since (`portal_receive_into`) */
+let chosen: string | null = null
 function receivesIn(os: Os): string {
+  if (chosen) return chosen
   const own = new URLSearchParams(window.location.search).get('dir')
   const [home, sep] = os === 'mac' ? ['/Users/sam', '/'] : ['C:\\Users\\Sam', '\\']
   return own ? [home, 'Desktop', own].join(sep) : [home, 'Downloads'].join(sep)
 }
+/** What's added to a send in `added` */
+const MORE = [
+  { name: 'Budget 2027.xlsx', folder: false, bytes: 8_000_000, files: 1 },
+  { name: 'Harbour at dusk.jpg', folder: false, bytes: 60_000_000, files: 1 },
+  { name: 'More site photos', folder: true, bytes: 500_000_000, files: 212 },
+]
 const lastPart = (path: string) => path.split(/[\\/]/).at(-1)!
+
+/** What Settings says of many at once when that's where they're put */
+const everyTime = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
 
 /** Where a delivery goes with each of the pictures on Received, as the core has it */
 function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: string } {
@@ -278,6 +304,9 @@ function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: 
   return { base, dir: own ? base + sep + own : base }
 }
 
+/** With the first delivery ever, more than fifty at once: where they are is said in a line of its own */
+const soMany = (t: CoreTransfer) => typeof t.putAway?.together === 'boolean'
+
 /** It's there: everything that says where it is follows */
 function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): CoreTransfer {
   if (!t.putAway || !t.result) return t
@@ -285,15 +314,17 @@ function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): Cor
   const at = dir + (os === 'mac' ? '/' : '\\') + t.items[0].name
   return {
     ...t,
-    putAway: { ...t.putAway, chosen: place, moving: false, note },
+    // (so many at once, with the first question: that has an answer of its own)
+    putAway: { ...t.putAway, chosen: soMany(t) ? t.putAway.chosen : place, moving: false, note },
     result: { ...t.result, savedTo: dir, reveal: place === 'together' ? dir : at, first: at, open: t.result.open ? at : null },
   }
 }
 
-/** Received with a question: 427 files at once, or the first delivery ever */
+/** Received with a question: 427 files at once, or the first delivery ever (`&items=427`: and that's so many) */
 function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
   const p = new URLSearchParams(window.location.search)
-  const items = many ? manyItems(Number(p.get('items') ?? 427)) : GOT[p.get('got') ?? 'word']?.items ?? ITEMS
+  const both = !many && p.has('items')
+  const items = many || both ? manyItems(Number(p.get('items') ?? 427)) : GOT[p.get('got') ?? 'word']?.items ?? ITEMS
   const totalBytes = items.reduce((n, i) => n + i.bytes, 0)
   const asked: CoreTransfer = {
     ...t,
@@ -301,10 +332,11 @@ function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
     totalBytes,
     bytes: totalBytes,
     fileCount: items.reduce((n, i) => n + i.files, 0),
-    putAway: { many, chosen: 'loose', answered: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
-    result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
+    // (many are together already: the setting's default, Mission 12 §15)
+    putAway: { many, chosen: 'loose', answered: false, ticked: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false, together: both ? p.get('put') !== 'loose' : undefined },
+    result: t.result && { ...t.result, open: items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
   }
-  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
+  return putThere(asked, (p.get('put') ?? (many || both ? 'together' : 'loose')) as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
@@ -313,7 +345,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
     .map((t, i) => (called && !i ? { ...t, peerName: called } : t))
     .map((t) => (t.phase === 'done' && !t.putAway ? gotWhat(t, os) : t))
     .map((t, i) => (i === 0 && !t.putAway ? asAsked(t) : t))
-    .map((t) => (t.phase === 'done' ? someTaken(t) : t))
+    .map((t) => (t.phase === 'done' ? tiny(someTaken(t)) : t))
 }
 
 /** `&items=` and `&done=`: the first transfer holds that, and is so far (in %) */
@@ -322,7 +354,32 @@ function asAsked(t: CoreTransfer): CoreTransfer {
   const done = new URLSearchParams(window.location.search).get('done')
   const own = what?.totalBytes ?? t.totalBytes - (t.added?.bytes ?? 0)
   const share = done !== null ? Number(done) / 100 : t.bytes / (t.totalBytes - (t.added?.bytes ?? 0))
-  return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
+  const oneFolder = t.direction === 'in' && (what?.items ?? t.items).length > 50
+  return { ...t, ...what, oneFolder, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
+}
+
+/** Not all of it went, or none (Mission 12 §37), in the core's words for each side */
+function partOf(base: CoreTransfer, s: Scenario, os: Os, done: CoreResult): CoreTransfer {
+  const out = s === 'done-part' || s === 'nothing-sent'
+  const none = s === 'nothing-sent' || s === 'nothing-arrived'
+  const files = Number(new URLSearchParams(window.location.search).get('missed') ?? (none ? 1 : 2))
+  const on = out ? '' : ` on ${base.peerName}`
+  const me = os === 'mac' ? 'this Mac' : 'this PC'
+  const why = none ? (os === 'mac' && out ? `iCloud didn’t answer. Is ${me} online?` : `OneDrive isn’t running on ${out ? me : base.peerName}.`) : `iCloud didn’t answer${out ? `. Is ${me} online?` : `${on}.`}`
+  const names = none ? ['House plan.pdf'] : ['IMG_2042 the whole family by the lake at sunset.heic', 'Floor plan.dwg']
+  const named = (i: number) => names[i] ?? `IMG_${2050 + i}.heic`
+  const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: none ? named(i) : `Client photos/${named(i)}`, why: i === 1 ? `Another app has it open${on}.` : why }))
+  const total = none ? files : Math.max(27, files + 5)
+  const missed = { files, of: total, items }
+  const sent = { ...base, direction: out ? ('out' as const) : ('in' as const), bytes: base.totalBytes, elapsedMs: 7_400, missed }
+  if (none) {
+    const help = !out ? '' : os === 'mac' ? ' Try again in a moment.' : ' Open it, then try again.'
+    const failure = files > 1 ? `None of the ${files} files could be read${on}.` : why + help
+    return { ...sent, items: items.map((i) => ({ name: i.path, folder: false, bytes: 1_100_000, files: 1 })), totalBytes: files * 1_100_000, fileCount: files, phase: 'failed', failure, canSendAgain: out }
+  }
+  const items2 = [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: total }]
+  const result = { ...done, files: total - files, bytes: 54_400_000, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] }
+  return { ...sent, items: items2, totalBytes: 58_800_000, fileCount: total, phase: 'done', result }
 }
 
 function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
@@ -333,7 +390,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const skippedItems = [
     // System files are left out silently (decision 435); these two are said
     { path: 'Site photos/latest.jpg', why: 'a link to something outside what was sent' },
-    { path: 'Site photos/raw/DSC_0412.NEF', why: 'couldn’t be read (in use, or no permission)' },
+    { path: 'Site photos/raw/the best ones', why: 'a link (shortcut): links aren’t sent' },
   ]
   const doneResult = {
     savedTo: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
@@ -349,7 +406,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     renamedItems: os === 'win' ? renamedItems : [],
     notes: [
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
-      `2 items left out on ${peerName}: 1 link and 1 file that couldn’t be read.`,
+      `2 items left out on ${peerName}: 2 links.`,
     ],
     taken: 0,
     takenNames: [],
@@ -358,7 +415,23 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const moving = { ...base, bytes: 280_000_000 }
   /** Its connection is gone, or somebody paused it */
   const held = { ...moving, phase: 'paused' as const }
-  const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
+  const p = new URLSearchParams(window.location.search)
+  /** …and one whose files come from the cloud first */
+  const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
+  const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false, slow: p.has('slow'), rest: 3 }
+  // (`&added=5000`: so many small ones; `&joined=1`: the first is on its way; `&took=1`: the person there took one off)
+  const many = Number(p.get('added') ?? 0)
+  const each = many ? manyItems(many) : MORE
+  const things = each.map((i, n) => ({ ...i, id: n + 1 }))
+  const moreBytes = each.reduce((n, i) => n + i.bytes, 0)
+  const takenOff = p.get('took') ? { items: Number(p.get('took')) } : null
+  const added = (asks: boolean): CoreTransfer => {
+    if (p.has('joined')) {
+      const joined = things.map((t, n) => ({ ...t, ends: base.totalBytes + each.slice(0, n + 1).reduce((sum, i) => sum + i.bytes, 0) }))
+      return { ...moving, items: [...base.items, ...each], totalBytes: base.totalBytes + moreBytes, bytes: base.totalBytes + Math.round(moreBytes / 3), added: { items: 0, files: 0, bytes: 0, asks, things: [], joined }, takenOff }
+    }
+    return { ...moving, totalBytes: base.totalBytes + moreBytes, added: { items: things.length, files: each.reduce((n, i) => n + i.files, 0), bytes: moreBytes, asks, things, joined: [] }, takenOff }
+  }
   switch (s) {
     case 'offer-in':
     case 'instant':
@@ -375,12 +448,24 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'added':
     case 'added-asks':
       return [added(s === 'added-asks')]
+    case 'added-in':
+      return [{ ...added(false), direction: 'in' }]
     case 'finishing':
       return [{ ...base, bytes: base.totalBytes }]
     // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
     case 'waiting':
       return [{ ...moving, shown: 'waiting' }]
     case 'from-cloud':
+      return [{ ...photos, fromCloud }]
+    case 'from-cloud-in':
+      return [{ ...photos, direction: 'in', fromCloud }]
+    case 'cloud-asks': {
+      const files = Number(new URLSearchParams(window.location.search).get('missed') ?? 1)
+      const why = os === 'mac' ? 'iCloud didn’t answer. Is this Mac online?' : 'OneDrive isn’t running on this PC.'
+      const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: `Client photos/IMG_${2042 + i}${i === 1 ? ' the whole family by the lake at sunset' : ''}.heic`, why: i === 2 ? 'There’s no room for it on this Mac.' : why }))
+      return [{ ...photos, phase: 'paused', shown: 'asks', asks: { why: 'cloud', place: fromCloud.place, files, rest: 27 - Math.min(files, 26), items } }]
+    }
+    case 'back-in-cloud':
       return [{ ...moving, shown: 'waiting', cloud: 'IMG_2042 the whole family by the lake at sunset.heic' }]
     case 'reconnecting':
       return [{ ...held, shown: 'reconnecting' }]
@@ -389,7 +474,10 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'looking':
       return [{ ...held, shown: 'looking' }]
     case 'asleep':
-      return [{ ...held, shown: 'asleep' }]
+    case 'closed':
+      return [{ ...held, shown: s }]
+    case 'other-network':
+      return [{ ...held, shown: 'other_network' }]
     case 'no-network':
       return [{ ...held, shown: 'offline' }]
     // Mission 11 §2.7: it can't go on by itself, and asks
@@ -418,6 +506,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, direction: 'in', phase: 'done', bytes: base.totalBytes, elapsedMs: 7_400, result: doneResult }]
     case 'done-many':
     case 'done-first':
+      if (new URLSearchParams(window.location.search).has('missed')) return [asksWhere(partOf(base, 'done-part-in', os, doneResult), s === 'done-many', os)]
       return [asksWhere({ ...base, direction: 'in', phase: 'done', elapsedMs: 7_400, result: doneResult }, s === 'done-many', os)]
     case 'done-out':
       return [
@@ -437,11 +526,16 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
             notes: [
               `Continued after the connection dropped: the 280 MB already on ${peerName} wasn’t sent again.`,
               ...(os === 'mac' ? ['1 name changed so it works on Windows.'] : []),
-              '2 items left out: 1 link and 1 file that couldn’t be read.',
+              '2 items left out: 2 links.',
             ],
           },
         },
       ]
+    case 'done-part':
+    case 'done-part-in':
+    case 'nothing-sent':
+    case 'nothing-arrived':
+      return [partOf(base, s, os, doneResult)]
     case 'failed':
       return [
         {
@@ -528,6 +622,9 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'many-sending':
     case 'waiting':
     case 'from-cloud':
+    case 'from-cloud-in':
+    case 'cloud-asks':
+    case 'back-in-cloud':
     case 'finishing':
       return [offer, accepted]
     case 'added':
@@ -537,6 +634,8 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'reconnecting-in':
     case 'looking':
     case 'asleep':
+    case 'closed':
+    case 'other-network':
     case 'no-network':
       return [offer, accepted, pause]
     case 'many-mixed':
@@ -619,7 +718,7 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
           link: null,
           via: null,
           clip: pairedClip,
-          reach: { state: 'unreachable', sinceMs: Date.now() - 45_000, attempts: 23, lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`, nextTryMs: null, step: 'trying_known' },
+          reach: { state: 'unreachable', why: whyAway(0), sinceMs: Date.now() - 45_000, attempts: 23, lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`, nextTryMs: null, step: 'trying_known' },
         }),
       ]
     case 'disconnected':
@@ -640,6 +739,8 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
     case 'reconnecting-in':
     case 'looking':
     case 'asleep':
+    case 'closed':
+    case 'other-network':
     case 'no-network':
       return [
         p({
@@ -649,7 +750,7 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
           clip: pairedClip,
           reach: {
             state: s === 'looking' ? 'unreachable' : 'connecting',
-            sinceMs: Date.now() - (s === 'looking' ? 65_000 : 8_000),
+            sinceMs: Date.now() - (s === 'looking' ? 15_000 : 8_000),
             attempts: 9,
             lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`,
             nextTryMs: null,
@@ -669,7 +770,8 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: receivesIn(os),
+    receiveDir: s === 'done-first' && new URLSearchParams(window.location.search).get('put') === 'app_folder' ? putWhere('app_folder', os, '').dir : receivesIn(os),
+    receiveChosen: new URLSearchParams(window.location.search).has('dir'),
     skipJunk: true,
     autoUpdate: true,
     // A test build's own default (decision 402)
@@ -682,7 +784,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     appearance: (new URLSearchParams(window.location.search).get('theme') ??
       new URLSearchParams(window.location.search).get('appearance') ??
       'system') as CoreSnapshot['me']['appearance'],
-    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'ask' as CoreMany, keepDates: true, receiveNote: null,
+    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'folder' as CoreMany, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
@@ -700,6 +802,9 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
   const wanted = s.startsWith('many-') ? Math.max(devices, 6) : devices
   const pairedNow = peers.filter((p) => p.paired).length
   if (wanted > 1 && pairedNow > 0) peers = [...peers, ...extraPeers(wanted - pairedNow)]
+  // This computer has no network: then none is there, and that's why (also `&why=offline`)
+  if (s === 'no-network' || whyAway(0) === 'offline')
+    peers = peers.map((p) => ({ ...p, online: false, link: null, reach: { state: 'unreachable', why: 'offline', sinceMs: Date.now() - 8000, attempts: 0, lastFailure: null, nextTryMs: null, step: 'looking' } }))
   // Laptop or desktop, as each says (Mission 09 §2.3); &kinds=0: older
   // versions that don't say
   if (new URLSearchParams(window.location.search).get('kinds') !== '0')
@@ -910,12 +1015,18 @@ export function installMockCore(scenario: string, os: Os) {
     if (last) snap = { ...snap, peers: snap.peers.map((p) => (p.id === last.id ? notYours(p, false) : p)) }
   }
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
-  let historyGone: typeof history = []
   let stagedTaken = false
+  let ready: string[] = []
+  /** Picked in Windows' dialog, and waiting for `portal_take_staged` */
+  const left: string[] = []
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
   /** Something typed on the Shelf isn't kept yet, says the window */
   let unkept = false
+  /** `&draft=keep`: what's typed on the Shelf is there again when the page is loaded once more, as after a start */
+  const KEPT = 'ithmo.mock.draft'
+  const keeps = params.get('draft') === 'keep'
+  let draft: ShelfDraft = JSON.parse((keeps && sessionStorage.getItem(KEPT)) || '{"note":"","changes":[]}')
   // `&clip=history|sync|asking|request|private|picture|files|taken|paused`: the clipboard's states
   // (`private`: a private copy, from `&app=Tor Browser`, or `&app=none`: nobody knows which; `picture`: a private picture)
   const clipKind = params.get('clip')
@@ -937,7 +1048,7 @@ export function installMockCore(scenario: string, os: Os) {
     error: clipKind === 'taken' ? 'Another app uses that shortcut, or it can’t be used. Try another.' : null,
   }
   if (clipKind === 'history') setClip(main?.id, { mine: true })
-  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused' || clipKind === 'many' || clipKind === 'old') {
+  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused' || clipKind === 'many' || clipKind === 'old' || clipKind === 'mixed') {
     const from = main?.name ?? 'Desk PC'
     const at = Date.now()
     const item = (over: Partial<CoreClip> & Pick<CoreClip, 'id'>): CoreClip => ({
@@ -958,6 +1069,14 @@ export function installMockCore(scenario: string, os: Os) {
       clipKind === 'many'
         ? // Nine copies a minute apart: the 8th and 9th are gone
           Array.from({ length: 9 }, (_, i) => here({ id: clipId(9 - i), atMs: at - (i + 1) * 60_000, preview: `“Copy number ${9 - i}”` }))
+        : clipKind === 'mixed'
+          ? // As in the drawing of Mission 12 (ref 05): a text of several lines, a picture, an address; and one that's very long
+            [
+              item({ id: clipId(4), atMs: at - 2 * 60_000, preview: '“Meeting moved to 4pm, room 2B…”' }),
+              here({ id: clipId(3), atMs: at - 20 * 60_000, kind: 'image', summary: 'image, 240 KB', preview: 'An image, 1280 × 853', thumb: copiedPicture(96) }),
+              item({ id: clipId(2), atMs: at - 3_600_000, preview: '“Flat 3, 18 Example Road”' }),
+              here({ id: clipId(1), atMs: at - 2 * 3_600_000, preview: '“Harbour walk, Sunday”' }),
+            ]
         : clipKind === 'old'
           ? // Copied more than a day ago: Recent has let them go
             [item({ id: clipId(2), atMs: at - 25 * 3_600_000, preview: '“Meeting moved to 4pm, room 2B”' }), here({ id: clipId(1), atMs: at - 30 * 3_600_000, preview: '“Flat 3, 18 Example Road”' })]
@@ -1050,10 +1169,22 @@ export function installMockCore(scenario: string, os: Os) {
         }))
       : []),
   ].sort((x, y) => x.atMs - y.atMs)
+  const shelfTexts = new Map<string, string>(params.get('shelf') === 'long' ? [['5a'.repeat(16), LONG_NOTE]] : [])
+  /** What an item of Recent says in full */
+  const clipText = (c: CoreClip) => {
+    const words = c.preview.replace(/^“(.*?)…?”$/s, '$1')
+    if (words.startsWith('Meeting moved')) return `${words}.\n\nPlease bring the floor plan and the two quotes. Sam has the key to the side door.`
+    if (params.get('book') && words.startsWith('Flat 3')) return `${words}. All of it. `.repeat(4000)
+    if (words.startsWith('Harbour walk')) return `${words}\n${'\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n'.repeat(30)}`
+    return words
+  }
+  /** Which of them are on the Shelf, as the core says it: by their text */
+  const onShelf = (s: CoreSnapshot) => s.clips.map((c) => ({ ...c, shelf: s.shelf.find((i) => shelfTexts.get(i.id) === clipText(c))?.id ?? null }))
   // Like the core: each pairing step has 2 minutes (a shown code too)
   let pairSince = Date.now()
   let pairStep = snap.pairing?.step
-  const push = (next: CoreSnapshot) => {
+  const push = (pushed: CoreSnapshot) => {
+    const next = { ...pushed, clips: onShelf(pushed) }
     if (next.pairing && next.pairing.step !== pairStep && ['asking', 'asked', 'code'].includes(next.pairing.step)) pairSince = Date.now()
     pairStep = next.pairing?.step
     snap = next.pairing ? { ...next, pairing: { ...next.pairing, leftMs: Math.max(0, PAIR_TIMEOUT - (Date.now() - pairSince)) } } : next
@@ -1075,7 +1206,8 @@ export function installMockCore(scenario: string, os: Os) {
   /** What waits for a computer counts in what goes there (node/join.rs, `count_in`) */
   const countIn = (peerId: DeviceId) => {
     const waiting = snap.next.filter((n) => n.peerId === peerId).flatMap((n) => n.names).map(holds)
-    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks' } : null
+    const things = waiting.map((i, n) => ({ ...i, id: n + 1 }))
+    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks', things, joined: [] } : null
     setTransfers((ts) =>
       ts.map((t) => {
         if (t.peerId !== peerId || t.direction !== 'out' || !ACTIVE.includes(t.phase)) return t
@@ -1086,7 +1218,6 @@ export function installMockCore(scenario: string, os: Os) {
   installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds, note: sayNote, copied: () => ++clipCount, refuse: (cmd, why) => (why === null ? refusals.delete(cmd) : refusals.set(cmd, why)) })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
-  const shelfTexts = new Map<string, string>(params.get('shelf') === 'long' ? [['5a'.repeat(16), LONG_NOTE]] : [])
   /** What a thing on the Shelf says: its own text, or the preview of one that was there from the start */
   const textOf = (i: CoreSnapshot['shelf'][number]) => shelfTexts.get(i.id) ?? i.preview ?? 'sk_live_51H…demo'
   const NOT_ON_SHELF = 'That item isn’t on the Shelf any more.'
@@ -1125,10 +1256,21 @@ export function installMockCore(scenario: string, os: Os) {
   // a state can't turn into another while it's being measured.
   const still = params.get('still') === '1'
   const finishing = new Set<string>()
+  let cloudAt = Date.now()
   window.setInterval(() => {
     if (still) return
     for (const t of snap.transfers) {
       if (t.phase !== 'running' || t.shown !== 'moving') continue
+      // All that's only in the cloud comes first (Mission 12 §36); the core tells of it twice a second
+      const c = t.fromCloud
+      if (c && !c.over) {
+        if (Date.now() - cloudAt < 500) continue
+        cloudAt = Date.now()
+        const files = Math.min(c.of, c.files + 2)
+        const next = { ...c, files, bytes: Math.round((c.total * files) / c.of), over: c.files >= c.of }
+        setTransfers((ts) => ts.map((x) => (x.id === t.id ? { ...x, fromCloud: next.over && t.direction === 'in' ? null : next } : x)))
+        continue
+      }
       const own = t.totalBytes - (t.added?.bytes ?? 0)
       if (t.bytes >= own && t.added) {
         // Everything it had is out: what was added joins it (node/join.rs)
@@ -1305,12 +1447,14 @@ export function installMockCore(scenario: string, os: Os) {
               }),
               folderPerDevice: patch.folderPerDevice ?? snap.me.folderPerDevice,
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
+              ...(patch.receiveMode && { receiveDir: putWhere(patch.receiveMode === 'app_folder' ? 'app_folder' : 'loose', os, '').dir }),
               many: patch.many ?? snap.me.many,
               keepDates: patch.keepDates ?? snap.me.keepDates,
               bringForward: patch.bringForward ?? snap.me.bringForward,
               showPopups: patch.showPopups ?? snap.me.showPopups,
               sayNotShared: patch.sayNotShared ?? snap.me.sayNotShared,
             },
+            transfers: snap.transfers.map((t) => (patch.many && t.putAway?.many ? { ...t, putAway: { ...t.putAway, ticked: t.putAway.answered && everyTime(t.putAway.chosen) === patch.many } } : t)),
           })
           return null
         }
@@ -1341,19 +1485,23 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         case 'portal_put_away': {
           const t = snap.transfers.find((x) => x.id === tid)
-          const place = a.place as CorePlace
+          const pressed = a.place as CorePressed
           if (!t?.putAway) throw 'That isn’t here any more.'
-          if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
+          // (the first delivery ever, and so many: the key in the line under the question is about these only, and the
+          // pictures never are)
+          const both = soMany(t)
+          const these = both && (pressed === 'together' || pressed === 'apart')
+          if (!these && (t.putAway.many ? pressed !== 'loose' && pressed !== 'together' : pressed === 'together' || pressed === 'apart')) throw 'That can’t be chosen here.'
+          const place: CorePlace = pressed === 'apart' ? 'loose' : both && !these ? (t.putAway.together ? 'together' : 'loose') : pressed
           // With the first delivery ever it's the setting too
-          const { base, dir } = putWhere(place, os, t.peerName)
-          // ("every time" goes along only if it's what was chosen here before)
-          const every = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
-          const always = snap.me.many === every(t.putAway.chosen) ? every(place) : snap.me.many
-          const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
+          const { base, dir } = putWhere(pressed === 'apart' ? 'loose' : pressed, os, t.peerName)
+          // ("every time" goes along only if it was ticked here)
+          const always = t.putAway.ticked ? everyTime(place) : snap.me.many
+          const me = these ? snap.me : t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: pressed as CoreReceiveMode, receiveDir: pressed === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
-          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: true, moving: true, note: undefined } })) })
+          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: these ? x.putAway!.chosen : (pressed as CorePlace), answered: these ? x.putAway!.answered : true, moving: these || !both, note: undefined, together: both ? place === 'together' : undefined } })) })
           // `&moving=1`: it never gets there
-          if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => (x.putAway?.chosen === place ? putThere(x, place, os) : x)) }), 120)
+          if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => ((both ? x.putAway?.together === (place === 'together') : x.putAway?.chosen === place) ? putThere(x, place, os) : x)) }), 120)
           return null
         }
         case 'portal_clip_sync_off':
@@ -1419,9 +1567,14 @@ export function installMockCore(scenario: string, os: Os) {
             window.setTimeout(
               () =>
                 done(
-                  paths.map((p) => {
+                  paths.map((p, i) => {
                     const name = p.split(/[\\/]/).pop() ?? p
-                    return name.startsWith('Shortcut') ? null : holds(name)
+                    if (name.startsWith('Shortcut')) return null
+                    // `&cloud=12`: so many files of the first one are only in the cloud; `&room=20`: there's room for so many MB
+                    const [what, up] = [holds(name), Number(params.get('cloud') ?? 0)]
+                    if (!up || i) return what
+                    const files = Math.min(up, what.files)
+                    return { ...what, cloud: { place: os === 'mac' ? 'icloud' : 'one_drive', files, bytes: Math.round((what.bytes * files) / what.files), room: Number(params.get('room') ?? 90_000) * 1_000_000 } }
                   }),
                 ),
               1500,
@@ -1461,7 +1614,13 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_history':
           return history
         // `&staged=1`: files right-clicked → Send with Ithmo, once
+        case 'portal_ready':
+          return ready
+        case 'portal_keep_ready':
+          ready = a.paths as string[]
+          return
         case 'portal_take_staged': {
+          if (left.length) return left.splice(0)
           if (params.get('staged') !== '1' || stagedTaken) return []
           stagedTaken = true
           const home = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
@@ -1479,18 +1638,10 @@ export function installMockCore(scenario: string, os: Os) {
           history = []
           push({ ...snap, history: [], historyCount: 0 })
           return null
-        // History's ✕ (ids) or Clear all (null), and Undo for Clear all
+        // History's ✕ (ids) or Clear all (null)
         case 'portal_history_remove': {
           const ids = a.ids as string[] | null
-          historyGone = history.filter((h) => !ids || ids.includes(h.id))
           history = history.filter((h) => ids && !ids.includes(h.id))
-          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
-          return null
-        }
-        case 'portal_history_undo': {
-          if (!historyGone.length) throw 'Nothing to undo.'
-          history = [...history, ...historyGone].sort((x, y) => y.atMs - x.atMs)
-          historyGone = []
           push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
           return null
         }
@@ -1574,7 +1725,7 @@ export function installMockCore(scenario: string, os: Os) {
           // As the core does: the text goes on the Shelf (private stays private)
           const clip = snap.clips.find((c) => c.id === Number(a.id))
           if (!clip) throw 'Only text goes on the Shelf, and that item isn’t kept any more.'
-          const text = clip.private ? 'sk_test_51Hx3…private' : clip.preview.replace(/^“(.*)”$/s, '$1')
+          const text = clip.private ? 'sk_test_51Hx3…private' : clipText(clip)
           keepOnShelf({ preview: clip.private ? null : text.slice(0, 80), private: !!clip.private, kept: true }, text)
           return null
         }
@@ -1601,6 +1752,14 @@ export function installMockCore(scenario: string, os: Os) {
             }),
           )
           return null
+        // It tries, and nobody is there (`__mock.back()` brings them back)
+        case 'portal_try_now': {
+          const waits = snap.transfers.filter((t) => t.peerId === a.peerId && ['reconnecting', 'looking', 'asleep', 'closed', 'other_network'].includes(t.shown ?? '') && !t.trying)
+          const of = (t: CoreTransfer) => waits.find((w) => w.id === t.id)
+          setTransfers((ts) => ts.map((t) => (of(t) ? { ...t, shown: 'reconnecting' as const, trying: true } : t)))
+          window.setTimeout(() => setTransfers((ts) => ts.map((t) => (of(t) && t.trying ? { ...t, shown: t.shown === 'reconnecting' ? of(t)!.shown : t.shown, trying: false } : t))), 4000)
+          return null
+        }
         case 'portal_continue': {
           // What's gone still is: the core says so, and it goes on asking
           const asks = snap.transfers.find((t) => t.id === tid)?.asks
@@ -1609,16 +1768,63 @@ export function installMockCore(scenario: string, os: Os) {
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
+        case 'portal_receive_into': {
+          const dir = String(a.dir)
+          if (dir.startsWith('/not/there/')) throw `“${lastPart(dir)}” isn’t there any more.`
+          if (params.get('dirs') === 'refused') throw `Ithmo isn’t allowed to save in “${lastPart(dir)}”.`
+          chosen = dir
+          const mode = snap.me.receiveMode
+          const moves = (x: CoreTransfer) => x.id === a.transferId && !!x.putAway && !x.putAway.many
+          push({
+            ...snap,
+            me: { ...snap.me, receiveDir: putWhere(mode === 'app_folder' ? mode : 'loose', os, '').dir, receiveChosen: true },
+            transfers: snap.transfers.map((x) => (moves(x) ? putThere({ ...x, putAway: { ...x.putAway!, answered: true, loose: lastPart(dir) } }, soMany(x) ? (x.putAway!.together ? 'together' : 'loose') : x.putAway!.chosen, os) : x)),
+          })
+          return null
+        }
+        case 'portal_take_off': {
+          const t = snap.transfers.find((x) => x.id === tid)
+          const ids = a.ids as number[] | null
+          const off = (x: { id: number }) => !ids || ids.includes(x.id)
+          const { things = [], joined = [] } = t?.added ?? {}
+          const gone = [...things, ...joined.filter((x) => x.ends! > t!.bytes)].filter(off)
+          if (!t?.added || !gone.length) throw 'That isn’t waiting any more.'
+          const left = things.filter((x) => !off(x))
+          const stay = joined.filter((x) => !gone.includes(x))
+          const sum = (of: typeof things, what: 'bytes' | 'files') => of.reduce((n, i) => n + i[what], 0)
+          const names = new Set(gone.map((x) => x.name))
+          push({
+            ...snap,
+            // (on this side they wait as what goes next)
+            next: t.direction === 'out' ? snap.next.map((n) => (n.peerId === t.peerId ? { ...n, names: n.names.filter((x) => !names.has(x)) } : n)).filter((n) => n.names.length) : snap.next,
+            transfers: snap.transfers.map((x) =>
+              x.id !== t.id ? x : { ...x, totalBytes: x.totalBytes - (sum(things, 'bytes') - sum(left, 'bytes')), items: x.items.map((i, at) => (at >= x.items.length - joined.length && names.has(i.name) ? { ...i, off: true } : i)), added: left.length || stay.length ? { ...x.added!, items: left.length, files: sum(left, 'files'), bytes: sum(left, 'bytes'), things: left, joined: stay } : null },
+            ),
+          })
+          return null
+        }
+        case 'portal_send_the_rest': {
+          const t = snap.transfers.find((t) => t.id === tid)
+          if (t?.asks?.why !== 'cloud' && !t?.fromCloud?.slow) throw 'It isn’t waiting for that any more.'
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null, fromCloud: null } : t)))
+          return null
+        }
+        // Windows' own dialog, asked in the core: the same things, and `&pick=left-out` two more without a path
+        case 'portal_pick':
         case 'plugin:dialog|open': {
+          const picks = () => {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
+          // Where files go (it begins in the folder it is now): `&dirs=none`: the picker is closed again
+          if (dir && (a.options as { defaultPath?: string }).defaultPath) return params.get('dirs') === 'none' ? null : `${home}${sep}Desktop${sep}New arrivals`
           // Mission 10 §10, Ready to send: what the file picker hands back, by `&pick=`
           //   few      two photos
           //   one      one file with a long name (the owner's screenshot)
           //   many     500 photos (no stutter, memory stays small); a number: so many
           //   names    long and odd names: a folder, no type, a shortcut, photos with no thumbnail
           //   folders  four folders
+          //   doc      one document; tiny: one picture of 64 px (Mission 12, item 6)
           const pickSet = params.get('pick')
           if (!dir && pickSet === 'few') return [`${home}${sep}Pictures${sep}Harbour at dusk.jpg`, `${home}${sep}Pictures${sep}IMG_2042.jpg`]
           if (!dir && pickSet === 'one')
@@ -1638,6 +1844,8 @@ export function installMockCore(scenario: string, os: Os) {
               `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`,
               `${home}${sep}Documents${sep}Site photos`,
             ]
+          if (!dir && pickSet === 'doc') return [`${home}${sep}Documents${sep}Budget 2027 final FINAL v3.xlsx`]
+          if (!dir && pickSet === 'tiny') return [`${home}${sep}Pictures${sep}favicon.png`]
           if (!dir && pickSet === 'folders')
             return [`${home}${sep}Documents${sep}Site photos`, `${home}${sep}Documents${sep}Invoices`, `${home}${sep}Documents${sep}Plans`, `${home}${sep}Desktop${sep}Archive`]
           // `&pick=mixed`: photos and Office files (the owner's Send review)
@@ -1653,6 +1861,11 @@ export function installMockCore(scenario: string, os: Os) {
           return dir
             ? [`${home}${sep}Pictures${sep}Site photos`]
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
+          }
+          const set = params.get('pick')
+          if (cmd !== 'portal_pick') return picks()
+          left.push(...(picks() ?? []))
+          return { leftOut: set === 'left-out' ? 2 : 0, folders: set === 'folders-left' ? 2 : 0 }
         }
         // A small picture of an image on the send list: a drawn landscape
         case 'portal_preview': {
@@ -1671,12 +1884,25 @@ export function installMockCore(scenario: string, os: Os) {
           if (/broken/i.test(name)) return null
           return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), (params.get('thumbs') === 'late' ? 700 : 60) + (hashOf(name) % 240)))
         }
+        // Mission 12, item 6: the one picture that stands large in a wide window. The same drawing, as large as a photo;
+        // `favicon.png` is as small as its name says, and a frame is no place for it
+        case 'portal_picture': {
+          const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
+          if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
+          if (/broken/i.test(name) || (/\.(heic|heif)$/i.test(name) && os === 'win')) return null
+          const px = /favicon/i.test(name) ? 64 : 1600
+          const sized = decodeURIComponent(mockThumbnail(name)).replace(/width='(\d+)' height='(\d+)'/, (_, w: string, h: string) => `width='${px}' height='${Math.round((px * Number(h)) / Number(w))}'`)
+          return new Promise((done) => window.setTimeout(() => done(sized.replace(/^(data:[^,]*,)(.*)$/s, (_, type: string, svg: string) => type + encodeURIComponent(svg))), 120))
+        }
         case 'plugin:autostart|is_enabled':
           return false
         // A build made on GitHub's computers has the switch; `&autostart=off` shows any other
         // (this Mac's own builds): greyed out, "Not available in this build"
         case 'portal_login_item_available':
           return new URLSearchParams(window.location.search).get('autostart') !== 'off'
+        // (not Windows, as far as this goes: the plugin's answer counts)
+        case 'portal_login_item_on':
+          return null
         case 'portal_update_status':
           return update
         case 'portal_shortcut':
@@ -1693,7 +1919,7 @@ export function installMockCore(scenario: string, os: Os) {
           const asked = a.peerIds as DeviceId[] | null
           const to = clipTargets(asked)
           // (once something else was copied it's no private copy any more: `__mock.copyAgain()`)
-          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount } } satisfies CoreClipSent
+          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount, ...(params.has('guessed') && { guessed: clipKind === 'picture' ? ('picture' as const) : ('password' as const) }) } } satisfies CoreClipSent
           if (clipKind === 'files') {
             const dir = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
             return { said: '2 files on the clipboard', files: [`${dir}Floor plan.dwg`, `${dir}Site photos`] } satisfies CoreClipSent
@@ -1733,6 +1959,12 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_copy_clip':
           if (!snap.clips.some((c) => c.id === Number(a.id))) throw 'That item isn’t kept any more.'
           return null
+        case 'portal_clip_read': {
+          const clip = snap.clips.find((c) => c.id === Number(a.id) && c.copyable && !c.private)
+          if (!clip) throw 'That item isn’t kept any more.'
+          const text = clipText(clip)
+          return clip.kind === 'image' ? { text: null, picture: copiedPicture(1280) } : { text: text.slice(0, 65_536), picture: null, more: text.length > 65_536 }
+        }
         case 'portal_copy_technical_log':
         case 'portal_open_received':
           return null
@@ -1765,6 +1997,15 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_writing':
           unkept = !!a.on
           return null
+        // (what `copyPrivate` and `&clip=private` have put there says so; `slow` holds the answer back)
+        case 'portal_is_private_copy':
+          return String(a.text).includes('hunter2')
+        case 'portal_draft':
+          return draft
+        case 'portal_keep_draft':
+          draft = a.draft as ShelfDraft
+          if (keeps) sessionStorage.setItem(KEPT, JSON.stringify(draft))
+          return true
         // (the real one is gone after this)
         case 'portal_quit':
           return null

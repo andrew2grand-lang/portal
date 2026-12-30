@@ -1,0 +1,24 @@
+{
+  "device_name": "Desk PC",
+  "receive_dir": "D:\\Incoming",
+  "skip_junk": false,
+  "auto_update": false,
+  "test_builds": true,
+  "clipboard_sync": false,
+  "clipboard_sync_at": 0,
+  "clipboard_off": true,
+  "clipboard_shortcut": "CommandOrControl+Alt+C",
+  "send_to": [
+    "0123456789abcdef0123456789abcdef"
+  ],
+  "appearance": "dark",
+  "folder_per_device": true,
+  "received_before": true,
+  "receive_mode": "numbered",
+  "keep_dates": false,
+  "receive_note": null,
+  "bring_forward": false,
+  "edge_light": false,
+  "device_kind": "laptop",
+  "first_run": "done"
+}

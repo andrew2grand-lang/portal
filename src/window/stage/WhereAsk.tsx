@@ -1,26 +1,28 @@
-/* What Received asks, at most one of the two (Mission 11 §4.5, §8.2, ref 12): more than fifty at
-   once, loose or together; or, with the first delivery ever, where files go from now on. One is
-   chosen already and nothing waits for an answer: what's pressed happens at once. */
-import { useRef } from 'react'
+/* What Received asks, one of the two (Mission 11 §4.5, §8.2, ref 12): more than fifty at once,
+   together (Mission 12 §15: they are, unless Settings says Loose) or loose; or, with the first
+   delivery ever, where files go from now on (and in a line under it, where so many at once are).
+   One is chosen already and nothing waits for an answer: what's pressed happens at once. */
 import { InfoIcon } from '@phosphor-icons/react'
 import { Checkbox } from '../../components/Checkbox/Checkbox'
-import { FileName } from '../../components/FileName/FileName'
+import { Key } from '../../components/Key/Key'
 import { Places } from '../../components/Places/Places'
 import { usePortal } from '../../engine/context'
-import type { Place, PutAway } from '../../engine/types'
+import type { Pressed, PutAway } from '../../engine/types'
 import type { TransferId } from '../../engine/ids'
-import { useSide } from '../WindowContext'
+import { FolderBar } from './FolderBar'
 import s from './Stage.module.css'
-import { inFull, only, useRoom } from './useRoom'
-import { receiveWays, shortFolder } from './where'
+import { RECEIVE_WAYS } from './where'
 
-export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
+/** `what`: "427 files" */
+export function WhereAsk({ id, ask, what }: { id: TransferId; ask: PutAway; what: string }) {
   const { world, dispatch } = usePortal()
-  const put = (place: Place) => dispatch({ type: 'putAway', id, place })
+  const put = (place: Pressed) => dispatch({ type: 'putAway', id, place })
   if (ask.many) {
-    // Ticked, it means what's chosen here, now or later (the core sees to that)
-    const always = ask.chosen === 'together' ? 'folder' : 'loose'
-    const question = 'That’s a lot at once. Where do you want them?'
+    // Ticked, it means what's chosen here, now or later (the core sees to that). It's there once
+    // something else is chosen than Settings says; its place is kept, so that nothing moves then
+    const [always, other] = ask.chosen === 'together' ? (['folder', 'loose'] as const) : (['loose', 'folder'] as const)
+    const offered = ask.ticked || (ask.answered && world.settings.many !== always)
+    const question = ask.chosen === 'together' && !ask.answered ? 'That’s a lot at once, so they’re in one folder.' : 'That’s a lot at once. Where do you want them?'
     return (
       <div className={s.where} data-asks="many">
         {/* Once it's answered, what came of it if it isn't what was asked for ("2 files stayed in
@@ -30,7 +32,7 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
           {ask.note ?? question}
         </p>
         <Places
-          label={question}
+          label="Where do you want them?"
           value={ask.chosen === 'together' ? 'together' : 'loose'}
           options={[
             { value: 'loose', title: 'Leave them loose', sub: `Side by side in ${ask.loose}` },
@@ -39,9 +41,11 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
           onChange={put}
           busy={ask.moving}
         />
-        <Checkbox checked={world.settings.many === always} onChange={(on) => dispatch({ type: 'saveSettings', patch: { many: on ? always : 'ask' } })}>
-          Do this whenever more than 50 arrive
-        </Checkbox>
+        <div className={s.whereAlways} data-offered={offered || undefined}>
+          <Checkbox checked={ask.ticked} onChange={(on) => dispatch({ type: 'saveSettings', patch: { many: on ? always : other } })}>
+            Do this whenever more than 50 arrive
+          </Checkbox>
+        </div>
       </div>
     )
   }
@@ -49,34 +53,31 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
   return (
     <div className={s.where} data-asks="first">
       <p className={s.whereQuestion}>{question}</p>
-      <Places label={question} value={ask.chosen === 'together' ? 'loose' : ask.chosen} options={receiveWays(ask.loose)} onChange={put} busy={ask.moving} />
-      <WherePath />
+      <Places label={question} value={ask.chosen} options={RECEIVE_WAYS} onChange={put} busy={ask.moving} />
+      {/* The folder it is, and another one for whoever wants it (Mission 12 §16) */}
+      <FolderBar id={id} />
+      {/* So many at once, and the first of all: they're in one folder, and here's the way back. It's about these, and
+          answers nothing (Mission 12 §5); nor does one of the pictures ever move so many */}
+      {ask.together !== undefined && (
+        <div className={s.whereMany} data-many-line="">
+          <p className={s.whereNote} role="status">
+            <InfoIcon aria-hidden />
+            {/* (short of room it stands in the place of "427 files") */}
+            <span className={s.manyShort}>{ask.note ?? `${what}, ${ask.together ? 'in one folder' : `loose in ${ask.loose}`}`}</span>
+            <span className={s.manyLong}>{ask.note ?? (ask.together ? 'That’s a lot at once, so they’re in one folder.' : `They’re loose in ${ask.loose}.`)}</span>
+          </p>
+          <Key size="sm" onClick={() => put(ask.together ? 'apart' : 'together')}>
+            {ask.together ? 'Leave them loose' : 'Keep them together'}
+          </Key>
+        </div>
+      )}
       {/* (about this delivery: the question is about all that follow) */}
-      {ask.note && (
+      {ask.note && ask.together === undefined && (
         <p className={s.whereNote} role="status">
           <InfoIcon aria-hidden />
           {ask.note}
         </p>
       )}
     </div>
-  )
-}
-
-/** The real path of the one that's chosen, and where to change it: on one line, whatever is
-    chosen. The path comes first: the words after it get shorter, or go, before it does. */
-function WherePath() {
-  const { world } = usePortal()
-  const side = useSide()
-  const line = useRef<HTMLParagraphElement>(null)
-  useRoom(line, ['long', 'short', 'alone'], inFull, only)
-  const st = world.settings
-  return (
-    <p ref={line} className={s.wherePath} aria-live="polite">
-      <span>They go to {st.receiveMode === 'numbered' && 'a new folder in '}</span>
-      <FileName name={shortFolder(st.receiveDir, side)} title={st.receiveDir} before={8} className={s.wherePathName} />
-      <span>.</span>
-      <span className={s.whereLong}> You can change it in Settings.</span>
-      <span className={s.whereShort}> Change it in Settings.</span>
-    </p>
   )
 }

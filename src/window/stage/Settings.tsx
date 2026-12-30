@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { Choice } from '../../components/Choice/Choice'
@@ -15,12 +15,14 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import { KindSheet } from '../KindSheet'
-import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
+import { RestartAnswers, notKept } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
+import { KeptContext } from './KeptContext'
 import s from './Stage.module.css'
-import { receiveWays, shortFolder } from './where'
+import { FolderBar } from './FolderBar'
+import { goTo, RECEIVE_WAYS, shortFolder } from './where'
 import { PairingLocked } from './Connection'
 import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
@@ -47,13 +49,15 @@ const remembered: { tab: SettingsTab } = { tab: 'general' }
 
 /** A Settings page: Esc closes it (like Done or Back) */
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const kept = useContext(KeptContext)
   useEffect(() => {
+    if (kept) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, kept])
   return <div className={s.setPage}>{children}</div>
 }
 
@@ -159,7 +163,7 @@ function General() {
         <Switch
           checked={st.showPopups}
           onChange={(showPopups) => dispatch({ type: 'saveSettings', patch: { showPopups } })}
-          sub={`Small messages at the bottom of the screen while ${APP_NAME}’s window isn’t in front`}
+          sub={`Small messages at the bottom of the screen while ${APP_NAME} isn’t in front`}
         >
           Show pop-ups
         </Switch>
@@ -201,7 +205,7 @@ function ClearHistory({ count }: { count: number }) {
       </Key>
       <Key
         size="sm"
-        variant="danger"
+        variant="remove"
         onClick={sure(() => {
           keep()
           dispatch({ type: 'clearHistory' })
@@ -337,7 +341,7 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           <p className={s.deviceMeta}>
             {`Remove ${device.name}? Nothing more goes either way${shelved ? `, and its Shelf items leave` : ''}. Received files stay.`}
           </p>
-          <Key size="sm" variant="danger" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
+          <Key size="sm" variant="remove" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
             Remove
           </Key>
           <Key size="sm" onClick={() => setMode('view')}>
@@ -444,44 +448,26 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; not
 /* ---- Received files ---------------------------------------------------------- */
 
 const manyOptions: { value: SettingsState['many']; label: string }[] = [
-  { value: 'ask', label: 'Ask me' },
   { value: 'folder', label: 'One folder' },
   { value: 'loose', label: 'Loose' },
 ]
 
-/** The folder with Change…, and the three ways to receive (Mission 05 §4), as
-    the pictures the first delivery asks with (Mission 11 §8.2) */
+/** The three ways to receive (Mission 05 §4) and the folder they go to, as the pictures and the bar
+    the first delivery asks with (Mission 11 §8.2, Mission 12 §16) */
 function ReceivedFiles() {
   const side = useSide()
   const { world, dispatch } = usePortal()
   const st = world.settings
-  const folder = shortFolder(st.receiveDir, side)
   const into = shortFolder(st.receiveDir, side, 1)
-  // Mission 08 §4.10: each option with an example of where a file lands
   const other = world.peers.find((p) => p.paired)?.name ?? 'MacBook Air'
   const sep = side === 'win' ? '\\' : '/'
-  const example =
-    st.receiveMode === 'loose'
-      ? `Straight into the folder: ${folder}${sep}photo.jpg`
-      : st.receiveMode === 'numbered'
-        ? `A new folder for each delivery: ${folder}${sep}${APP_NAME} 002 – from ${other}`
-        : st.folderPerDevice
-          ? `A folder for each computer: ${folder}${sep}From ${other}${sep}photo.jpg`
-          : `All in one folder: ${folder}${sep}photo.jpg`
   return (
     <SetCard label="Received files">
-      <div className={s.setRow}>
-        <div className={s.setText}>
-          <p className={s.setLabel}>{folder}</p>
-          <p className={s.setSub}>{example}</p>
-        </div>
-        <Key size="sm" icon={<FolderOpenIcon />} aria-label="Open" title="Open the folder" onClick={() => dispatch({ type: 'openReceived' })} />
-        <Key size="sm" onClick={() => dispatch({ type: 'chooseReceiveDir' })}>
-          Change…
-        </Key>
-      </div>
-      <div className={s.setRow}>
-        <Places label="Received files" value={st.receiveMode} options={receiveWays(into)} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
+      <div className={s.setPlaces}>
+        <Places label="Received files" value={st.receiveMode} options={RECEIVE_WAYS} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
+        <FolderBar>
+          <Key size="sm" icon={<FolderOpenIcon />} aria-label="Open" title="Open the folder" onClick={() => dispatch({ type: 'openReceived' })} />
+        </FolderBar>
       </div>
       {st.receiveMode === 'loose' && (
         <div className={s.setRow}>
@@ -496,7 +482,7 @@ function ReceivedFiles() {
         <Switch
           checked={st.folderPerDevice}
           onChange={(folderPerDevice) => dispatch({ type: 'saveSettings', patch: { folderPerDevice } })}
-          sub={`Like ${folder}${sep}From ${other}${sep}…`}
+          sub={`Like ${goTo(st.receiveDir, side)}${sep}From ${other}`}
         >
           A folder for each computer
         </Switch>
@@ -610,7 +596,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
         </div>
         {offer && asks ? (
           <div className={s.shelfAsk}>
-            <p role="alert">{NOT_KEPT}</p>
+            <p role="alert">{notKept()}</p>
             <div className={s.rowKeys}>
               <RestartAnswers onAnswered={answered} />
             </div>

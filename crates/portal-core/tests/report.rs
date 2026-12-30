@@ -341,6 +341,7 @@ fn a_name_never_cuts_an_address_or_a_number_in_two() {
         "link Connected to studio.local over Wi-Fi ([2001:db8:cafe:77:aa01:bb02:cc03:dd04]:47920, dialled)",
         "sent Sent 2 files (1.8 GB) to studio.local (in 22.4 s, 10.0 MB/s)",
         "refuse studio.local needs an update to work with this one. (from 203.0.113.12:50111, protocol 5, version 0.6.0-beta.5)",
+        "refuse Update Ithmo on studio.local: Settings, then Check for updates. (from 203.0.113.12:50111, protocol 5, version 0.6.0-beta.5)",
         "error studio.local reported a problem (Protocol: studio.local says cafe from 10.0.1.12)",
     ]
     .map(|m| line("portal", m))
@@ -357,6 +358,7 @@ fn a_name_never_cuts_an_address_or_a_number_in_two() {
             "Connected to Computer A over Wi-Fi (address 2:47920, dialled)",
             "Sent 2 files (1.8 GB) to Computer A (in 22.4 s, 10.0 MB/s)",
             "Computer A needs an update to work with this one. (from address 3:50111, protocol 5, version 0.6.0-beta.5)",
+            "Update Ithmo on Computer A: Settings, then Check for updates. (from address 3:50111, protocol 5, version 0.6.0-beta.5)",
             // (a name that is an address is a name all the same)
             "Computer A reported a problem (Protocol: Computer A says folder 5 from address 1)",
         ]
@@ -551,10 +553,10 @@ fn the_systems_words_for_what_went_wrong_are_shown() {
 /// where, and the tag of the line it becomes.
 const WORDERS: &[(&str, &str, &str)] = &[
     ("src/clip.rs", "fn private_words(", "clipboard"),
+    ("src/clip.rs", "fn maybe_words(", "clipboard"),
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
     ("src/node/xfer.rs", "fn checked_words(", "verify"),
-    ("src/node/xfer.rs", "fn missing_words(", "file"),
     ("src/transfer/mod.rs", "fn changing_words(", "file"),
     ("../../src-tauri/src/bridge.rs", "fn pressed_line(", "key"),
 ];
@@ -563,9 +565,12 @@ const WORDERS: &[(&str, &str, &str)] = &[
 const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     // by WORDERS
     ("src/node/clip.rs", "clip::private_words(app)"),
+    ("src/node/clip.rs", "clip::maybe_words(app, guess)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     ("src/node/xfer.rs", "words"),
+    ("src/node/xfer.rs", "text.clone()"),
+    ("src/node/resume.rs", "text.clone()"),
     ("../../src-tauri/src/bridge.rs", "pressed_line(&key, failed.as_deref())"),
     // by who calls the function this is in (`calls` reads those too)
     ("src/node/netwatch.rs", "what"),

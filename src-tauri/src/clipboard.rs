@@ -124,9 +124,9 @@ pub async fn send(app: &AppHandle, to: Option<Vec<DeviceId>>) -> News {
     let core = &bridge.core;
     match core.send_clipboard(to.clone()).await {
         Ok(sent) if !sent.files.is_empty() => send_files(core, sent.files, to.as_deref()).await,
-        Ok(ClipSent { private: Some(PrivateCopy { app, count }), .. }) => {
-            let who = app.unwrap_or_else(|| "That app".into());
-            News::ClipboardNotSent { why: format!("{who} marks copies as private"), help: Help::SendAnyway { count } }
+        Ok(ClipSent { private: Some(PrivateCopy { app, count, guessed }), .. }) => {
+            let why = portal_core::clip::private_line(app.as_deref(), guessed);
+            News::ClipboardNotSent { why, help: Help::SendAnyway { count } }
         }
         // (too big for a clipboard, it goes as a file)
         Ok(sent) => News::ClipboardSent { to: sent.to, files: sent.as_file.then_some(1) },
@@ -137,12 +137,18 @@ pub async fn send(app: &AppHandle, to: Option<Vec<DeviceId>>) -> News {
     }
 }
 
+/// Can it get files now? Also one that has just come, and is greyed in the window for a moment more: the core
+/// sends to it as to any other (`canGet` in the window's views.ts).
+fn takes(p: &portal_core::events::PeerView) -> bool {
+    p.paired && (p.online || p.arriving)
+}
+
 /// Files from the clipboard to these (else the remembered), connected devices; what to say.
 async fn send_files(core: &portal_core::Core, files: Vec<std::path::PathBuf>, to: Option<&[DeviceId]>) -> News {
     let not_sent = |why: String| News::ClipboardNotSent { why, help: Help::Open };
     let Ok(s) = core.snapshot().await else { return not_sent("Ithmo isn’t ready yet".into()) };
     let wanted = |id: &DeviceId| to.map_or_else(|| s.me.send_to.contains(id), |to| to.contains(id));
-    let online: Vec<_> = s.peers.iter().filter(|p| p.paired && p.online && wanted(&p.id)).collect();
+    let online: Vec<_> = s.peers.iter().filter(|p| takes(p) && wanted(&p.id)).collect();
     if online.is_empty() {
         return not_sent("Nothing ticked is connected right now".into());
     }

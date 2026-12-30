@@ -30,6 +30,9 @@ export interface Device {
   form?: 'laptop' | 'desktop'
 }
 
+/** Why a paired computer isn't there, only as far as it's known (Mission 12 §12) */
+export type Away = 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found' | 'offline'
+
 /** Where this computer stands with another one */
 export type DeviceStatus =
   /** Paired and connected */
@@ -71,10 +74,18 @@ export interface Peer extends Device {
   status: DeviceStatus
   link?: Link
   reach?: ReachInfo
+  /** Back since a moment, and not shown as there yet: keys for it can be pressed (Mission 12 §21) */
+  arriving?: boolean
+  /** Status unreachable: why */
+  why?: Away
+  /** …with `offline`: this computer, which has no network ("this Mac") */
+  here?: string
   /** What this computer does with its files */
   incoming: Incoming
   /** What it does with this computer's files, once it has said */
   accepts?: Incoming
+  /** More than fifty loose things from here arrive together in one folder there, as it has said (Mission 12 §15) */
+  oneFolder?: boolean
   /** Status incompatible: which computer needs the update */
   outdated?: 'peer' | 'self' | 'neither'
   /** Its address, for "MacBook Pro (192.168.1.20) wants to pair" */
@@ -159,8 +170,10 @@ export interface SettingsState {
   folderPerDevice: boolean
   /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
-  /** More than fifty at once, straight into the folder: ask, one folder, or loose */
-  many: 'ask' | 'folder' | 'loose'
+  /** Somebody chose a folder of their own, instead of Downloads (Mission 12 §16) */
+  receiveChosen: boolean
+  /** More than fifty at once, straight into the folder: one folder, or loose */
+  many: 'folder' | 'loose'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
@@ -192,6 +205,8 @@ export interface FileItem {
   kind: 'folder' | 'file'
   bytes: number
   count?: number
+  /** Somebody took it off the send while that went (Mission 12 §17) */
+  off?: boolean
 }
 
 export interface Payload {
@@ -225,10 +240,31 @@ export interface HistoryEntry {
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
+  /** So many more should have come along, and didn’t */
+  missed: number
   bytes: number
   available: boolean
   canSendAgain: boolean
   reveal?: string
+}
+
+/** Where files are that aren’t on the computer that sends them */
+export type CloudPlace = 'icloud' | 'one_drive' | 'google_drive' | 'dropbox' | 'other'
+
+/** Files that are only in the cloud come first, all of them: how far that is, in files and bytes of what’s
+    only there. `added`: only files that were added. `over`: they’re here, and now they’re sent */
+export interface FromCloud {
+  place: CloudPlace
+  files: number
+  of: number
+  bytes: number
+  total: number
+  added: boolean
+  over: boolean
+  /** On the computer that sends: none has come for ten minutes. They're still waited for… */
+  slow?: boolean
+  /** …and so many could go without them */
+  rest?: number
 }
 
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
@@ -239,6 +275,8 @@ export type Asks =
   | { why: 'gone'; name: string; more: number }
   | { why: 'changed'; name: string }
   | { why: 'away'; name: string }
+  /** These didn’t come from the cloud, and nothing has gone yet (Mission 12 §36) */
+  | { why: 'cloud'; place: CloudPlace; files: number; rest: number; items: ListedItem[] }
 
 /** One transfer with one device */
 export interface Session {
@@ -255,9 +293,15 @@ export interface Session {
   shown?: Shown
   /** Offered a second ago, and a person there has to answer */
   unanswered?: boolean
+  /** "Try again now" was just pressed, and it's being tried (Mission 12 §5) */
+  trying?: boolean
   /** Files added since it began: they wait to go with it (Mission 11 §3.2).
       `asks`: a person there is asked first */
-  added?: { items: number; asks: boolean }
+  added?: { items: number; asks: boolean; things: AddedThing[]; joined: AddedThing[] }
+  /** Sender: the person there took so many of them off (Mission 12 §17) */
+  takenOff?: number
+  /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
+  oneFolder?: boolean
   /** It was offered while another was on screen already: it comes in once it
       starts, or once somebody there has to answer */
   late?: boolean
@@ -267,6 +311,8 @@ export interface Session {
   linkAtEnd?: Link
   /** Where the files landed and what had to change */
   result?: TransferResult
+  /** Not all that should have gone did (Mission 12 §37); with `failed`: none of it */
+  missed?: Missed
   /** What Received asks about where it is */
   putAway?: PutAway
   /** Why it stopped */
@@ -277,6 +323,8 @@ export interface Session {
   waitingThere?: boolean
   /** It waits for this file, which is only in the cloud and is being fetched */
   cloud?: string
+  /** Before anything goes: all that’s only in the cloud, here or on the computer that sends */
+  fromCloud?: FromCloud
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
@@ -289,16 +337,28 @@ export interface Session {
   saveTo?: string
 }
 
+/** So many files of so many didn't go, the first of them by name, each with the reason in a sentence */
+export interface Missed {
+  files: number
+  of: number
+  items: ListedItem[]
+}
+
 export interface TransferResult {
   savedTo?: string
   /** What Show in Finder shows: the first item, or the folder they're together in */
   revealPath?: string
-  /** The first item on this computer: received, where it was saved; sent, where
-      it was sent from (the success screen's picture) */
+  /** Which item the success screen shows, by its name (the same one on both computers), and where it is on this one:
+      received, where it was saved; sent, where it was sent from. `picture`: its own can stand there, it isn't one of
+      a few pixels (Mission 12 §20) */
+  cover?: string
   firstPath?: string
+  picture?: boolean
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number
+  /** What went, in all of the send's parts */
+  bytes: number
   renamed: number
   skipped: number
   longPaths: number
@@ -314,17 +374,29 @@ export interface TransferResult {
   notes: string[]
 }
 
+/** One thing that was added to a send under way. `ends`: where it ends, in bytes, once it's a part of the send */
+export interface AddedThing extends FileItem {
+  id: number
+  ends?: number
+}
+
 /** Where a delivery can be put, once it's there */
 export type Place = 'loose' | 'together' | 'app_folder' | 'numbered'
+/** What can be pressed. `apart`: so many at once, with the first delivery's question, loose after all (the key in the
+    line about them; `loose` is the picture, and that's about what comes from now on) */
+export type Pressed = Place | 'apart'
 
 /** What Received asks about where it is (Mission 11 §4.5, §8.2) */
 export interface PutAway {
   /** More than fifty at once: loose or together. Else the first delivery ever: where files go from now on */
   many: boolean
-  /** What was pressed last; while it's `moving`, they're on their way there */
+  /** What was pressed last; while it's `moving`, they're on their way there. (So many at once stay where `together`
+      says, whatever is chosen with the first delivery ever) */
   chosen: Place
   /** Somebody has pressed one of them here */
   answered: boolean
+  /** …and "Do this whenever more than 50 arrive" was ticked for it here */
+  ticked: boolean
   /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
   folder: string
   /** The folder they're loose in, by its name: "Downloads" */
@@ -332,6 +404,8 @@ export interface PutAway {
   moving: boolean
   /** "2 files stayed in Downloads." */
   note?: string
+  /** With the first delivery ever, when that's more than fifty at once: they're in one folder, or loose (Mission 12 §5) */
+  together?: boolean
 }
 
 /** An item a done screen names: "Docs/link.txt", "a link (shortcut): links aren’t sent" */
@@ -377,6 +451,8 @@ export interface QueuedItem {
   count?: number
   /** Unreadable, or a link: it won't be sent */
   unusable?: boolean
+  /** What of it is only in the cloud (`room`: so much this computer could still take, if it says) */
+  cloud?: { place: CloudPlace; files: number; bytes: number; room: number | null }
   /** An image: a small picture of it, as a data: URL (the owner's Send review) */
   preview?: string
 }
@@ -439,6 +515,16 @@ export interface ClipItem {
   private: boolean
   /** An image's small preview (data URL) */
   thumb?: string
+  /** The same text is on the Shelf: which item it is there */
+  shelfId?: ShelfId
+}
+
+/** All of an item in Recent, once it's opened: its text, or its picture (data URL) */
+export interface ClipWhole {
+  text?: string | null
+  picture?: string | null
+  /** The text goes on: this is only its beginning */
+  more?: boolean
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
@@ -467,6 +553,14 @@ export interface ShelfSeen {
   stamp: number
 }
 
+/** What's typed for the Shelf and isn't kept yet, as this computer has it written down while it's typed: the new note, and
+    items' new texts with the versions they were changed from. Never anything private
+    (crates/portal-core/src/draft.rs) */
+export interface ShelfDraft {
+  note: string
+  changes: { id: ShelfId; text: string; was: ShelfSeen }[]
+}
+
 /** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on
     another computer meanwhile; or nothing, as the item is gone */
 export type ShelfEdited = 'saved' | 'beside' | 'gone'
@@ -484,12 +578,10 @@ export interface ClipboardInfo {
   items: ClipItem[]
 }
 
-/** Good news, in the window's foot for a few seconds: one line. `more` is said where there's room for it
-    ("Sent to Desk PC" · "Paste it there with ⌘V."); what doesn't fit at all goes in a note */
+/** Good news, in a note for a few seconds (noteWords.ts, `saidNote`): "Sent to Desk PC" · "Paste it there with ⌘V." */
 export interface Said {
   text: string
   more?: string
-  at: number
 }
 
 export type NoteIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
@@ -512,7 +604,7 @@ export interface NoteKey {
   does: NoteDoes
 }
 
-/** What failed or needs a decision, in a note over the window's foot (Mission 11 §7.2) */
+/** What failed or needs a decision, and good news, in a note over the card (Mission 11 §7.2) */
 export interface Note {
   id: number
   /** What it's about: a newer one about the same takes its place, another waits behind it */
@@ -565,6 +657,10 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
+  /** Received came over this page: Done leads back to it (Mission 12, item 10) */
+  back?: Panel | 'send'
+  /** …and who was asking then: that waits where it was. Whoever asks after that comes first */
+  asked?: readonly TransferId[]
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */
@@ -596,8 +692,6 @@ export interface World {
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
       next time Ithmo opens */
   ownerSkipped: string[]
@@ -610,10 +704,8 @@ export interface World {
   mode: Mode
   /** Every transfer on screen, oldest first */
   sessions: Session[]
-  /** What failed or needs a decision: the first one shows, the others wait */
+  /** What failed or needs a decision, and good news: the first one shows, the others wait */
   notes: Note[]
-  /** The good news of the moment */
-  said?: Said
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
@@ -628,12 +720,16 @@ export type Action =
   | { type: 'cancel'; id: TransferId }
   /** Resume, or Send again, on a transfer that asks (`Asks`) */
   | { type: 'continue'; id: TransferId }
+  /** What didn’t come from the cloud stays behind */
+  | { type: 'sendTheRest'; id: TransferId }
+  /** × on what was added to a send, or on all of it (`null`): it doesn't go, or doesn't come, after all (Mission 12 §17) */
+  | { type: 'takeOff'; id: TransferId; ids: number[] | null }
   | { type: 'pause'; id: TransferId }
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */
   | { type: 'copyReceived'; id: TransferId }
   /** One of the pictures on Received: it goes there; with the first delivery ever, all after it too */
-  | { type: 'putAway'; id: TransferId; place: Place }
+  | { type: 'putAway'; id: TransferId; place: Pressed }
   /** Help → Show tips again: also the question on the first delivery (Mission 11 §8.2) */
   | { type: 'showTipsAgain' }
   /** Mission 08 §2.6: "Not now" to the question after pairing */
@@ -651,12 +747,13 @@ export type Action =
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   | { type: 'historyRemove'; ids: HistoryId[] | null }
-  | { type: 'historyUndo' }
   /** A picture of a finished transfer's image (the success screen), once */
   | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
   | { type: 'resume'; id: TransferId }
+  /** "Try again now": this computer is looked for at once (Mission 12 §5) */
+  | { type: 'tryNow'; id: DeviceId }
   /** The Shelf (Mission 05 §3.2). `answered`: the core's yes or no, for whoever
       asked: what was typed may go only once it's kept (Mission 11 §6) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean; answered?: (ok: boolean) => void }
@@ -680,12 +777,14 @@ export type Action =
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  /** A delivery is done, and a page is open: Received comes over it */
+  | { type: 'showReceived' }
+  /** A delivery is done, and something else has the screen: a note says so */
+  | { type: 'sayArrived'; id: TransferId }
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }
   | { type: 'noteClose'; id: number }
-  /** The good news doesn't fit in the foot: it goes in a note */
-  | { type: 'saidInNote' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
@@ -716,14 +815,15 @@ export type Action =
         clearReceiveNote?: boolean
       }
     }
-  | { type: 'chooseReceiveDir' }
+  /** `id`: on Received, where the first delivery goes there, too */
+  | { type: 'chooseReceiveDir'; id?: TransferId }
   /** Opens the received-files folder */
   | { type: 'openReceived' }
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
   /** The welcome's Get started or Skip: on to the normal pairing screen, or
-      straight to the app when a computer is already paired */
-  | { type: 'endWelcome' }
+      straight to the app when a computer is already paired. `skip`: without the tips (Mission 12, item 34) */
+  | { type: 'endWelcome'; skip?: boolean }
   /** Settings → Advanced → Show the welcome again (support and the owner's
       test rounds; it clears the tips too and starts from a clean window) */
   | { type: 'showWelcomeAgain' }
@@ -760,6 +860,7 @@ export type Action =
       that didn't take them the first time) */
   | { type: 'sendPaths'; paths: string[]; to?: DeviceId[] }
   | { type: 'copyClip'; id: ClipId }
+  | { type: 'clipRead'; id: ClipId; answered: (whole: ClipWhole) => void }
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }

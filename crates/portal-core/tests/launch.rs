@@ -1,5 +1,7 @@
 //! Mission 04 §1.1: two paired computers opened at about the same time
-//! connect by themselves within 5 s, without Try again.
+//! connect by themselves within 5 s, without Try again. The one that has just
+//! started shows that at once; the other one, if it showed this computer as
+//! away already, once it has stayed for five seconds (Mission 12 §21).
 //!
 //! Two `examples/peer.rs` **processes** on loopback (tested between processes
 //! on one machine; not on real hardware). The first starts, the second starts
@@ -28,6 +30,10 @@ use std::time::{Duration, Instant};
 
 /// Both up for this long without connecting fails the run.
 const TARGET: Duration = Duration::from_secs(5);
+/// Connected, and shown as there no later than this. (Five seconds, looked at every second.)
+const SHOWN: Duration = Duration::from_millis(6500);
+/// …and by the one that has just started, at once.
+const AT_ONCE: Duration = Duration::from_millis(500);
 /// How long to watch past the target, to report how late it was.
 const WATCH: Duration = Duration::from_secs(20);
 const LATE_LISTENER: f64 = 3.0;
@@ -80,6 +86,8 @@ struct Running {
     child: Child,
     lines: mpsc::Receiver<(Instant, String)>,
     log: Vec<String>,
+    /// Connected, and shown as there.
+    linked_at: Option<Instant>,
     online_at: Option<Instant>,
     exited: bool,
 }
@@ -87,8 +95,11 @@ struct Running {
 impl Running {
     fn poll(&mut self) {
         while let Ok((at, line)) = self.lines.try_recv() {
-            if line.starts_with("ONLINE ") && self.online_at.is_none() {
-                self.online_at = Some(at);
+            if line.starts_with("LINKED ") {
+                self.linked_at.get_or_insert(at);
+            }
+            if line.starts_with("ONLINE ") {
+                self.online_at.get_or_insert(at);
             }
             self.log.push(line);
         }
@@ -157,12 +168,18 @@ fn spawn(
             }
         }
     });
-    Running { child, lines: rx, log: Vec::new(), online_at: None, exited: false }
+    Running { child, lines: rx, log: Vec::new(), linked_at: None, online_at: None, exited: false }
 }
 
-/// Starts the two, `offset` apart. Returns how long after both were up they
-/// were both connected (None: not within `TARGET + WATCH`), and the logs.
-async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Duration>, Vec<String>) {
+/// How long after both were up they were connected, and how long after that each showed it: the one that
+/// was there first, and the one that has just started.
+struct Took {
+    linked: Duration,
+    shown: [Duration; 2],
+}
+
+/// Starts the two, `offset` apart. (None: not within `TARGET + WATCH`.) And the logs.
+async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Took>, Vec<String>) {
     let bin = common::peer::peer_binary();
     let tag = format!("{v:?}-{}-{}", if leader_first { "L" } else { "F" }, offset.as_secs());
     let pair = paired_pair(&tag).await;
@@ -192,7 +209,7 @@ async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Durati
         make_stale(pair.nodes[second].0.path());
         tokio::time::sleep(Duration::from_secs(20)).await;
         a.poll();
-        a.online_at = None;
+        (a.linked_at, a.online_at) = (None, None);
         a.log.push("--- the second one opens again ---".into());
         b = spawn(&bin, &pair.nodes[second], pair.nodes[first].2, v, false);
     }
@@ -201,11 +218,14 @@ async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Durati
     loop {
         a.poll();
         b.poll();
-        if let (Some(x), Some(y)) = (a.online_at, b.online_at) {
-            let both = x.max(y);
-            let took = both.saturating_duration_since(up);
+        if let (Some(x), Some(y)) = (a.linked_at.zip(a.online_at), b.linked_at.zip(b.online_at)) {
+            // The first of the two to say so: the one that has just started says it at once, the other one only
+            // after three seconds (`arriving`, looked at every second). That counted as slow once: 7.1 s for 3
+            let linked = x.0.min(y.0);
+            let shown = [x, y].map(|(_, online)| online.saturating_duration_since(linked));
+            let linked = linked.saturating_duration_since(up);
             let logs = [a.log.clone(), b.log.clone()].concat();
-            return (Some(took), logs);
+            return (Some(Took { linked, shown }), logs);
         }
         if Instant::now() > deadline {
             let mut logs = vec![format!("--- {tag} first ---")];
@@ -242,9 +262,15 @@ async fn two_apps_opened_together_connect_within_five_seconds() {
     while let Some(done) = set.join_next().await {
         let ((v, leader_first, offset), (took, logs)) = done.unwrap();
         let who = if leader_first { "leader first" } else { "follower first" };
-        let said = took.map(|t| format!("{:.1} s", t.as_secs_f64())).unwrap_or_else(|| "never".into());
+        let said = match &took {
+            Some(t) => {
+                let [linked, first, second] = [t.linked, t.shown[0], t.shown[1]].map(|d| d.as_secs_f64());
+                format!("{linked:.1} s, shown {first:.1} s and {second:.1} s later")
+            }
+            None => "never".into(),
+        };
         table.push(format!("{v:?}, {who}, second starts after {} s: connected {said}", offset.as_secs()));
-        if took.is_none_or(|t| t > TARGET) {
+        if took.is_none_or(|t| t.linked > TARGET || t.shown[0] > SHOWN || t.shown[1] > AT_ONCE) {
             failures.push(format!("{v:?}, {who}, offset {} s: {said}\n{}", offset.as_secs(), logs.join("\n")));
         }
     }
@@ -252,7 +278,7 @@ async fn two_apps_opened_together_connect_within_five_seconds() {
     println!("{}", table.join("\n"));
     assert!(
         failures.is_empty(),
-        "{} of {} runs didn't connect within 5 s:\n\n{}",
+        "{} of {} runs didn't connect within 5 s, or showed it too late:\n\n{}",
         failures.len(),
         table.len(),
         failures.join("\n\n")

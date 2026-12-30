@@ -4,20 +4,20 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { CoreMessage, CoreNewsKind } from '../core/bridge'
 import type { PopupShow } from '../core/popup'
-import { EMPTY, layout, onePress, sizesFrom, spoken, step, urgent } from './popupLogic'
+import { EMPTY, layout, onePress, sizesFrom, spoken, step, urgent, fitLine } from './popupLogic'
 import type { Happens, Stage } from './popupLogic'
 
 const message = (kind: CoreNewsKind, over: Partial<CoreMessage> = {}): CoreMessage => ({
   kind,
   icon: 'lock',
   title: { words: 'Not shared' },
-  line: 'Tor Browser marks copies as private',
+  line: '“Tor Browser” marks copies as private',
   keys: [{ does: 'send_anyway', label: 'Send anyway', main: false }],
   close: true,
   stays: 5000,
   ...over,
 })
-const show = (id: number, kind: CoreNewsKind = 'not_shared', over: Partial<CoreMessage> = {}): PopupShow => ({ type: 'show', id, message: message(kind, over), dark: null })
+const show = (id: number, kind: CoreNewsKind = 'not_shared', over: Partial<CoreMessage> = {}): PopupShow => ({ type: 'show', id, message: message(kind, over) })
 const open = (id: number, on = true): Happens => ({ type: 'open', id, on })
 const leave = (id: number): Happens => ({ type: 'leave', id })
 const out: Happens = { type: 'out' }
@@ -56,8 +56,8 @@ describe('what follows what', () => {
   })
 
   it('newer news of the same kind takes its place where it stands: small stays small, open stays open', () => {
-    const small = after(show(1), show(2, 'not_shared', { line: 'KeePassXC marks copies as private' }))
-    expect(small.stage).toMatchObject({ on: { id: 2, open: false, message: { line: 'KeePassXC marks copies as private' } }, leaving: false, next: null })
+    const small = after(show(1), show(2, 'not_shared', { line: '“KeePassXC” marks copies as private' }))
+    expect(small.stage).toMatchObject({ on: { id: 2, open: false, message: { line: '“KeePassXC” marks copies as private' } }, leaving: false, next: null })
     expect(after(show(1), open(1), show(2)).stage.on).toMatchObject({ id: 2, open: true })
     // It's the same turn: nothing goes and nothing comes
     expect(small.stage.on?.turn).toBe(after(show(1)).stage.on?.turn)
@@ -207,6 +207,40 @@ describe('how wide it is', () => {
     })
   })
 
+  // The Mac's sheet of 30 December: "DESKTOP-4F7K2Q_Marketing_Department_…", and nothing of what had happened
+  describe('a line with a long name in it', () => {
+    const PC = 'DESKTOP-4F7K2Q_Marketing_Department_Second_Floor_Meeting_Room-3'
+    const width = (words: string) => [...words].length * 7
+    const fit = (line: string, names: string[], letters: number) => fitLine(line, names, width, letters * 7)
+    it('the name gives way in its middle, what happened stays', () => {
+      expect(fit(`${PC} isn’t connected right now`, [PC], 40)).toBe('DESKTOP-4…om-3 isn’t connected right now')
+      expect(fit(`It was paused for too long, so ${PC} removed it`, [PC], 60)).toMatch(/^It was paused for too long, so DESKTOP-4.*…om-3 removed it$/)
+      const MAC = 'Marketing Department Second Floor Laptop'
+      expect(fit(`${MAC} isn’t connected right now`, [MAC], 40)).toMatch(/^Marketing.*…ptop isn’t connected right now$/)
+      // (no gap beside the dots)
+      expect(fit(`${MAC} Pro isn’t connected right now`, [`${MAC} Pro`], 40)).toMatch(/^Marketing\S*( \S+)*…Pro isn’t connected right now$/)
+    })
+    it('what stands in quotes is a name, too, and a file keeps its type', () => {
+      expect(fit('“Microsoft Remote Desktop Connection Manager” marks copies as private', [], 44)).toMatch(/^“Microsoft.*…ager” marks copies as private$/)
+      expect(fit('8 didn’t come: The_Big_Kitchen_Renovation_Final_Quote_2027.pdf and 7 more', ['The_Big_Kitchen_Renovation_Final_Quote_2027.pdf'], 46)).toMatch(/^8 didn’t come: The_Big_.*…2027\.pdf and 7 more$/)
+    })
+    it('of two names the longer one first; with room for it nothing is touched', () => {
+      const line = `To Marketing-Department-Laptop-03 and ${PC}`
+      const got = fit(line, ['Marketing-Department-Laptop-03', PC], 56)
+      expect(width(got)).toBeLessThanOrEqual(56 * 7)
+      expect(got).toMatch(/^To Marketing.* and DESKTOP.*…om-3$/)
+      expect(fit('To Desk PC', ['Desk PC'], 40)).toBe('To Desk PC')
+    })
+    it('where that isn’t enough the second half goes: what’s left is a sentence, and true', () => {
+      expect(fit(`It was paused for too long, so ${PC} removed what had arrived`, [PC], 50)).toBe('It was paused for too long')
+      expect(fit('“The_Big_Kitchen_Final_Quote_2027.pdf” arrived damaged and was discarded', [], 45)).toMatch(/^“The_Big_.*2027\.pdf” arrived damaged$/)
+    })
+    it('where even that is too much both ends of the name still stand, and the line is cut as before', () => {
+      expect(fit(`${PC} isn’t connected right now`, [PC], 12)).toBe('DESK…om-3 isn’t connected right now')
+      expect(fit('A sentence that has no name in it at all', [], 10)).toBe('A sentence that has no name in it at all')
+    })
+  })
+
   it('without keys the words have all of it', () => {
     expect(layout({ title: 60, line: 1400, keys: 0 }, sizes).line).toBe(460 - 44 - 18)
   })
@@ -247,7 +281,7 @@ describe('when there’s room for the line and the keys (0: small, 1: open)', ()
 
 describe('what a screen reader hears', () => {
   it('all of it, once, and that it can be done in the window too', () => {
-    expect(spoken(message('not_shared'))).toBe('Not shared. Tor Browser marks copies as private. Send anyway: you can do that in Ithmo’s window too.')
+    expect(spoken(message('not_shared'))).toBe('Not shared. “Tor Browser” marks copies as private. Send anyway: you can do that in Ithmo’s window too.')
     const two: CoreMessage = message('arrived', {
       title: { words: '3 photos arrived' },
       line: 'From Desk PC · in Downloads',

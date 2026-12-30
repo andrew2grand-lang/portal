@@ -17,7 +17,7 @@ pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has WebView2; its rules are tried on every system"))]
 mod webviews;
 mod window;
 mod window_place;
@@ -41,6 +41,30 @@ const HIDDEN_ARG: &str = "--hidden";
 /// Check for an update at once and, if there is one, install it and restart
 /// (support and the end-to-end update test; the same as pressing Restart).
 const UPDATE_NOW_ARG: &str = "--update-now";
+/// To the Ithmo that runs: start yourself again, as after an update. For the end-to-end test alone: no Ithmo
+/// that anybody downloads knows it.
+const RESTART_NOW_ARG: &str = "--restart-now";
+
+/// In the data folder: which version was started last. It's gone when somebody has pressed "Restart".
+const LAST_VERSION_FILE: &str = "last-version";
+
+/// Does this start come without its window? Only the one at login does. After an update, and when Ithmo
+/// starts itself again, the new one is given the words of the one before, also "quietly"; but there somebody
+/// has pressed a key, and waits for the window. (The updater has no way to change those words, and up to
+/// beta.5 it's the old version that writes them.) So the first start of a version is never a quiet one.
+fn comes_quietly(hidden: bool, last: Option<&str>, version: &str) -> bool {
+    hidden && last == Some(version)
+}
+
+/// Ithmo starts itself again: somebody has pressed a key for that. Its core has stopped by now.
+pub(crate) fn starts_again(app: &tauri::AppHandle) -> ! {
+    shell::QUITTING.store(true, Ordering::SeqCst);
+    instance::ending();
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join(LAST_VERSION_FILE));
+    }
+    app.restart()
+}
 
 /// A window as automation can reach it on Windows: Edge's WebDriver asks for a debugging port
 /// through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and wry's own browser arguments would otherwise
@@ -59,17 +83,36 @@ pub(crate) fn driveable(
     window
 }
 
+/// Ithmo was started once more while it runs (instance.rs): "Send with Ithmo" hands its paths over; a
+/// person sees the window. Open at login only wants it to run.
+pub(crate) fn started_again(app: &tauri::AppHandle, args: &[String]) {
+    let paths = send_with::paths_from_args(args);
+    if !paths.is_empty() {
+        send_with::add(app, paths)
+    } else if cfg!(debug_assertions) && args.iter().any(|a| a == RESTART_NOW_ARG) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { updates::starts_again(&app).await });
+    } else if args.iter().any(|a| a == HIDDEN_ARG) {
+        tracing::info!(target: "launch", "started quietly while it runs: nothing to show");
+    } else {
+        // on the window thread: this may run on another one (macOS), and
+        // asking whether the window shows waits on it (Mission 10 §10b)
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2, "Ithmo was started again"));
+    }
+}
+
 /// The main window, from its entry in tauri.conf.json ("create": false), built
 /// here so automation can reach it (`driveable`).
-fn main_window(
-    app: &mut tauri::App,
+pub(crate) fn main_window(
+    app: &tauri::AppHandle,
     appearance: portal_core::model::Appearance,
     data_dir: &std::path::Path,
 ) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Ok(());
     };
-    let mut builder = driveable(tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?);
+    let mut builder = driveable(tauri::WebviewWindowBuilder::from_config(app, &config)?);
     // The saved appearance is part of building the window, not a change made
     // to it while the app opens (Mission 10 §1.0: that change, made from the
     // wrong thread, is what froze the PC and then kept it from opening).
@@ -86,6 +129,8 @@ fn main_window(
         let _ = window.set_background_color(Some(shell::opening_ground(appearance, Some(tauri::Theme::Dark))));
     }
     window_place::put(&window, data_dir);
+    #[cfg(windows)]
+    instance::hear_closing(&window);
     Ok(())
 }
 
@@ -113,12 +158,16 @@ pub(crate) const LOG_FILE: &str = "ithmo.log";
 /// What it's called once it has grown large and a new one was begun
 pub(crate) const OLD_LOG_FILE: &str = "ithmo.old.log";
 
+/// The log file, once it's open: what it has only counted is written down when Ithmo ends.
+static LOG: std::sync::OnceLock<portal_core::calm::Shared<std::fs::File>> = std::sync::OnceLock::new();
+
 /// Logs go to stdout and to `ithmo.log` in the OS log folder
 /// (macOS ~/Library/Logs/com.ithmo.desktop, Windows
 /// %LOCALAPPDATA%\com.ithmo.desktop\logs), so a release build on
 /// Windows, which has no console, can still be diagnosed.
 fn init_logging(dir: &std::path::Path, rotate: bool) {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
+    use tracing_subscriber::prelude::*;
     static STARTED: std::sync::Once = std::sync::Once::new();
     let mut first = false;
     STARTED.call_once(|| first = true);
@@ -137,13 +186,19 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
     // says what the check found, at info.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info,tauri_plugin_updater=off".into());
+    #[cfg(windows)]
+    let filter = tracing_subscriber::filter::FilterExt::and(filter, webviews::OnlyOnce);
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
-            let writer = std::io::stdout.and(std::sync::Mutex::new(file));
-            let _ = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).try_init();
+            // (the same failure within ten minutes is a count: Mission 12 §42)
+            let log = LOG.get_or_init(|| portal_core::calm::Shared::new(portal_core::calm::Calm::new(file)));
+            let writer = std::io::stdout.and(move || log.clone());
+            let lines = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
+            let _ = tracing_subscriber::registry().with(lines.with_filter(filter)).try_init();
         }
         Err(_) => {
-            let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+            let _ =
+                tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_filter(filter)).try_init();
         }
     }
 }
@@ -165,19 +220,9 @@ pub fn run() {
     tracing::info!(target: "launch", "process {} starting", std::process::id());
     instance::before_start(IDENTIFIER);
     let builder = tauri::Builder::default()
-        // Must be first: a second launch focuses this instance and exits. A
-        // launch from File Explorer's "Send with Ithmo" hands its path over.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let paths = send_with::paths_from_args(&args);
-            if paths.is_empty() {
-                // on the window thread: this callback may run on another one (macOS), and
-                // asking whether the window shows waits on it (Mission 10 §10b)
-                let app2 = app.clone();
-                let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2, "Ithmo was started again"));
-            } else {
-                send_with::add(app, paths)
-            }
-        }))
+        // Must be first: a second launch focuses this instance and exits. (On Windows only an older
+        // version still comes by here: a launch of this one has handed over before, in instance.rs.)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| started_again(app, &args)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -213,13 +258,20 @@ pub fn run() {
             bridge::portal_set_connected,
             bridge::portal_save_settings,
             bridge::portal_send,
+            bridge::portal_pick,
+            bridge::portal_ready,
+            bridge::portal_keep_ready,
             bridge::portal_describe,
             bridge::portal_preview,
             bridge::portal_thumbnail,
+            bridge::portal_picture,
             bridge::portal_accept,
             bridge::portal_decline,
             bridge::portal_cancel,
             bridge::portal_continue,
+            bridge::portal_send_the_rest,
+            bridge::portal_take_off,
+            bridge::portal_receive_into,
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,
@@ -227,15 +279,18 @@ pub fn run() {
             bridge::portal_put_away,
             bridge::portal_clip_not_now,
             bridge::portal_history_remove,
-            bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
+            bridge::portal_try_now,
             bridge::portal_send_again,
             bridge::portal_fix_firewall,
             bridge::portal_dismiss,
             bridge::portal_update_status,
             bridge::portal_update_check,
             bridge::portal_writing,
+            bridge::portal_draft,
+            bridge::portal_is_private_copy,
+            bridge::portal_keep_draft,
             bridge::portal_quit,
             bridge::portal_update_restart,
             bridge::portal_update_later,
@@ -246,6 +301,7 @@ pub fn run() {
             bridge::portal_resume_clip_sync,
             bridge::portal_set_clip_to,
             bridge::portal_copy_clip,
+            bridge::portal_clip_read,
             bridge::portal_copy_technical_log,
             bridge::portal_open_received,
             bridge::portal_open_file,
@@ -270,6 +326,7 @@ pub fn run() {
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,
+            bridge::portal_login_item_on,
             bridge::portal_send_private,
             bridge::portal_clip_to_shelf,
             popup::popup_ready,
@@ -289,7 +346,16 @@ pub fn run() {
                 && !shell::QUITTING.load(Ordering::SeqCst)
             {
                 api.prevent_close();
+                instance::window_closed();
                 window::hide(window.app_handle(), "closed; Ithmo goes on without it");
+            }
+            // The pop-up is there for as long as Ithmo is. It has nothing to close it with, so this comes from
+            // outside ("End task", taskkill), and it would never have come up again
+            if window.label() == popup::LABEL
+                && let WindowEvent::CloseRequested { api, .. } = event
+                && !shell::QUITTING.load(Ordering::SeqCst)
+            {
+                api.prevent_close();
             }
             if window.label() == shell::MAIN
                 && let WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
@@ -325,7 +391,7 @@ pub fn run() {
             }
             launch::enter(&data_dir, "building the window");
             launch::step("window: building");
-            main_window(app, appearance, &data_dir)?;
+            main_window(app.handle(), appearance, &data_dir)?;
             launch::step("window: built");
             shell::launched_in(appearance);
             // The guard covers the native steps that apply the saved appearance (the window's
@@ -373,9 +439,16 @@ pub fn run() {
             if !staged.is_empty() {
                 send_with::add(app.handle(), staged);
             }
-            if !std::env::args().any(|a| a == HIDDEN_ARG) {
+            let (version, last_version) = (app.package_info().version.to_string(), data_dir.join(LAST_VERSION_FILE));
+            let last = std::fs::read_to_string(&last_version).ok();
+            if !comes_quietly(std::env::args().any(|a| a == HIDDEN_ARG), last.as_deref(), &version) {
                 launch::step("window: showing");
                 window::show(app.handle(), "Ithmo started");
+            }
+            if last.as_deref() != Some(&version)
+                && let Err(e) = std::fs::write(&last_version, &version)
+            {
+                tracing::warn!(target: "launch", "which version this is couldn’t be written down: {e}");
             }
             window::changed(app.handle());
             instance::running(app.handle());
@@ -388,10 +461,17 @@ pub fn run() {
         .expect("error while building the app")
         .run(|app, event| match event {
             RunEvent::Exit => {
+                shell::session_ends(app);
                 window_place::save();
                 #[cfg(windows)]
                 webviews::let_go();
+                // (its socket first: a launch that finds no file must not find that either)
+                tauri_plugin_single_instance::destroy(app);
                 instance::gone(IDENTIFIER);
+                if let Some(log) = LOG.get() {
+                    log.end();
+                }
+                tracing::info!(target: "launch", "Ithmo has ended");
             }
             // Last window closed (or hidden): stay alive in the tray.
             RunEvent::ExitRequested { code: None, api, .. } if !shell::QUITTING.load(Ordering::SeqCst) => {
@@ -408,4 +488,17 @@ pub fn run() {
                 let _ = app;
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_start_at_login_comes_without_the_window() {
+        assert!(comes_quietly(true, Some("0.6.0-beta.6"), "0.6.0-beta.6"), "at login");
+        assert!(!comes_quietly(false, Some("0.6.0-beta.6"), "0.6.0-beta.6"), "by a person");
+        assert!(!comes_quietly(true, Some("0.6.0-beta.6"), "0.6.0-beta.7"), "after an update");
+        assert!(!comes_quietly(true, None, "0.6.0-beta.6"), "after one from beta.5, or it has started itself again");
+    }
 }

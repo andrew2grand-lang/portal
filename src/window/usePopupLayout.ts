@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { letters } from '../components/FileName/splitName'
 import type { CoreMessage } from '../core/bridge'
-import { layout, sizesFrom, wholeTitle } from './popupLogic'
+import { fitLine, layout, lineRoom, sizesFrom, wholeTitle } from './popupLogic'
 import type { Layout } from './popupLogic'
 
 export interface Drawn {
@@ -30,7 +30,11 @@ export function usePopupLayout(id: number, message: CoreMessage) {
       const css = getComputedStyle(el)
       const sizes = sizesFrom((token) => css.getPropertyValue(`--${token}`))
       const name = part('head') && { letters: reaches(part('head')!, sizes.maxOpen), dots: width('dots'), rest: width('rest') }
-      const next = layout({ title: width('title'), line: width('line'), keys: width('keys'), name: name ?? undefined }, sizes)
+      const [whole, keys] = [width('line'), width('keys')]
+      const measured = measures(part('line'))
+      const says = fitLine(message.line, message.names ?? [], (words) => (words === message.line ? whole : measured(words)), lineRoom(keys, sizes))
+      const shortened = says !== message.line
+      const next = { ...layout({ title: width('title'), line: shortened ? measured(says) : whole, keys, name: name ?? undefined }, sizes), ...(shortened && { says }) }
       setDrawn((now) => (now?.id === id && now.message === message && JSON.stringify(now.layout) === JSON.stringify(next) ? now : { id, message, layout: next }))
     }
     const watch = new ResizeObserver(measure)
@@ -47,6 +51,15 @@ export function usePopupLayout(id: number, message: CoreMessage) {
     }
   }, [id, message])
   return [ruler, drawn] as const
+}
+
+/** How wide any words are in this one's letters (px), a pixel more than less: a browser would cut them for a fraction */
+function measures(el: Element | null): (words: string) => number {
+  const pen = document.createElement('canvas').getContext('2d')
+  if (!el || !pen) return () => 0
+  const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(el)
+  pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
+  return (words) => Math.ceil(pen.measureText(words).width) + 1
 }
 
 /** How far each letter of a name reaches (px), up to the one that's too far for any pop-up */

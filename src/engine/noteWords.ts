@@ -3,11 +3,11 @@
    sentences are shown as they are, but for the few that something here helps with (`KNOWN`). What's technical
    isn't said: it's in Details. (The core's messages have their words from the core: core/messages.ts.) */
 import { APP_NAME } from '../platform'
-import { revealLabel, shortFolder } from '../window/stage/where'
+import { goTo, revealLabel } from '../window/stage/where'
 import type { DeviceId } from './ids'
-import type { Action, Note, NoteDoes, NoteKey, Said, Side, World } from './types'
+import type { Action, Missed, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
 import { targets } from './views'
-import { names } from './words'
+import { itemCount, names } from './words'
 
 /** A note's words, before it has a number */
 export type NoteWords = Omit<Note, 'id'>
@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'sayArrived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
@@ -92,6 +92,20 @@ function clipRefused(a: Extract<Action, { type: 'sendClipboard' | 'sendText' }>,
   return failed('clipboard', not, said ?? 'It’s still on the clipboard here.', [again(a)])
 }
 
+/** Windows: marked in the file dialog, and there's no path to them (a phone's folder, say) */
+export const notAdded = (n: number): NoteWords =>
+  failed('files', n === 1 ? '1 item wasn’t added' : `${n} items weren’t added`, `${n === 1 ? 'It isn’t' : 'They aren’t'} on a disk of this PC. Copy ${n === 1 ? 'it' : 'them'} there first.`)
+
+/** Windows: folders were marked in the file dialog, and something else was typed: only that was added. null: Windows
+    didn't say what was marked */
+export const foldersNotAdded = (n: number | null): NoteWords =>
+  failed(
+    'files',
+    n === null ? 'Folders may be missing' : n === 1 ? '1 folder wasn’t added' : `${n} folders weren’t added`,
+    n === null ? 'Windows didn’t say what was marked. Add folders here.' : `What you typed was added. Add ${n === 1 ? 'the folder' : 'the folders'} here.`,
+    [key('Add folder', { type: 'pickFiles', folders: true })],
+  )
+
 const nameOf = (w: World, id: DeviceId) => w.peers.find((p) => p.id === id)?.name ?? 'That computer'
 
 const logNotSaved = (a: Action, said: string | undefined) =>
@@ -111,6 +125,9 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   pause: ['transfer', 'The transfer isn’t paused', 'It goes on for now.'],
   resume: ['transfer', 'The transfer didn’t resume', 'It’s still paused. Nothing is lost.'],
   continue: ['transfer', 'The transfer can’t go on yet', 'Nothing is lost.'],
+  tryNow: ['transfer', 'That wasn’t tried', 'It’s tried again by itself.'],
+  sendTheRest: ['transfer', 'The rest wasn’t sent', 'Nothing is lost.'],
+  takeOff: ['transfer', 'Nothing was taken off', 'It may be there already.'],
   dismiss: ['transfer', 'That’s still on the screen', 'It couldn’t be put away.'],
   putAway: (a, said) => failed('transfer', 'Nothing was moved', said ?? 'The files are where they were.', said ? [] : [again(a)]),
   unqueueNext: ['transfer', 'That still goes next', 'It couldn’t be taken off.'],
@@ -126,6 +143,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   sendClipboard: clipRefused,
   sendText: clipRefused,
   copyClip: (_, said) => (is('goneFromRecent', said) ? failed('clipboard', 'That isn’t in Recent any more', 'It keeps the last 7 things, each for a day.') : ['clipboard', 'Not copied', CLIPBOARD_BUSY]),
+  clipRead: (_, said) => (is('goneFromRecent', said) ? failed('clipboard', 'That isn’t in Recent any more', 'It keeps the last 7 things, each for a day.') : ['clipboard', 'That couldn’t be opened', 'It’s still in Recent.']),
   copyDownloadLink: ['clipboard', 'The link wasn’t copied', CLIPBOARD_BUSY],
   removeClip: ['clipboard', 'That’s still in Recent', 'It couldn’t be removed.'],
   clearClips: ['clipboard', 'Recent wasn’t cleared', 'It’s all still there.'],
@@ -178,7 +196,8 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   setTarget: ['setting', 'Your choice wasn’t saved', `It holds until ${APP_NAME} closes.`],
   // No key: only its own switch ever changes it (CLAUDE.md, "This Mac")
   setOpenAtLogin: () => failed('setting', 'That setting wasn’t changed', 'Its switch shows how it is now. Try it there again.'),
-  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${shortFolder(w.settings.receiveDir, side)}.`],
+  // (the core says why, when nothing can be saved in the one that was picked)
+  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${goTo(w.settings.receiveDir, side)}.`],
   endWelcome: ['setting', 'That wasn’t saved', 'The welcome may show again next time.'],
   showWelcomeAgain: ['setting', 'The welcome didn’t open', 'Nothing was changed.'],
   showTipsAgain: ['setting', 'Only the tips start over', 'Where files go isn’t asked again yet.'],
@@ -198,7 +217,6 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   openPanel: (a) => (a.panel === 'history' ? ['history', 'The history couldn’t be read', 'It’s still on this computer.'] : ['pairing', 'The search didn’t start again', `${APP_NAME} goes on looking by itself.`]),
   clearHistory: ['history', 'The history wasn’t cleared', 'It’s all still there.'],
   historyRemove: (a) => (a.ids ? ['history', 'That’s still in the history', 'It couldn’t be removed.'] : ['history', 'The history wasn’t cleared', 'It’s all still there.']),
-  historyUndo: (a, said) => failed('history', 'The history isn’t back', said ?? 'It couldn’t be brought back.', said ? [] : [again(a)]),
   checkUpdates: ['update', 'Couldn’t check for updates', `${APP_NAME} stays as it is.`],
   restartToUpdate: ['update', 'The update didn’t start', `${APP_NAME} stays as it is.`],
   updateLater: ['update', 'The update still waits', 'It couldn’t be put off.'],
@@ -232,17 +250,31 @@ export function aboutKind(a: Action): string | undefined {
 /** They mark everything that's copied in them: "Password managers do the same" would be about themselves */
 const PASSWORD_APP = /pass|warden|dashlane|keychain/i
 
-/** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other */
-export function privateNote(app: string | undefined, count: number): NoteWords {
-  const asks = `${app ?? 'The app you copied this from'} asks other apps not to share what you copy there.`
+/** Why Ithmo holds back a copy that no app marked (`Guess` in the core's clip.rs): from a browser's own window or
+    page it may be a password; `unsaid`: the browser doesn't say of everything where it was copied (Firefox);
+    `picture`: one of the browser's own, and no password */
+export type Guess = 'password' | 'unsaid' | 'picture'
+
+/** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other. `guessed`: nobody
+    marked it, and this is why it stayed (Mission 12, item 24) */
+export function privateNote(app: string | undefined, count: number, guessed?: Guess): NoteWords {
+  const asks = `${app ? `“${app}”` : 'The app you copied this from'} asks other apps not to share what you copy there.`
+  const line = app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`
   return {
     kind: 'clipboard',
     icon: 'lock',
-    title: { words: 'Not sent: it’s marked private' },
-    line: app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`,
+    title: { words: !guessed ? 'Not sent: it’s marked private' : guessed === 'picture' ? 'Not sent: it may be private' : 'Not sent: it may be a password' },
+    // (no app: it's from before Ithmo was opened, on a Mac, and nothing says afterwards where it was copied)
+    line: guessed ? heldLine(app, guessed) : line,
     keys: [key('Put on Shelf', { type: 'clipToShelf', count }), key('Send anyway', { type: 'sendPrivate', count })],
     failed: true,
   }
+}
+
+function heldLine(app: string | undefined, guessed: Guess): string {
+  if (guessed === 'picture') return `It’s a picture from ${app ?? 'the browser'} itself, not from a web page.`
+  if (!app) return 'Ithmo didn’t see where it was copied.'
+  return guessed === 'unsaid' ? `“${app}” doesn’t say where it was copied.` : `You copied it in ${app} itself, not on a web page.`
 }
 
 /** Files are on the clipboard ("2 files on the clipboard", says the core): they go as a transfer, after one press */
@@ -260,9 +292,9 @@ export function filesNote(said: string, paths: string[], w: World): NoteWords {
   }
 }
 
-/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" The foot
-    has room for its first words; that it didn't go everywhere is a note */
-export function sentWords(answer: string, w: World): { said: Omit<Said, 'at'> } | { note: NoteWords } {
+/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" Good
+    news says it in a few words; that it didn't go everywhere has a line of its own */
+export function sentWords(answer: string, w: World): { said: Said } | { note: NoteWords } {
   const file = /too big for a clipboard, so it’s being sent to (.+) as a file instead/.exec(answer)
   if (file) return { said: { text: `It’s going to ${file[1]} as a file`, more: 'It’s too big for a clipboard.' } }
   const sent = /^(Sent to .+) \([^()]*\)\. (.*)$/s.exec(answer)
@@ -309,8 +341,30 @@ export function notSent(refusals: { id: DeviceId; why: string | undefined }[], p
 /** A change was saved while another computer had changed the same text: both are there */
 export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words: 'This was changed on another computer' }, line: 'Yours is kept beside it.', keys: [], failed: false }
 
-/** Good news that the foot has no room for (a long name in a small window) */
-export const saidNote = ({ text, more }: Pick<Said, 'text' | 'more'>): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+/** Good news: where every other message stands, at every size (Mission 12, item 33) */
+export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+
+/** A delivery is done while another transfer, or a list that's to be sent, has the screen: "3 items arrived" (Mission
+    12, item 10). Show brings Received up, with all it has to say and to ask */
+export function arrivedNote({ payload, peer, missed }: Session, w: World): NoteWords {
+  const n = itemCount(payload)
+  const [first] = payload.items
+  const from = w.peers.find((p) => p.id === peer)?.name
+  return {
+    kind: 'arrived',
+    icon: first && n === 1 && first.kind === 'folder' ? 'folder' : 'file',
+    title: missed ? { words: `${missed.of - missed.files} of ${missed.of} arrived` } : n === 1 && first ? { name: first.name, words: 'arrived' } : { words: `${n} items arrived` },
+    line: missed ? didntCome(missed) : from ? `From ${from}` : '',
+    keys: [{ ...key('Show', { type: 'showReceived' }), main: true }],
+    failed: false,
+  }
+}
+
+/** "2 didn’t come: IMG_2042.heic and 1 more": the pop-up's words for it (news.rs, `Part`) */
+function didntCome({ files, items }: Missed): string {
+  const name = items[0]?.path.split('/').at(-1)
+  return `${files} didn’t come${name ? `: ${name}` : ''}${name && files > 1 ? ` and ${files - 1} more` : ''}`
+}
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */
 export const NOT_THIS_TIME = 'That didn’t work this time.'

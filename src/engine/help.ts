@@ -11,7 +11,7 @@ export type HelpTopicId = (typeof HELP_TOPIC_IDS)[number]
 
 /** A key under an answer: to a screen of Ithmo's, to a page of the system's settings, or
     one that does it right there */
-export type HelpKey = { label: string } & ({ panel: Panel; tab?: SettingsTab } | { url: string } | { does: 'tips' | 'report' })
+export type HelpKey = { label: string } & ({ panel: Panel; tab?: SettingsTab } | { url: string } | { does: 'report' })
 
 export interface HelpQuestion {
   q: string
@@ -28,6 +28,8 @@ export interface HelpTopic {
 
 const DEVICES: HelpKey = { label: 'Open Settings → Devices', panel: 'settings', tab: 'devices' }
 const CLIPBOARD: HelpKey = { label: 'Open Clipboard', panel: 'clipboard' }
+/** The key on Help's first page, below the topics (Mission 12, item 40) */
+export const TIPS_AGAIN = 'Show tips again'
 const REPORT: HelpKey = { label: 'Report a problem', does: 'report' }
 
 export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
@@ -38,8 +40,8 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'How do I pair my other computer?',
-          a: `Open ${APP_NAME} on both, on the same Wi-Fi, and press Pair beside the other one.`,
-          why: 'Press Show code there and type that code here.',
+          a: `Open ${APP_NAME} on both and press Pair beside the other one.`,
+          why: 'Press Show code there and type it here. Both need the same network (Wi-Fi, a hotspot or a cable).',
         },
         { q: 'How do I add another computer later?', a: 'Press Pair another computer.', keys: [{ label: 'Pair another computer', panel: 'add' }] },
         {
@@ -54,7 +56,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
           why: `When one is ready, press Restart ${APP_NAME} to update.`,
           keys: [{ label: 'Open Settings', panel: 'settings', tab: 'general' }],
         },
-        { q: 'How do I see the tips again?', a: 'Press Show tips again. Each shows once more.', keys: [{ label: 'Show tips again', does: 'tips' }] },
+        { q: 'How do I see the tips again?', a: `Press ${TIPS_AGAIN} at the end of this page.` },
       ],
     },
     {
@@ -100,7 +102,6 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         {
           q: 'How does it work?',
           a: 'Copy on one computer, paste on the other: ⌘V on a Mac, Ctrl+V on a PC.',
-          why: 'Clipboard sync turns it on or off.',
         },
         {
           q: 'How do I choose who gets it?',
@@ -134,7 +135,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'No computers found?',
-          a: `Open ${APP_NAME} on the other computer, on the same Wi-Fi, then press Look again.`,
+          a: `Open ${APP_NAME} on the other one, on the same network, then press Look again.`,
           ...(mac
             ? {
                 why: `From macOS 15 on, turn on ${APP_NAME} under Local Network in System Settings.`,
@@ -142,23 +143,27 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
               }
             : { why: 'Still nothing? The Connection check says why.', keys: [{ label: 'Connection check', panel: 'doctor' as const }] }),
         },
-        { q: 'A computer says “Asleep or off”. What now?', a: `Wake it, and make sure ${APP_NAME} is open there.`, why: 'It then connects by itself. There is nothing to press.' },
+        {
+          q: `It says “Asleep”, “${APP_NAME} is closed there”, “On another network” or “Not found”.`,
+          a: `Wake it, open ${APP_NAME} on it, and put both on the same network.`,
+          why: 'Then it connects by itself.',
+        },
         {
           q: 'My network keeps computers apart.',
-          a: 'Use your home network, or type its address.',
+          a: 'Use your home network or a hotspot, or type its address.',
           why: 'Guest, school and office Wi-Fi often do.',
           keys: [{ label: 'Type its address', panel: 'connect' }],
         },
         {
           q: 'Why is it slow?',
-          a: 'Move closer to the router, or plug one computer in with a network cable.',
-          why: `${APP_NAME} sends as fast as your network allows. Walls, distance and other devices slow Wi-Fi down.`,
+          a: 'Move closer to the router, or use a network cable.',
+          why: `${APP_NAME} is as fast as your network. Walls, distance and other devices slow Wi-Fi down.`,
           keys: [REPORT],
         },
         {
           q: 'The Wi-Fi dropped during a send.',
-          a: 'Nothing to do. It carries on by itself once both computers are back on the network.',
-          why: 'Also after a restart, for up to 24 hours. Nothing is sent twice.',
+          a: 'Nothing to do. It carries on by itself, also after a restart, for up to 24 hours.',
+          why: 'Some routers take up to a minute to let two computers see each other.',
         },
       ],
     },
@@ -166,7 +171,10 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       title: 'Privacy',
       questions: [
         { q: 'Does anything go through a server?', a: 'No. Everything goes straight between your paired computers, encrypted.' },
-        { q: 'What isn’t sent?', a: 'Copies an app marks as private, as password managers do.', why: 'Need one there? Press Send clipboard, then Send anyway.' },
+        // (on a Mac Firefox and Safari don't say where in them something was copied: measured, 28 December 2026)
+        mac
+          ? { q: 'What isn’t sent?', a: 'What apps mark as private, and passwords saved in Chrome or Edge.', why: 'Passwords from web pages, Safari and Firefox go. Send anyway sends a private one.' }
+          : { q: 'What isn’t sent?', a: 'What apps mark as private, and passwords Ithmo can tell.', why: 'A password on a web page looks like any text, and goes. Send anyway sends a private one.' },
         { q: 'Who can pair with my computer?', a: 'Only someone you give the code to.', why: 'After ten wrong codes, pairing locks until you press Allow pairing again.' },
       ],
     },
@@ -206,3 +214,7 @@ export function searchHelp(topics: HelpTopic[], query: string): HelpTopic[] {
     .map((t) => ({ ...t, questions: t.questions.filter((x) => words.every((w) => `${t.title} ${x.q} ${x.a} ${x.why ?? ''}`.toLowerCase().includes(w))) }))
     .filter((t) => t.questions.length > 0)
 }
+
+/** Is the question about the tips in this list? Then their key stands under it: on the first page, and when it's
+    what somebody searched for */
+export const offersTips = (topics: HelpTopic[]): boolean => topics.some((t) => t.questions.some((x) => x.a.includes(TIPS_AGAIN)))

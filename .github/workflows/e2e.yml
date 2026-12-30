@@ -25,8 +25,12 @@ on:
         description: Only the walk, while something is being tried
         type: boolean
         default: false
+      launch:
+        description: Only the start and the end of the app (e2e/launch.mjs), while something is being tried
+        type: boolean
+        default: false
       only:
-        description: With `trial`, only these parts of the walk ("welcome looking pairing popup")
+        description: With `trial`, only these parts of the walk ("welcome looking pairing popup"); with `launch`, of e2e/launch.mjs ("quit together")
         default: ""
       idle:
         description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below (with `mac`, on a Mac)
@@ -50,7 +54,7 @@ on:
         default: false
 
 concurrency:
-  group: e2e-${{ inputs.mac && 'mac' || inputs.idle && 'idle' || 'all' }}-${{ github.ref }}
+  group: e2e-${{ inputs.mac && 'mac' || inputs.idle && 'idle' || inputs.launch && 'launch' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -59,7 +63,7 @@ permissions:
 jobs:
   smoke:
     name: Real app, every key (${{ matrix.name }})
-    if: ${{ !inputs.idle }}
+    if: ${{ !inputs.idle && !inputs.launch }}
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +176,8 @@ jobs:
   # aside a saved one the last run stopped inside, and a copy of Ithmo that
   # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
   # from opening (e2e/launch.mjs). On Windows also, Mission 11 §12.1: its WebView2
-  # ends with it, what an older one left goes, and it writes its own firewall rules.
+  # ends with it, what an older one left goes, and it writes its own firewall rules. And Mission 12,
+  # item 32: whatever is pressed, one Ithmo runs, and its window opens.
   # macOS 15 is the oldest GitHub has (§12.6; check.yml says why not 14): there the
   # window is drawn by that system's own WebKit. No WebDriver; the app's own launch log is the
   # evidence. GitHub's computers only (it ends Ithmo processes).
@@ -185,6 +190,8 @@ jobs:
         include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"},{"name":"macOS 15","runner":"macos-15","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      LAUNCH_ONLY: ${{ inputs.launch && inputs.only || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -204,6 +211,20 @@ jobs:
       - run: npm ci
       - name: Build the app (debug, no installer)
         run: npx tauri build --debug --no-bundle
+      # Mission 12, item 32: two of the version that people have run at once, one of them is sending, and
+      # this one is started
+      - name: An older Ithmo, and a second computer it sends to (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo build -p portal-core --example peer --locked
+          gh release download v0.6.0-beta.5 --repo andrew2grand-lang/ithmo-releases --pattern '*_x64-setup.exe' --dir older
+          7z e older/*-setup.exe Ithmo.exe -oolder -y
+          ls -l older
+          echo "OLDER=$(cygpath -m "$PWD/older/Ithmo.exe")" >> "$GITHUB_ENV"
+          echo "PEER=$(cygpath -m "$PWD/target/debug/examples/peer.exe")" >> "$GITHUB_ENV"
       - name: Launch checks (Windows, macOS)
         if: runner.os != 'Linux'
         run: node e2e/launch.mjs ${{ matrix.app }}
@@ -226,7 +247,9 @@ jobs:
         if: always()
         with:
           name: e2e-launch-${{ matrix.name }}
-          path: e2e-launch-results.json
+          path: |
+            e2e-launch-results.json
+            e2e-shots/
           if-no-files-found: ignore
 
   # Mission 11 §12.5: the real app and a second computer, connected, the window closed, nothing moving,

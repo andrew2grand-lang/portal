@@ -1,7 +1,7 @@
 //! Cross-OS file safety (brief §6.5): what may arrive on the wire, and what
 //! a received name becomes on this machine. One module, a test per rule.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -387,6 +387,30 @@ impl Namer {
         self.renames.retain(|r| r.to != local);
     }
 
+    /// What these things (files or folders, by the names they were sent under) are called here.
+    pub fn called_here(&self, sent: &HashSet<String>) -> HashSet<String> {
+        let sent: HashSet<String> = sent.iter().map(|name| name.nfc().collect()).collect();
+        let renamed: HashMap<&str, &str> = self
+            .renames
+            .iter()
+            .filter_map(|r| Some((r.to.first().filter(|_| r.to.len() == 1)?.as_str(), r.from.last()?.as_str())))
+            .collect();
+        let was = |local: &str| renamed.get(local).copied().unwrap_or(local).nfc().collect::<String>();
+        self.top.iter().map(|(local, _)| local).filter(|local| sent.contains(&was(local))).cloned().collect()
+    }
+
+    /// None of these things (by their names here) is put in place after all.
+    pub fn take_out(&mut self, things: &HashSet<String>) {
+        let of_them = |path: &[String]| path.first().is_some_and(|name| things.contains(name));
+        self.top.retain(|(name, _)| !things.contains(name));
+        self.used.retain(|dir, _| !of_them(dir));
+        if let Some(names) = self.used.get_mut(&[][..]) {
+            things.iter().for_each(|name| names.give_back(name));
+        }
+        self.dirs.retain(|_, dir| !of_them(dir));
+        self.renames.retain(|r| !of_them(&r.to));
+    }
+
     /// What has a name here and isn't on the disk any more, by the path it was
     /// sent under; of a folder, what was in it. `there`: is this one (by its path
     /// here)? It's asked for the names of a folder one after the other.
@@ -502,6 +526,21 @@ mod tests {
 
     fn v(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Mission 12 §17: things that were taken off again, by the names they were sent under. The others stay.
+    #[test]
+    fn a_thing_thats_taken_out_leaves_nothing_behind() {
+        let mut names = Namer::new(Target::Windows);
+        let sent = [&["a:b.txt"][..], &["A.txt"], &["a.txt"], &["Trip", "1.jpg"], &["Trip", "deep", "2.jpg"], &["b"]];
+        let here: Vec<_> = sent.iter().map(|path| names.map_file(&v(path))).collect();
+        assert_eq!((&here[0], &here[2]), (&v(&["a_b.txt"]), &v(&["a (2).txt"])));
+        let off = names.called_here(&["a:b.txt", "a.txt", "Trip", "never came"].map(str::to_owned).into());
+        assert_eq!(off, ["a_b.txt", "a (2).txt", "Trip"].map(str::to_owned).into());
+        names.take_out(&off);
+        assert_eq!(names.top, [("A.txt".to_owned(), false), ("b".to_owned(), false)]);
+        assert_eq!(names.missing(|_, _| false), [v(&["A.txt"]), v(&["b"])]);
+        assert!(names.renames.is_empty());
     }
 
     #[test]

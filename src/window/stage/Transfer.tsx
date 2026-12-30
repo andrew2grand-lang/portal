@@ -13,12 +13,13 @@ import { Swap } from '../../components/Swap/Swap'
 import { askWords } from '../../engine/asks'
 import { usePeer, usePortal } from '../../engine/context'
 import { plural } from '../../engine/format'
-import { transferState } from '../../engine/transferState'
+import { cloudFirst, transferState } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
 import { itemCount, payloadTitle } from '../../engine/words'
 import { SHORT_CARD, useShort } from '../useShort'
 import { AddKey, AddRow } from './AddToSend'
+import { NotHere, Steps } from './CloudStep'
 import { Meter } from './Meter'
 import { Actions, NextList } from './parts'
 import { TransferItems } from './TransferItems'
@@ -40,12 +41,20 @@ export function TransferView({ session }: { session: Session }) {
   // list on a page of its own, only when it's asked for
   const [open, setOpen] = useState(listLeftOpen)
   const [page, setPage] = useState(false)
-  const paged = short && page && many
-  const opened = !short && open && many
+  // …and what was added since has a list, too (Mission 12 §17): one of the two at a time
+  const [added, setAdded] = useState(false)
+  const lists = added && !!(session.added?.things.length || session.added?.joined.length)
+  const paged = short && page && (many || lists)
+  const opened = !short && !lists && open && many
   const toggle = () => {
-    if (short) return setPage((p) => !p)
-    setOpen(!open)
-    leaveList(!open)
+    setAdded(false)
+    if (short) return setPage((p) => lists || !p)
+    setOpen(lists || !open)
+    leaveList(lists || !open)
+  }
+  const toggleAdded = () => {
+    setAdded(!lists)
+    if (short) setPage(!lists)
   }
   // Already over in the core; the bar is only filling the rest of its way
   const over = !!session.held
@@ -53,14 +62,37 @@ export function TransferView({ session }: { session: Session }) {
   const adds = out && session.shown !== 'paused_there'
   const ask = useCancel(session)
   const body = useRef<HTMLDivElement>(null)
-  const tight = useTight(body, short || opened)
+  const tight = useTight(body, short || opened || lists)
   useMore(body, [session.added === undefined])
+  // Files come from the cloud first (Mission 12 §36): a step of its own, with one key
+  const { fromCloud: cloud, asks } = session
+  const first = !!cloudFirst(session)
+  if (asks?.why === 'cloud' && session.shown === 'asks')
+    return (
+      <NotHere
+        session={session}
+        asks={asks}
+        name={peer.name}
+        cancel={{
+          asking: ask.asking,
+          question: cancelQuestion(session, peer.name),
+          keys: ask.keys,
+          key: (
+            <button ref={ask.cancelKey} type="button" className={`${s.quietLink} ${t.leave}`} onClick={ask.cancel}>
+              Cancel
+            </button>
+          ),
+        }}
+      />
+    )
   return (
     <section className={s.pane} aria-label={state.title}>
       <div ref={body} className={t.body} inert={paged}>
-        <WayHead state={state} what={payloadTitle(session.payload)} short={short} />
-        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} />
-        <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />
+        <WayHead state={state} what={payloadTitle(session.payload)} folder={session.oneFolder && !over ? `${plural(itemCount(session.payload), 'item')}, together in one folder` : undefined} short={short} />
+        {out && cloud && !cloud.added && <Steps cloud={cloud} />}
+        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || (lists && !short) || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
+        {/* (what the other computer is still getting ready has no list yet) */}
+        {(out || !first) && <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} addedOpen={lists && !short} onAdded={toggleAdded} />}
         {!out && <NextList peer={session.peer} />}
       </div>
       <div className={s.paneFooter} data-main-keys="" inert={paged}>
@@ -69,14 +101,25 @@ export function TransferView({ session }: { session: Session }) {
             {cancelQuestion(session, peer.name)}
           </p>
         ) : (
-          adds && !short && <AddRow disabled={over} />
+          adds && !short && !first && <AddRow disabled={over} />
         )}
-        {ask.asking ? ask.keys : <WayKeys session={session} state={state} disabled={over} onCancel={ask.cancel} cancelKey={ask.cancelKey} plus={adds && short} />}
+        {ask.asking ? ask.keys : <WayKeys session={session} state={state} disabled={over} onCancel={ask.cancel} cancelKey={ask.cancelKey} plus={adds && short && !first} />}
       </div>
       <AnimatePresence>
         {paged && (
-          <ListPage key="page" title={plural(itemCount(session.payload), 'item')} onClose={() => setPage(false)}>
-            <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open paged onToggle={() => setPage(false)} />
+          <ListPage key="page" title={lists ? 'Added' : plural(itemCount(session.payload), 'item')} onClose={() => (setPage(false), setAdded(false))}>
+            <TransferItems
+              session={session}
+              going={state.orb === 'moving' && state.numbers === 'live'}
+              open={!lists}
+              paged
+              onToggle={() => (lists ? setAdded(false) : setPage(false))}
+              addedOpen={lists}
+              onAdded={() => {
+                setAdded(!lists)
+                if (lists) setPage(false)
+              }}
+            />
           </ListPage>
         )}
       </AnimatePresence>
@@ -85,11 +128,12 @@ export function TransferView({ session }: { session: Session }) {
 }
 
 /** The title, and the one line under it: what's going, or how it goes when it
-    doesn't. A short window has no room for the first. */
-function WayHead({ state, what, short }: { state: TransferState; what: string; short: boolean }) {
-  // Said even there: what's wrong, and why there's no Resume
-  const says = state.line && (!short || state.dot || !state.key) ? state.line : undefined
-  const line = says ?? (short ? '' : what)
+    doesn't. A short window has no room for the first. `folder`: many at once
+    come into one folder here, said while they come (Mission 12 §15) */
+function WayHead({ state, what, folder, short }: { state: TransferState; what: string; folder?: string; short: boolean }) {
+  // Said even there: what's wrong, why there's no Resume, and that a cloud takes its time
+  const says = state.line && (!short || state.dot || !state.key || state.key === 'rest') ? state.line : undefined
+  const line = says ?? folder ?? (short ? '' : what)
   return (
     <div className={t.head}>
       <Swap k={state.title}>
@@ -106,6 +150,16 @@ function WayHead({ state, what, short }: { state: TransferState; what: string; s
         </Swap>
       </div>
     </div>
+  )
+}
+
+/** While nobody answers, beside the orb (Mission 12 §5): Cancel and Pause stay where they are */
+function AgainKey({ session, disabled }: { session: Session; disabled: boolean }) {
+  const { dispatch } = usePortal()
+  return (
+    <Key size="sm" icon={<ArrowClockwiseIcon />} disabled={disabled || session.trying} onClick={() => dispatch({ type: 'tryNow', id: session.peer })}>
+      Try again now
+    </Key>
   )
 }
 
@@ -126,6 +180,10 @@ function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { sess
       ) : words ? (
         <Key key="main" variant="ink" lit icon={words.key === 'Resume' ? <PlayIcon weight="fill" /> : <ArrowClockwiseIcon />} disabled={disabled} onClick={() => dispatch({ type: 'continue', id })}>
           {words.key}
+        </Key>
+      ) : state.key === 'rest' ? (
+        <Key key="main" disabled={disabled} onClick={() => dispatch({ type: 'sendTheRest', id })}>
+          Send the rest
         </Key>
       ) : (
         (state.key === 'pause' || offered) && (
@@ -155,7 +213,7 @@ function useCancel(session: Session) {
       <Key key="keep" ref={keepKey} variant="ink" lit onClick={keep}>
         {keepWords(session)}
       </Key>
-      <Key key="stop" onClick={sure(stop)}>
+      <Key key="stop" variant="remove" onClick={sure(stop)}>
         {out ? 'Stop sending' : 'Stop receiving'}
       </Key>
     </Actions>

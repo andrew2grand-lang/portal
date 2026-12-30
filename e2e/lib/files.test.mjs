@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -44,4 +44,13 @@ it('says what’s new in a folder since then: also what’s hidden, and an empty
   expect(since()).toEqual(['.ithmo-incoming', 'Ithmo 12'])
   // (a folder that isn't there yet has nothing in it)
   expect(whatsNew(join(folder, 'not yet'))()).toEqual([])
+})
+
+it('a picture is one: a PNG and a JPEG, by the size they say', () => {
+  const { files } = made()
+  const [png, jpg] = [readFileSync(files.picture('one.png')), readFileSync(files.picture('two.jpg'))]
+  expect(png.subarray(1, 4).toString()).toBe('PNG')
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([48, 32])
+  expect([...jpg.subarray(0, 2), ...jpg.subarray(-2)]).toEqual([0xff, 0xd8, 0xff, 0xd9])
+  expect(readFileSync(files.picture('three.jpg')).equals(jpg)).toBe(false)
 })

@@ -147,6 +147,7 @@ fn at_most_200_entries_newest_first() {
             items: vec![Item { name: format!("{n}.txt"), folder: false, path: dir.path().join(format!("{n}.txt")) }],
             files: 1,
             bytes: 1,
+            missed: 0,
         })
         .unwrap();
     }
@@ -215,10 +216,10 @@ async fn items_that_share_a_name_can_be_sent_again() {
 }
 
 /// The owner's History fix: a row's ✕ takes one entry off the list and its
-/// files stay where they are; Clear all takes the rest, and Undo (a few
-/// seconds after) brings them back; after that, nothing to undo.
+/// files stay where they are; Clear all takes the rest, and it stays that way
+/// (the window asks for a second press: Mission 12, item 41).
 #[tokio::test]
-async fn removing_an_entry_keeps_its_files_and_clear_all_can_be_undone() {
+async fn removing_an_entry_keeps_its_files_and_clear_all_is_for_good() {
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
@@ -238,15 +239,13 @@ async fn removing_an_entry_keeps_its_files_and_clear_all_can_be_undone() {
 
     mac.core.history_remove(None).await;
     mac.wait_for("cleared", |s| s.history.is_empty()).await;
-    mac.core.history_undo().await.expect("undo right after");
-    let s = mac.wait_for("back", |s| s.history.len() == 1).await;
-    assert_eq!(s.history[0].items[0].name, "b.txt");
-    assert!(mac.core.history_undo().await.is_err(), "nothing left to undo");
+    assert!(a.exists() && b.exists(), "the files stay where they are");
 
-    // Kept on disk: the removal and the undo survive a restart
+    // Kept on disk: nothing comes back with a restart
     let (name, port) = (mac.name.clone(), mac.port);
     mac.core.shutdown().await;
     let TestNode { dir, .. } = mac;
     let mut mac = start_in(&name, dir, |c| c.port = port).await;
-    mac.wait_for("still one after a restart", |s| s.history.len() == 1).await;
+    let s = mac.wait_for("up again", |s| s.peers.iter().any(|p| p.paired)).await;
+    assert!(s.history.is_empty() && s.history_count == 0, "still cleared after a restart");
 }

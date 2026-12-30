@@ -1,5 +1,4 @@
 import { formatBytes, plural } from '../../engine/format'
-import { APP_NAME } from '../../platform'
 import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
 import { FileName } from '../../components/FileName/FileName'
 import { Key } from '../../components/Key/Key'
@@ -7,15 +6,16 @@ import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
 import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
-import { allAsleep, versionAdvice } from '../deviceWords'
+import { allAsleep, statusSentences, versionAdvice, waitingLine } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { Recent } from './History'
-import { targets } from './where'
-import { sendListTitle, underWay } from '../../engine/views'
+import { shownTargets, targets } from './where'
+import { canGet, sendListTitle, underWay } from '../../engine/views'
 import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
 import { ReadyGrid } from './ReadyGrid'
+import { readyNotes } from './readyLogic'
 import { readyLayout } from '../../brand'
 import { useRecentRows } from './useRecentRows'
 
@@ -32,8 +32,11 @@ export function nothingWhy(paired: Peer[]): string {
   if (neither.length) return versionAdvice(neither.map((p) => p.name), 'neither')
   const connecting = paired.filter((p) => p.status === 'connecting')
   if (connecting.length) return `Connecting to ${names(connecting.map((p) => p.name))}…`
-  const away = paired.filter((p) => p.status !== 'disconnected')
-  if (away.length) return `Open ${APP_NAME} on ${names(away.map((p) => p.name))} to send there.`
+  // (each reason's own words, as on the card for when it's all of them: Mission 12 §12)
+  const away = paired.filter((p) => p.status === 'unreachable')
+  if (away.length) return waitingLine(away)
+  const left = paired.filter((p) => p.status === 'revoked')
+  if (left.length) return `${statusSentences(left)}.`
   return `Connect to ${names(paired.map((p) => p.name))} in Settings → Devices to send there.`
 }
 
@@ -52,10 +55,12 @@ export function IdleView() {
   // Mission 10 §10: a grid of tiles, or today's list (src/brand.ts READY_LAYOUT)
   if (world.queue.length > 0) return readyLayout === 'list' ? <QueueView /> : <ReadyGrid />
   const paired = world.peers.filter((p) => p.paired)
-  const { to, busy, away } = targets(world)
+  const { to, busy, away } = shownTargets(world)
   const chosen = [...to, ...busy]
   // Nothing paired is connected: nothing can receive (board 4)
   const none = !paired.some((p) => p.status === 'connected')
+  // (one that has just come back can be pressed for, before anything shows it as there)
+  const nobody = !paired.some(canGet)
   // A computer's name stays on one line ("MacBook / Pro" read as two, Review 07)
   const one = (p: Peer) => p.name.replace(/ /g, '\u00a0')
   const title = none
@@ -74,7 +79,7 @@ export function IdleView() {
       : busy.length && !to.length
         ? `${names(busy.map((p) => p.name))} ${busy.length > 1 ? 'are' : 'is'} busy: these go next.`
         : null
-  // Mission 09 §4: every paired computer asleep or off: a card, not a grey sentence
+  // Mission 09 §4: no paired computer is there: a card, not a grey sentence
   const asleep = allAsleep(world)
   const line = asleep ? null : why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
 
@@ -87,7 +92,8 @@ export function IdleView() {
         className={s.drop}
         data-drop=""
         hidden={!!asleep}
-        disabled={none}
+        disabled={nobody}
+        data-grey={none && !nobody ? '' : undefined}
         data-over={world.dragOver && !none ? '' : undefined}
         onClick={() => dispatch({ type: 'pickFiles' })}
       >
@@ -111,10 +117,10 @@ export function IdleView() {
       <NextList />
       <div className={s.idleKeys} data-main-keys="">
         {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
-        <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
+        <Key size="lg" variant="ink" lit icon={<FileIcon />} grey={none && !asleep} disabled={nobody && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files
         </Key>
-        <Key size="lg" icon={<FolderIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+        <Key size="lg" icon={<FolderIcon />} grey={none && !asleep} disabled={nobody && !asleep} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
           Add folder
         </Key>
       </div>
@@ -146,7 +152,8 @@ function QueueView() {
   const counting = items.some((i) => i.kind === null)
   const files = ready.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
   const bytes = ready.reduce((n, i) => n + (i.bytes ?? 0), 0)
-  const { to, busy, away } = targets(world)
+  const { to, busy, away } = shownTargets(world)
+  const takes = targets(world)
   const dest = to.length
     ? `to ${names(to.map((p) => p.name))}`
     : busy.length
@@ -181,6 +188,12 @@ function QueueView() {
   return (
     <Pane>
       <Head title={queueTitle} sub={summary} />
+      {/* What will happen with them (Mission 12), as over the grid */}
+      {readyNotes(items, world.me.self, [...to, ...busy]).map((note) => (
+        <p key={note} className={s.sub}>
+          {note}
+        </p>
+      ))}
       {/* Mission 09 §4: a card per file, its type on the left, its size under its name */}
       <ul className={s.queueItems} aria-label="Send list">
         {items.map((item) => (
@@ -207,12 +220,12 @@ function QueueView() {
         </Key>
       </div>
       {/* Each row already says "Can't be sent"; Help says why (review 08 round 2) */}
-      {/* Mission 09 §4: everyone asleep or off: the card says it (and fills the room) */}
+      {/* Mission 09 §4: nobody is there: the card says it (and fills the room) */}
       {asleepNow ? <WaitingCard asleep={asleepNow} /> : <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <Actions>
         {paired.length ? (
-          <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+          <Key variant="ink" lit icon={<ArrowUpRightIcon />} grey={!to.length && !busy.length} disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
             {to.length || !busy.length ? 'Send' : 'Send next'}
           </Key>
         ) : (

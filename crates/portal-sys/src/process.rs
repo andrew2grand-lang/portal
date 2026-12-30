@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
-pub use imp::EndsWithUs;
+pub use imp::{EndsWithUs, is_closed_to_us};
 
 /// How long [`terminate`] waits for the process to be gone.
 pub const EXIT_WAIT_MS: u64 = 3000;
@@ -38,6 +38,12 @@ pub fn exe_path(pid: u32) -> Option<PathBuf> {
 /// when it is.
 pub fn terminate(pid: u32) -> bool {
     imp::terminate(pid)
+}
+
+/// Waits until a process has ended, with all it held: its port, its locks, its helpers. True when it
+/// has. False: it still runs after this long.
+pub fn wait_for_end(pid: u32, within: std::time::Duration) -> bool {
+    imp::wait_for_end(pid, within)
 }
 
 /// Ends the WebView2 helpers an earlier run left behind: named
@@ -135,7 +141,11 @@ mod imp {
         }
         // SAFETY: SIGKILL to one process id; nothing else is touched.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        let until = Instant::now() + Duration::from_millis(super::EXIT_WAIT_MS);
+        wait_for_end(pid, Duration::from_millis(super::EXIT_WAIT_MS))
+    }
+
+    pub fn wait_for_end(pid: u32, within: Duration) -> bool {
+        let until = Instant::now() + within;
         while Instant::now() < until {
             if !is_running(pid) {
                 return true;
@@ -250,7 +260,18 @@ mod imp {
     }
 
     pub fn is_running(pid: u32) -> bool {
-        open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|h| h.runs())
+        // (0 is Windows' own idling)
+        pid != 0
+            && match try_open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+                Ok(h) => h.runs(),
+                // No such id: gone. Any other answer: it's there and closed to us (an administrator's, say)
+                Err(e) => e.code() != ERROR_INVALID_PARAMETER.to_hresult(),
+            }
+    }
+
+    /// Is it the system's, or an administrator's: there, and nothing more to be learned of it?
+    pub fn is_closed_to_us(pid: u32) -> bool {
+        pid != 0 && try_open(pid, PROCESS_SYNCHRONIZE).is_err_and(|e| e.code() != ERROR_INVALID_PARAMETER.to_hresult())
     }
 
     pub fn exe_path(pid: u32) -> Option<PathBuf> {
@@ -272,6 +293,19 @@ mod imp {
             let _ = TerminateProcess(h.0, 1);
             WaitForSingleObject(h.0, EXIT_WAIT_MS as u32) == WAIT_OBJECT_0
         }
+    }
+
+    pub fn wait_for_end(pid: u32, within: Duration) -> bool {
+        let Some(h) = open(pid, PROCESS_SYNCHRONIZE) else {
+            // (it may only be looked at)
+            let until = Instant::now() + within;
+            while is_running(pid) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            return !is_running(pid);
+        };
+        // SAFETY: the handle allows waiting. (It's signalled once everything the process held is let go.)
+        unsafe { WaitForSingleObject(h.0, within.as_millis() as u32) == WAIT_OBJECT_0 }
     }
 
     // ---- What an earlier run left behind ----------------------------------------

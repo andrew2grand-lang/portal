@@ -49,6 +49,9 @@ pub(super) struct Ends {
 pub struct SettingsPatch {
     pub device_name: Option<String>,
     pub receive_dir: Option<std::path::PathBuf>,
+    /// (with `receive_dir`, by the core itself: which folder was chosen for it)
+    #[serde(skip)]
+    pub chosen_dir: Option<std::path::PathBuf>,
     pub skip_junk: Option<bool>,
     pub auto_update: Option<bool>,
     /// "Get test builds"
@@ -100,7 +103,12 @@ impl Node {
             .iter()
             .filter(|p| p.trusted && !p.disconnected && self.link_for(&p.id).is_none())
             .map(|p| Away { id: p.id.clone(), waits: self.under_way_with(&p.id) })
+            // (awake for a moment, with the lid shut: nobody else is looked for)
+            .filter(|a| a.waits || !self.half_awake())
             .collect();
+        if self.half_awake() && away.is_empty() {
+            return;
+        }
         let online = !self.offline();
         let strangers = self.strangers();
         for out in self.effort.due(now, online, &away, strangers) {
@@ -167,14 +175,19 @@ impl Node {
     }
 
     /// A paired computer was heard from at `addr` just now, while there's no
-    /// connection to it, or only one that has gone quiet.
-    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
+    /// connection to it, or only one that has gone quiet. `itself`: by the
+    /// computer itself; what mDNS says can be remembered by somebody else, or by
+    /// this system, from before it went (Mission 12 §2: "first heard from it" was
+    /// twice a moment when it had no network).
+    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr, itself: bool) {
         let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
-        if self.asleep() {
+        if self.asleep() || (self.half_awake() && !self.under_way_with(id)) {
             return;
         }
         let now = Instant::now();
-        self.count_heard(id, now);
+        if itself {
+            self.count_heard(id, now);
+        }
         let lost = self.link_for(id).is_none();
         if lost {
             if !self.effort.sign(id, now) {
@@ -327,7 +340,7 @@ impl Node {
         if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
             let period = self.reach.period(id).unwrap_or(0);
             if let Some(more) =
-                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now())
+                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), self.clocks().0)
             {
                 let tried = super::attempts::describe(&round.tried);
                 let since = if more > 0 { format!("; {more} more tries since the last line") } else { String::new() };
@@ -466,6 +479,7 @@ impl Node {
     /// The other side pressed Disconnect: say so, and stop knocking for a while.
     pub(super) fn on_remote_disconnected(&mut self, id: &DeviceId, name: &str) {
         self.effort.hold(id, Instant::now(), REMOTE_DISCONNECTED_WAIT);
+        self.left(id);
         if self.facts.remote_disconnected.as_deref() != Some(name) {
             self.facts.remote_disconnected = Some(name.to_owned());
             self.say("link", format!("{name} disconnected from this computer; still paired"), None, Some(Tone::Warn));
@@ -514,7 +528,7 @@ impl Node {
             accepts: Some(accepts),
             kind: Some(self.form().kind),
             system: Some(self.os_version.clone()),
-            one_folder: None,
+            one_folder: Some(self.keeps_many_together()),
         });
     }
 
@@ -526,7 +540,7 @@ impl Node {
                 s.device_name = n.clone();
             }
             if let Some(d) = &patch.receive_dir {
-                s.receive_dir = d.clone();
+                (s.receive_dir, s.chosen_dir) = (d.clone(), patch.chosen_dir.clone());
             }
             if let Some(j) = patch.skip_junk {
                 s.skip_junk = j;
@@ -550,19 +564,15 @@ impl Node {
                 s.folder_per_device = f;
             }
             if let Some(m) = patch.receive_mode {
-                // Each choice has its own default folder until one is chosen.
-                let was = s.receive_mode.unwrap_or_default();
-                if patch.receive_dir.is_none() && m != was {
-                    let (old_default, new_default) = (default_dir(was), default_dir(m));
-                    if s.receive_dir == old_default {
-                        s.receive_dir = new_default;
-                    }
+                // In the same folder: the Ithmo folder is one inside it
+                if patch.receive_dir.is_none() && m != s.receive_mode.unwrap_or_default() {
+                    (s.receive_dir, s.chosen_dir) = super::put_away::receive_dir_as(s, m);
                 }
                 s.receive_mode = Some(m);
-                s.place_asked = true;
+                s.ask_place = false;
             }
             if let Some(asked) = patch.place_asked {
-                s.place_asked = asked;
+                s.ask_place = !asked;
             }
             if let Some(m) = patch.many {
                 s.many = m;
@@ -598,6 +608,15 @@ impl Node {
         }
         if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
             self.answered_in_settings();
+        }
+        if let Some(many) = patch.many {
+            self.every_time_is(many);
+        }
+        // How many at once arrive here: the other computers may say so before they send (Mission 12 §15)
+        if patch.receive_mode.is_some() || patch.many.is_some() {
+            for link in self.links.values() {
+                self.send_status(link);
+            }
         }
         match patch.clipboard_sync {
             Some(true) => {

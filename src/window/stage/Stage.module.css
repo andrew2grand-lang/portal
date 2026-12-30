@@ -16,6 +16,11 @@
   box-shadow: inset 0 0 0 1px var(--surface-shell-ring);
 }
 
+/* (all of it is behind Received that came over it) */
+.shell[hidden] {
+  display: none;
+}
+
 .core {
   position: relative;
   flex: 1;
@@ -62,6 +67,8 @@
   gap: var(--pane-gap);
   min-height: 0;
   padding: var(--stage-pad) var(--stage-side) var(--space-5);
+  /* (up and down only: the arrow keys moved Clipboard's page aside, by the light under its key. Mission 12, item 29) */
+  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   --fade: 18px;
@@ -203,7 +210,8 @@
 .pane[data-top] .paneBody {
   padding-top: var(--space-2);
 }
-.pane[data-closable] .head {
+/* (beside the × that floats over it; where keys stand there, it's in their row: 8 px from the last) */
+.pane[data-closable]:not([data-top]) .head {
   padding-right: var(--space-10);
 }
 
@@ -229,6 +237,10 @@
   line-height: var(--leading-snug);
   text-wrap: balance;
   overflow-wrap: break-word;
+}
+/* (the keyboard is brought there when what had it is gone, `focusTitle`: it's nothing to press) */
+.title:focus {
+  outline: none;
 }
 
 .sub {
@@ -503,7 +515,7 @@
   height: var(--d);
   border: 1px solid var(--well-ring-inner);
 }
-.drop:hover:not(:disabled) .rings span {
+.drop:hover:not(:disabled, [data-grey]) .rings span {
   scale: 1.03;
 }
 .drop[data-over] .rings span {
@@ -549,23 +561,30 @@
   width: calc(var(--tile) * 0.34);
   height: calc(var(--tile) * 0.34);
 }
-.drop:hover:not(:disabled) .dropTile {
+.drop:hover:not(:disabled, [data-grey]) .dropTile {
   translate: 0 -2px;
 }
 .drop[data-over] .dropTile {
   translate: 0 -4px;
 }
 /* Nothing can receive (board 4): the tile greyed, no light under it */
-.drop:disabled .dropTile::before {
+.drop:disabled .dropTile::before,
+.drop[data-grey] .dropTile::before {
   background: var(--drop-tile-off-skirt);
 }
-.drop:disabled .dropFace {
+.drop:disabled .dropFace,
+.drop[data-grey] .dropFace {
   background: var(--drop-tile-off-face);
   box-shadow: var(--drop-tile-off-bevel);
   color: var(--drop-tile-off-text);
 }
-.drop:disabled .dropGlow {
+.drop:disabled .dropGlow,
+.drop[data-grey] .dropGlow {
   opacity: 0;
+}
+.drop:disabled .dropTitle,
+.drop[data-grey] .dropTitle {
+  color: var(--text-3);
 }
 
 .dropTitle {
@@ -1149,10 +1168,14 @@
   color: var(--text-2);
   font-size: var(--text-meta);
 }
+/* All of it, small, and not a piece out of its middle (Mission 12, item 28) */
+.clipIcon[data-picture] {
+  padding: 7px;
+}
 .clipThumb {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .clipKeys {
   display: flex;
@@ -1229,22 +1252,6 @@
 .shelfAsk p {
   margin: 0;
   color: var(--text-1);
-}
-
-.undoBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  font-size: var(--text-sm);
-}
-.undoBar p {
-  margin: 0;
-  color: var(--text-2);
 }
 
 /* ---- Rows: nearby computers, several transfers ---------------------------------- */
@@ -1461,6 +1468,14 @@
   gap: var(--space-2);
   margin-top: 6px;
 }
+/* Below the topics: the tips' key, in line with what's in the cards */
+.helpEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 4px 2px;
+}
 .helpDone {
   color: var(--text-3);
   font-size: var(--text-sm);
@@ -1521,6 +1536,9 @@
   flex: 1;
   display: flex;
   min-height: 0;
+}
+.bare[hidden] {
+  display: none;
 }
 .setPage {
   flex: 1;
@@ -1849,13 +1867,11 @@
   overflow-wrap: anywhere;
 }
 .recentLine,
-.recentWhen,
-.historyGone {
+.recentWhen {
   color: var(--text-2);
   font-size: var(--text-meta);
 }
-.recentWhen,
-.historyGone {
+.recentWhen {
   flex: none;
 }
 
@@ -2309,9 +2325,39 @@ button.success:focus-visible {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.pillText b {
+.pillText b,
+.pillName {
   color: var(--text-1);
   font-weight: var(--weight-semibold);
+}
+/* What's missing, where a question stands there, too: its name, and under it the reason with the key */
+.pillText[data-missed-line] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+.pillWho {
+  display: flex;
+  max-width: 100%;
+  white-space: pre;
+}
+.pillWho > :last-child:not(:first-child) {
+  flex: none;
+}
+.pillWhat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+}
+.pillWhy {
+  min-width: 0;
+  text-wrap: pretty;
+}
+.pillWhat > .pillKey {
+  flex: none;
+  white-space: nowrap;
 }
 .pillKeys {
   display: flex;
@@ -2329,7 +2375,7 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   text-decoration: underline;
-  text-decoration-color: var(--hairline-strong);
+  text-decoration-color: var(--text-3);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -2339,6 +2385,38 @@ button.success:focus-visible {
 .pillKey:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+/* What didn't go, with the reason (Mission 12 §37, ref 07): as wide as the keys under it */
+.missed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: var(--keys-row-max);
+}
+.missed > .items {
+  width: 100%;
+  text-align: left;
+}
+:is([data-room='snug'], [data-room='close'], [data-room='tight']) > .missed .item {
+  padding-block: 6px;
+}
+.missedText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.missedName {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+.missedWhy {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
 }
 /* The card that names them */
 .listed {
@@ -2431,29 +2509,60 @@ button.success:focus-visible {
 :is([data-room='tight'], [data-room='where']) .lineSaved::first-letter {
   text-transform: uppercase;
 }
-.wherePath {
+/* Where files go, with the key for another folder (Mission 12 §16, ref 06): the sunken surface with the
+   strong hairline, 10 px under the pictures and as wide */
+.folderBar {
   display: flex;
-  justify-content: center;
-  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 1px;
+  padding: 7px 8px 7px 15px;
+  border-radius: 14px;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
   color: var(--text-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+}
+.folderBar > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.folderBarText {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.folderBarLine {
+  display: flex;
+  line-height: 1.25;
   white-space: pre;
 }
-.wherePath > * {
+.folderBarLine > span:first-child {
   flex: none;
 }
-.wherePath > .wherePathName {
+.folderBarLine > .folderBarName {
   flex: 0 1 auto;
   color: var(--text-1);
   font-weight: var(--weight-semibold);
 }
-.whereShort,
-[data-room='short'] > .whereLong,
-[data-room='alone'] > .whereLong {
-  display: none;
+.folderBarSub {
+  font-size: var(--text-xs);
+  line-height: 1.2;
 }
-[data-room='short'] > .whereShort {
-  display: inline;
+.setCard > .setPlaces {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 0;
+}
+.setPlaces > .folderBar {
+  margin-top: 0;
+}
+.whereAlways:not([data-offered]) {
+  visibility: hidden;
 }
 .whereNote {
   display: flex;
@@ -2463,14 +2572,61 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   text-wrap: balance;
 }
+.whereMany {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+.whereMany > .whereNote {
+  min-width: 0;
+}
+.manyShort,
+[data-room='tight'] .manyLong {
+  display: none;
+}
+[data-room='tight'] .manyShort {
+  display: inline;
+}
+/* (in the smallest window nothing has to scroll: "427 files, in one folder" stands where only the number would) */
+[data-room='tight'] > .where > .whereMany {
+  order: -1;
+}
+[data-room='tight']:has([data-many-line]) .successName,
+[data-room='tight']:has(> .where[data-asks='first']):has([data-missed-line]) .successName {
+  display: none;
+}
+[data-room='tight'] .folderBar {
+  min-height: 42px;
+  padding-block: 4px;
+}
+/* …and what's missing keeps to one line: its card has the whole reason */
+[data-room='tight'] > .pills .pillText[data-missed-line] {
+  flex-direction: row;
+  gap: 8px;
+}
+[data-room='tight'] > .pills .pillWho {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52%;
+}
+[data-room='tight'] > .pills .pillWhat {
+  flex: 1 1 0;
+  min-width: 0;
+}
+[data-room='tight'] > .pills .pillWhy {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .whereNote svg {
   flex: none;
   width: 15px;
   height: 15px;
   color: var(--text-2);
-}
-[data-room='tight'] > .where:has(> .whereNote) > .wherePath {
-  display: none;
 }
 
 /* "Show in Finder", or "Show" where that would take a second row of keys */
@@ -2627,6 +2783,25 @@ button.success:focus-visible {
   color: var(--text-2);
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
+}
+/* A lit key across a page that scrolls: this strip under it is as wide as the page, since the key's light is
+   wider than the key, and ends where the page does. (That the page itself clips isn't enough: WebKit lets it be
+   moved all the same.) `--beside`: what the page has left and right of its column, as `--stage-side` there */
+.sendClip,
+.ownerKey {
+  --beside: max(var(--stage-pad), calc((100vw - var(--column) - 2 * (var(--stage-margin) + 6px)) / 2));
+  margin: 0 calc(-1 * var(--beside));
+  padding: 0 var(--beside);
+  overflow-x: clip;
+}
+@media (min-width: 905px) {
+  /* (a tenth of the column: there's room for all of it) */
+  .sendClip,
+  .ownerKey {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
 }
 .ownerDone {
   width: 100%;
@@ -2823,6 +2998,11 @@ button.success:focus-visible {
   line-height: 1.4;
   text-wrap: pretty;
 }
+.speedPopAsks {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
 .speedPopLink {
   margin: 0;
   padding: 0;
@@ -2842,7 +3022,17 @@ button.success:focus-visible {
 .sendClipKey {
   width: 100%;
 }
-/* Recent: a label, then rows; the text on one line; Keep on Shelf on hover */
+.sendClip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.clipNote {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+/* Recent: a label, then rows; the text on one line; the bookmark on hover, and for as long as it's on the
+   Shelf. A press on a row opens it where it stands (Mission 12, item 28) */
 .clipRecent {
   display: flex;
   flex-direction: column;
@@ -2867,12 +3057,83 @@ button.success:focus-visible {
   white-space: nowrap;
 }
 .clipKeep {
+  display: inline-flex;
+  --key-sm-text: var(--text-2);
+}
+.clipKeep button {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.clip:hover .clipKeep,
-.clip:focus-within .clipKeep {
+.clip:hover .clipKeep button,
+.clip:has(:focus-visible) .clipKeep button,
+.clipKeep[data-kept] button {
   opacity: 1;
+}
+/* Filled in the colour of the words: white in dark, near black in light */
+.clipKeep[data-kept] {
+  --key-sm-text: var(--text-1);
+}
+.clipRecent .clip {
+  position: relative;
+}
+.clipOpen {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+/* (above it, and with a press of their own) */
+.clipKeys,
+.clipWhole,
+.clipPicture {
+  position: relative;
+}
+/* (the ring goes round what opens: the row) */
+.clipOpen:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.clipRecent .clip:has(.clipOpen:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+.clipRecent .clip[data-open] {
+  align-items: start;
+  /* (clear of the page's fade when it's brought into view) */
+  scroll-margin-block: 24px;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.clipRecent .clip[data-open]:has(.clipOpen:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--hairline), var(--focus-ring);
+}
+.clipWhole {
+  max-height: var(--clip-whole-max, 40vh);
+  margin: 2px 0 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text-1);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: text;
+  user-select: text;
+}
+.clipMore {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.clipPicture {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: calc(100% - 16px);
+  max-height: 300px;
+  margin: 4px 8px 8px;
+  border-radius: var(--radius-tile-sm);
 }
 
 /* The Shelf's rows (board 4) */
@@ -3078,6 +3339,7 @@ button.success:focus-visible {
 }
 .lookingRings[data-short] {
   height: var(--looking-rings-h-short);
+  margin-block: calc(var(--space-1) * -1);
   mask-image: none;
 }
 .lookingRings[data-found] {
@@ -3148,16 +3410,23 @@ button.success:focus-visible {
   overflow: hidden;
   text-align: center;
 }
-.waitCard[data-size='small'] {
+/* A low card: the rings on the left, the words on the right, the two together in the middle */
+.waitCard:not([data-size='full']) {
   flex-direction: row;
-  justify-content: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-5);
   text-align: left;
+}
+.waitCard[data-size='lowest'] {
+  gap: 14px;
+  padding-block: var(--space-2);
 }
 .waitCardText {
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+.waitCard:not([data-size='full']) > .waitCardText {
+  max-width: var(--waiting-words);
 }
 .waitCardTitle {
   margin: 0;

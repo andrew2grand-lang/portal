@@ -1,6 +1,10 @@
 .name {
   display: flex;
   min-width: 0;
+}
+/* On the two parts themselves: whatever the place says of itself, a space where they meet is drawn ("Harbour atdusk.jpg") */
+.head,
+.tail {
   white-space: pre;
 }
 .head {

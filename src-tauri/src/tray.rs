@@ -10,7 +10,9 @@
 
 use std::sync::Mutex;
 
-use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase, TransferView};
+use portal_core::events::{
+    Direction, PairStep, PeerView, ReachState, ReachStep, Snapshot, TransferPhase, TransferView, WhyAway,
+};
 use portal_core::ids::TransferId;
 use portal_core::transfer::shown::Shown;
 use tauri::image::Image;
@@ -103,6 +105,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Its icon goes: Ithmo is ending.
+pub fn hide(app: &AppHandle) {
+    if let Some(tray) = app.try_state::<Tray>() {
+        let _ = tray.icon.set_visible(false);
+    }
+}
+
 fn on_menu(app: &AppHandle, id: &str) {
     let spawn = |f: fn(AppHandle) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>| {
         let app = app.clone();
@@ -167,27 +176,121 @@ fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<Wry>> {
     Ok(menu)
 }
 
-fn unreachable(p: &PeerView) -> bool {
-    p.reach.as_ref().is_some_and(|r| r.state == ReachState::Unreachable)
+/// "Connecting…" for this long after a computer is lost, as in the window (`buildWorld.ts`, `statusOf`).
+const CONNECTING_FOR_MS: u64 = 10_000;
+
+fn now_ms() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Why it isn't there, once the window says so, too; None while it's being connected to.
+fn unreachable(p: &PeerView, now_ms: u64) -> Option<WhyAway> {
+    let trying = |state, step, since: u64| {
+        state == ReachState::Connecting
+            && (step == ReachStep::TryingFound || now_ms.saturating_sub(since) < CONNECTING_FOR_MS)
+    };
+    p.reach.as_ref().filter(|r| !trying(r.state, r.step, r.since_ms)).map(|r| r.why)
+}
+
+/// This computer, as a sentence begins with it: "This Mac"
+fn here(s: &Snapshot) -> String {
+    let words = s.me.os.this_computer();
+    words[..1].to_uppercase() + &words[1..]
+}
+
+/// …in the window's words for the same (Mission 12 §12: `deviceWords.ts`, and both
+/// are held to `tests/fixtures/away.json`).
+/// `here`: this computer ("This Mac").
+fn away_line(name: &str, why: WhyAway, here: &str) -> String {
+    match why {
+        WhyAway::Offline => format!("{here} is offline"),
+        WhyAway::Asleep => format!("{name} is asleep"),
+        WhyAway::Closed => format!("{} is closed on {name}", portal_core::consts::APP_NAME),
+        WhyAway::OtherNetwork => format!("{name} is on another network"),
+        WhyAway::Disconnected => format!("{name} disconnected from this computer"),
+        WhyAway::NotFound => format!("{name} wasn’t found"),
+    }
+}
+
+/// …and of all that are paired, when none of them is there: what the window's card says.
+fn nobody_there(gone: &[(&str, WhyAway)], here: &str) -> String {
+    let app = portal_core::consts::APP_NAME;
+    match gone {
+        [] => NOBODY.into(),
+        [(name, why)] => away_line(name, *why, here),
+        many if many.iter().all(|(_, why)| *why == many[0].1) => match (many[0].1, many.len()) {
+            (WhyAway::Offline, _) => away_line("", WhyAway::Offline, here),
+            (WhyAway::Asleep, 2) => "Both are asleep".into(),
+            (WhyAway::Asleep, _) => "They’re all asleep".into(),
+            (WhyAway::Closed, 2) => format!("{app} is closed on both"),
+            (WhyAway::Closed, _) => format!("{app} is closed on all of them"),
+            (WhyAway::OtherNetwork, 2) => "Both are on another network".into(),
+            (WhyAway::OtherNetwork, _) => "They’re all on another network".into(),
+            (WhyAway::Disconnected, 2) => "Both disconnected from this computer".into(),
+            (WhyAway::Disconnected, _) => "They all disconnected from this computer".into(),
+            (WhyAway::NotFound, 2) => "Neither was found".into(),
+            (WhyAway::NotFound, _) => "None of them was found".into(),
+        },
+        [(a, why_a), (b, why_b)] => format!("{}, and {}", away_line(a, *why_a, here), away_line(b, *why_b, here)),
+        _ => "None of them is there right now".into(),
+    }
+}
+
+/// What's said when no paired computer is there: that one is reconnected or connected to (the window's tiles say so,
+/// too), else why they aren't there. None: one is there, or none could be. (One that's disconnected here, has another
+/// version or has removed this computer isn't counted.)
+fn all_gone(s: &Snapshot, now_ms: u64) -> Option<String> {
+    let could = |p: &&PeerView| p.paired && !p.disconnected && p.incompatible.is_none() && !p.revoked;
+    let wanted: Vec<&PeerView> = s.peers.iter().filter(could).collect();
+    if wanted.is_empty() || s.peers.iter().any(|p| p.paired && p.online) {
+        return None;
+    }
+    let lost = under_way(s).into_iter().find(|(_, shown)| *shown == Shown::Reconnecting);
+    if let Some((t, shown)) = lost {
+        return Some(transfer_words(shown, t.direction, &t.peer_name, &here(s)));
+    }
+    let trying: Vec<&str> =
+        wanted.iter().filter(|p| unreachable(p, now_ms).is_none()).map(|p| p.name.as_str()).collect();
+    if !trying.is_empty() {
+        return Some(format!("Connecting to {}…", names(&trying)));
+    }
+    let gone: Vec<_> = wanted.iter().filter_map(|p| Some((p.name.as_str(), unreachable(p, now_ms)?))).collect();
+    Some(nobody_there(&gone, &here(s)))
+}
+
+/// "A, B and C" (the window's `names`)
+fn names(all: &[&str]) -> String {
+    match all {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
 }
 
 /// How one transfer is going, in the words the window has on that computer's
 /// tile (Mission 11 §2.8: one table; the window's is `transferState.ts`, and both
 /// are held to `tests/fixtures/states.json`). "Paused" is only ever about a
 /// person who pressed Pause.
-fn transfer_line(shown: Shown, direction: Direction, name: &str, pct: u64) -> String {
-    let out = direction == Direction::Out;
-    let doing = if out { "Sending to" } else { "Receiving from" };
-    let line = match shown {
+fn transfer_line(shown: Shown, direction: Direction, name: &str, pct: u64, here: &str) -> String {
+    let line = transfer_words(shown, direction, name, here);
+    if shown == Shown::Asks { line } else { format!("{line} · {pct}%") }
+}
+
+fn transfer_words(shown: Shown, direction: Direction, name: &str, here: &str) -> String {
+    let doing = if direction == Direction::Out { "Sending to" } else { "Receiving from" };
+    match shown {
         Shown::Moving | Shown::Waiting => format!("{doing} {name}"),
-        Shown::Reconnecting | Shown::Looking => format!("Reconnecting to {name}"),
-        Shown::Asleep => format!("{name} is asleep or off"),
-        Shown::Offline => "This computer is offline".into(),
+        Shown::Reconnecting => format!("Reconnecting to {name}"),
+        Shown::Looking => format!("{name} can’t be reached"),
+        Shown::Asleep => format!("{name} is asleep"),
+        Shown::Closed => format!("{} is closed on {name}", portal_core::consts::APP_NAME),
+        Shown::OtherNetwork => format!("{name} is on another network"),
+        Shown::Offline => format!("{here} is offline"),
         Shown::PausedHere | Shown::PausedBoth => format!("Paused: {} {name}", doing.to_lowercase()),
         Shown::PausedThere => format!("Paused by {name}"),
-        Shown::Asks => return format!("{doing} {name}: waiting for you"),
-    };
-    format!("{line} · {pct}%")
+        Shown::Asks => format!("{doing} {name}: waiting for you"),
+    }
 }
 
 fn percent(done: u64, total: u64) -> u64 {
@@ -201,7 +304,7 @@ fn under_way(s: &Snapshot) -> Vec<(&TransferView, Shown)> {
 }
 
 /// The tooltip: what's happening, in a line
-fn status_line(s: &Snapshot) -> String {
+fn status_line(s: &Snapshot, now_ms: u64) -> String {
     let offers: Vec<&str> = s
         .transfers
         .iter()
@@ -218,7 +321,17 @@ fn status_line(s: &Snapshot) -> String {
     }
     match under_way(s).as_slice() {
         [] => {}
-        [(t, shown)] => return transfer_line(*shown, t.direction, &t.peer_name, percent(t.bytes, t.total_bytes)),
+        // Files come from the cloud first (Mission 12 §36): of the send itself nothing has moved yet
+        [(t, Shown::Moving)] if t.from_cloud.is_some_and(|c| !c.over && !c.added) => {
+            let place = t.from_cloud.map_or("the cloud", |c| c.place.name());
+            return match t.direction {
+                Direction::Out => format!("Downloading from {place} for {}", t.peer_name),
+                Direction::In => format!("Receiving from {}: from {place} first", t.peer_name),
+            };
+        }
+        [(t, shown)] => {
+            return transfer_line(*shown, t.direction, &t.peer_name, percent(t.bytes, t.total_bytes), &here(s));
+        }
         many => {
             let (done, total) = many.iter().fold((0, 0), |(d, n), (t, _)| (d + t.bytes, n + t.total_bytes));
             return format!("{} transfers · {}%", many.len(), percent(done, total));
@@ -232,13 +345,12 @@ fn status_line(s: &Snapshot) -> String {
     }
     match paired.as_slice() {
         [p] if p.disconnected => format!("Disconnected from {}", p.name),
-        [p] if unreachable(p) => format!("{} looks asleep or off", p.name),
-        [p] => format!("Connecting to {}…", p.name),
-        _ if paired.iter().all(|p| unreachable(p) || p.disconnected) => "No computers nearby".into(),
-        _ => "Connecting…".into(),
+        _ => all_gone(s, now_ms).unwrap_or_else(|| NOBODY.into()),
     }
 }
 
+/// None is paired, or none of them could be connected
+const NOBODY: &str = "No computers nearby";
 /// The id prefix of "Send clipboard to <computer>"
 const SEND_CLIP_TO: &str = "send_clip_to:";
 
@@ -249,6 +361,8 @@ struct MenuState {
     offers: usize,
     /// A computer asking to pair: the question is in the window
     pair_ask: Option<String>,
+    /// What's said when none of the paired ones is there
+    nobody: Option<String>,
     /// The paired computers reachable now (id, name): the clipboard may go to
     /// any of them by hand, someone else's too
     reachable: Vec<(String, String)>,
@@ -257,7 +371,7 @@ struct MenuState {
     paused: bool,
 }
 
-fn menu_state(s: &Snapshot) -> MenuState {
+fn menu_state(s: &Snapshot, now_ms: u64) -> MenuState {
     let pair_ask = s.pairing.as_ref().filter(|p| !p.mine && p.step == PairStep::Asked && p.failed.is_none());
     MenuState {
         offers: s
@@ -266,6 +380,7 @@ fn menu_state(s: &Snapshot) -> MenuState {
             .filter(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered)
             .count(),
         pair_ask: pair_ask.map(|p| p.peer_name.clone()),
+        nobody: all_gone(s, now_ms),
         reachable: s
             .peers
             .iter()
@@ -281,7 +396,7 @@ fn menu_lines(name: &str, m: &MenuState) -> Vec<Line> {
     let action = |id: &str, text: String| Line::Action { id: id.to_owned(), text };
     let mut lines = Vec::new();
     if m.reachable.is_empty() {
-        lines.push(Line::Text("No computers nearby".into()));
+        lines.push(Line::Text(m.nobody.clone().unwrap_or_else(|| NOBODY.into())));
     }
     lines.push(action("open", format!("Open {name}")));
     if m.offers > 0 {
@@ -323,7 +438,7 @@ fn menu_lines(name: &str, m: &MenuState) -> Vec<Line> {
 
 fn refresh(app: &AppHandle, tray: &Tray) {
     let Some(s) = tray.last.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-    let lines = menu_lines(&app.package_info().name, &menu_state(&s));
+    let lines = menu_lines(&app.package_info().name, &menu_state(&s, now_ms()));
     let mut last = tray.lines.lock().unwrap_or_else(|e| e.into_inner());
     if *last == lines {
         return;
@@ -345,7 +460,7 @@ pub fn update(app: &AppHandle, s: &Snapshot) {
         #[cfg(target_os = "macos")]
         let _ = tray.icon.set_icon_as_template(true);
     }
-    let status = status_line(s);
+    let status = status_line(s, now_ms());
     let sync = if s.me.clipboard_sync { " · clipboard sync on" } else { "" };
     let _ = tray.icon.set_tooltip(Some(format!("{} · {status}{sync}", app.package_info().name)));
 }
@@ -360,7 +475,7 @@ pub fn progress(app: &AppHandle, id: TransferId, done: u64, total: u64) {
         && let [(t, shown)] = under_way(s).as_slice()
         && t.id == id
     {
-        let text = transfer_line(*shown, t.direction, &t.peer_name, percent(done, total));
+        let text = transfer_line(*shown, t.direction, &t.peer_name, percent(done, total), &here(s));
         let _ = tray.icon.set_tooltip(Some(format!("{} · {text}", app.package_info().name)));
     }
 }
@@ -407,6 +522,8 @@ mod tests {
             Shown::Reconnecting,
             Shown::Looking,
             Shown::Asleep,
+            Shown::Closed,
+            Shown::OtherNetwork,
             Shown::Offline,
             Shown::PausedHere,
             Shown::PausedThere,
@@ -418,8 +535,190 @@ mod tests {
             let is = |x: &Shown| serde_json::to_value(x).unwrap() == row.shown;
             let shown = all.into_iter().find(is).unwrap_or_else(|| panic!("unknown: {}", row.shown));
             let direction = if row.direction == "out" { Direction::Out } else { Direction::In };
-            assert_eq!(transfer_line(shown, direction, "Desk PC", 52), row.menu);
+            assert_eq!(transfer_line(shown, direction, "Desk PC", 52, "This Mac"), row.menu);
         }
+    }
+
+    /// The same for a computer that isn't there (Mission 12 §12; `deviceWords.test.ts` has the window's half).
+    #[test]
+    fn a_computer_that_isnt_there_is_said_in_the_windows_words() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            why: String,
+            sentence: String,
+            both: String,
+            all: String,
+        }
+        let rows: Vec<Row> = serde_json::from_str(include_str!("../tests/fixtures/away.json")).unwrap();
+        use WhyAway::*;
+        let all = [Asleep, Closed, OtherNetwork, Disconnected, NotFound, Offline];
+        let nobody_there = |gone: &[(&str, WhyAway)]| nobody_there(gone, "This Mac");
+        assert_eq!(rows.len(), all.len(), "every reason");
+        for (row, why) in rows.iter().zip(all) {
+            assert_eq!(serde_json::to_value(why).unwrap(), row.why);
+            assert_eq!(away_line("Desk PC", why, "This Mac"), row.sentence);
+            assert_eq!(nobody_there(&[("Desk PC", why), ("Studio", why)]), row.both);
+            assert_eq!(nobody_there(&[("Desk PC", why), ("Studio", why), ("Air", why)]), row.all);
+        }
+        let mixed = [("Desk PC", Closed), ("Studio", NotFound), ("Air", Asleep)];
+        assert_eq!(nobody_there(&mixed[..2]), "Ithmo is closed on Desk PC, and Studio wasn’t found");
+        assert_eq!(nobody_there(&mixed), "None of them is there right now");
+    }
+
+    const NOW: u64 = 1_800_000_000_000;
+
+    /// A snapshot as a core gives it, with nobody in it yet
+    fn alone() -> Snapshot {
+        let dir = tempfile::tempdir().unwrap();
+        tauri::async_runtime::block_on(async {
+            let (core, _events) =
+                portal_core::Core::start(portal_core::Config::for_tests(dir.path())).await.expect("a core");
+            let s = core.snapshot().await.expect("its snapshot");
+            core.shutdown().await;
+            s
+        })
+    }
+
+    /// One that isn't there: looked for since so many seconds, and why
+    fn away(name: &str, state: ReachState, secs: u64, why: WhyAway) -> PeerView {
+        let reach = portal_core::events::ReachView {
+            state,
+            why,
+            since_ms: NOW - secs * 1000,
+            attempts: 3,
+            last_failure: None,
+            next_try_ms: None,
+            step: ReachStep::TryingKnown,
+        };
+        PeerView {
+            id: portal_core::model::DeviceId::random(),
+            name: name.into(),
+            os: portal_core::model::Os::Windows,
+            paired: true,
+            online: false,
+            arriving: false,
+            link: None,
+            addr: None,
+            via: None,
+            incoming: portal_core::model::Incoming::Ask,
+            accepts: None,
+            one_folder: false,
+            incompatible: None,
+            outdated: None,
+            their_app: None,
+            kind: None,
+            revoked: false,
+            disconnected: false,
+            reach: Some(reach),
+            clip: None,
+            shelf: None,
+            yours: None,
+        }
+    }
+
+    /// A send to it, 43 of 100 bytes there
+    fn send_to(p: &PeerView, shown: Shown) -> TransferView {
+        TransferView {
+            id: TransferId::from_number(7),
+            direction: Direction::Out,
+            peer_id: p.id.clone(),
+            peer_name: p.name.clone(),
+            phase: TransferPhase::Paused,
+            accepting: false,
+            unanswered: false,
+            cancelled_by: None,
+            block: None,
+            items: vec![],
+            total_bytes: 100,
+            file_count: 1,
+            added: None,
+            taken_off: None,
+            earlier: None,
+            auto_accepted: false,
+            bytes: 43,
+            elapsed_ms: None,
+            link: None,
+            shown: Some(shown),
+            trying: false,
+            result: None,
+            missed: None,
+            put_away: None,
+            one_folder: false,
+            failure: None,
+            save_to: None,
+            paused_since_ms: None,
+            can_send_again: false,
+            asks: None,
+            cloud: None,
+            from_cloud: None,
+            percent_known: true,
+            paused_by: None,
+        }
+    }
+
+    /// Mission 12 §12, the review of the whole: which of the words the menu takes. The window says "Connecting…" for ten
+    /// seconds, and "Reconnecting" under a transfer; and a computer without a network of its own knows nothing of others.
+    #[test]
+    fn the_menu_and_the_tooltip_say_what_the_window_says_at_that_moment() {
+        use ReachState::{Connecting, Unreachable};
+        let base = alone();
+        let this = here(&base);
+        let with = |peers: Vec<PeerView>, transfers: Vec<TransferView>| {
+            let s = Snapshot { peers, transfers, ..base.clone() };
+            let menu = texts(&menu_lines("Ithmo", &menu_state(&s, NOW)))[0].clone();
+            (menu, status_line(&s, NOW))
+        };
+        let both = |line: &str| (format!("({line})"), line.to_owned());
+        let pc = |state, secs, why| away("Desk PC", state, secs, why);
+        let air = |state, secs, why| away("Air", state, secs, why);
+        // (a) the first ten seconds after a loss, a start or a wake
+        assert_eq!(with(vec![pc(Connecting, 3, WhyAway::NotFound)], vec![]), both("Connecting to Desk PC…"));
+        assert_eq!(
+            with(vec![pc(Connecting, 3, WhyAway::NotFound), air(Connecting, 3, WhyAway::NotFound)], vec![]),
+            both("Connecting to Desk PC and Air…")
+        );
+        assert_eq!(
+            with(vec![pc(Connecting, 3, WhyAway::NotFound), air(Unreachable, 60, WhyAway::Asleep)], vec![]),
+            both("Connecting to Desk PC…"),
+            "the one that's asleep is no news"
+        );
+        let lost = pc(Connecting, 3, WhyAway::NotFound);
+        let sent = send_to(&lost, Shown::Reconnecting);
+        assert_eq!(
+            with(vec![lost], vec![sent]),
+            ("(Reconnecting to Desk PC)".into(), "Reconnecting to Desk PC · 43%".into())
+        );
+        // …and not for longer than the window says it, whatever the core still counts
+        assert_eq!(with(vec![pc(Connecting, 12, WhyAway::NotFound)], vec![]), both("Desk PC wasn’t found"));
+        assert_eq!(
+            with(vec![pc(Unreachable, 60, WhyAway::Asleep), air(Unreachable, 60, WhyAway::Asleep)], vec![]),
+            both("Both are asleep")
+        );
+        // (b) without a network here: with a transfer and without
+        let off = pc(Unreachable, 1, WhyAway::Offline);
+        let sent = send_to(&off, Shown::Offline);
+        assert_eq!(
+            with(vec![off, air(Unreachable, 1, WhyAway::Offline)], vec![sent]),
+            (format!("({this} is offline)"), format!("{this} is offline · 43%"))
+        );
+        assert_eq!(with(vec![pc(Unreachable, 1, WhyAway::Offline)], vec![]), both(&format!("{this} is offline")));
+        // Whoever isn't looked for at all isn't "Connecting…"
+        let old = PeerView { incompatible: Some(5), reach: None, ..pc(Connecting, 3, WhyAway::NotFound) };
+        assert_eq!(with(vec![old], vec![]), both(NOBODY));
+        let apart = PeerView { disconnected: true, reach: None, ..pc(Connecting, 3, WhyAway::NotFound) };
+        assert_eq!(with(vec![apart], vec![]).1, "Disconnected from Desk PC");
+        // One is there: no greyed line
+        let there = PeerView { online: true, reach: None, ..pc(Connecting, 3, WhyAway::NotFound) };
+        assert_eq!(
+            with(vec![there, air(Unreachable, 60, WhyAway::Asleep)], vec![]),
+            ("Open Ithmo".into(), "Ready".into())
+        );
+    }
+
+    #[test]
+    fn the_menu_says_why_nobody_is_there() {
+        let m = MenuState { nobody: Some("Both are asleep".into()), ..Default::default() };
+        assert_eq!(texts(&menu_lines("Ithmo", &m))[..2], ["(Both are asleep)", "Open Ithmo"]);
     }
 
     #[test]

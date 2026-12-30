@@ -43,12 +43,20 @@ const panels = (p) => p.windows().flatMap((w) => [...(w.subrole() === 'AXDialog'
 const can = {
   windows({ pid }) {
     const p = program(pid)
-    return {
-      windows: p.windows().map((w) => {
+    const all = () =>
+      p.windows().map((w) => {
         const [[x, y], [width, height]] = [w.position(), w.size()]
         return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), x, y, w: width, h: height }
-      }),
-    }
+      })
+    // (macOS counts them, first to last: one that goes while they're asked leaves a number that's no window
+    // any more, "Invalid index". Then they're counted anew)
+    for (let again = 4; ; again--)
+      try {
+        return { windows: all() }
+      } catch (e) {
+        if (!again || !/index|-1719|-1728/i.test(String(e))) throw e
+        delay(0.15)
+      }
   },
   /** One of the window's own three buttons: AXCloseButton, AXMinimizeButton, AXFullScreenButton (AXZoomButton) */
   light({ pid, title, which }) {
@@ -130,6 +138,16 @@ const can = {
     return { top: icons.position()[1], high: icons.size()[1] }
   },
   /** Quit, in the menu that this program's icon in the Dock has */
+  /** "quit", with the reason that the Mac gives when somebody logs out ('why?': 'rlgo') */
+  'end session'({ pid }) {
+    const code = (four) => [...four].reduce((n, c) => n * 256 + c.charCodeAt(0), 0)
+    const to = $.NSAppleEventDescriptor.descriptorWithProcessIdentifier(pid)
+    const event = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(code('aevt'), code('quit'), to, -1, 0)
+    event.setAttributeDescriptorForKeyword($.NSAppleEventDescriptor.descriptorWithEnumCode(code('rlgo')), code('why?'))
+    const noAnswer = 1
+    event.sendEventWithOptionsTimeoutError(noAnswer, 5, null)
+    return {}
+  },
   'quit in the dock'({ pid }) {
     const icons = Application('System Events').processes.byName('Dock').lists[0].uiElements()
     const names = ['Ithmo', program(pid).name()]
@@ -149,13 +167,30 @@ const can = {
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []
-    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, secret: kinds.flat().includes(SECRET) }
+    const picture = ObjC.deepUnwrap(pasteboard().types)?.some((t) => /png|tiff/i.test(t)) ? $.NSImage.alloc.initWithPasteboard(pasteboard()).representations.objectAtIndex(0) : null
+    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, picture: picture && [Number(picture.pixelsWide), Number(picture.pixelsHigh)], secret: kinds.flat().includes(SECRET) }
   },
   copy({ text, textOf, files, private: secret }) {
     void pasteboard().clearContents // (without brackets: that's how this bridge calls it)
-    if (files) pasteboard().writeObjects($(files.map((f) => $.NSURL.fileURLWithPath(f))))
+    if (files) {
+      pasteboard().writeObjects($(files.map((f) => $.NSURL.fileURLWithPath(f))))
+      // (over at once, this program took the second file with it: 11 times of 24 only the first was there)
+      delay(0.4)
+    }
     else pasteboard().setStringForType(textOf ? $.NSString.stringWithContentsOfFileEncodingError(textOf, $.NSUTF8StringEncoding, null) : $(text), 'public.utf8-plain-text')
     if (secret) pasteboard().setStringForType($(''), SECRET)
+    return {}
+  },
+  /** Words copied while this program is in front, with nothing beside them, and at once on to another one: as fast as
+      somebody can press the keys. (Which window it is nobody asks: programs come forward as a whole) */
+  'copy and go on'({ text, from, to }) {
+    const programs = Application('System Events').processes
+    programs.byName(from).frontmost = true
+    delay(0.9)
+    void pasteboard().clearContents
+    pasteboard().setStringForType($(text), 'public.utf8-plain-text')
+    delay(0.05)
+    programs.byName(to).frontmost = true
     return {}
   },
   folders() {

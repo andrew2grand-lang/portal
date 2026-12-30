@@ -7,7 +7,8 @@
 //     with the list open (Chromium and Edge say what the page's thread did; WebKit doesn't: there the
 //     frames are counted);
 //   - many items at once going by never leave a frame without the rows in view;
-//   - it follows the item in flight, until somebody scrolls: then it stays where they put it.
+//   - it follows the item in flight, until somebody scrolls: then it stays where they put it;
+//   - as many that were added to it open as quickly (Mission 12 §17).
 // The numbers it prints are of the computer it runs on: CI's are what counts.
 //
 // Usage: node scripts/with-dev-server.mjs scripts/long-list.mjs [--engine=chrome|webkit|msedge] [--items=5000]
@@ -171,6 +172,36 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   await page.waitForTimeout(500)
   const still = await page.evaluate(() => document.querySelector('li[aria-posinset]').closest('ul').parentElement.scrollTop)
   check(`${says}: …and it stays where they put it`, Math.abs(still - put) < 1, `${Math.round(put / ROW)} → ${Math.round(still / ROW)}`)
+
+  // As many added to a send that's under way: their own list, with a key on each row (Mission 12 §17)
+  // (with the list above it closed: that it was open is remembered, and it comes back once this one is closed)
+  await page.evaluate(() => localStorage.clear())
+  await page.goto(`${base}?mock=added&os=${engine === 'webkit' ? 'mac' : 'win'}&added=${items}&still=1`)
+  await page.getByRole('button', { name: 'Show what was added' }).waitFor({ timeout: 60_000 })
+  await page.waitForTimeout(900)
+  await page.evaluate(`window.__look = ${LOOK}`)
+  const adds = []
+  while (adds.length < 3) {
+    adds.push(
+      await page.evaluate(async () => {
+        const t0 = performance.now()
+        document.querySelector('button[aria-label="Show what was added"]').click()
+        const frame = () => new Promise((done) => requestAnimationFrame(done))
+        for (let i = 0; i < 120 && !window.__look().rows; i++) await frame()
+        await frame()
+        return performance.now() - t0
+      }),
+    )
+    await page.waitForTimeout(300)
+    if (adds.length === 3) break
+    await page.getByRole('button', { name: 'Hide what was added' }).click()
+    await page.waitForFunction(() => !window.__look().rows)
+    await page.waitForTimeout(300)
+  }
+  const added = adds.sort((a, b) => a - b)[1]
+  check(`${says}: what was added opens as quickly`, added < OPENS || !TIMED, `${added.toFixed(0)} ms (${TIMED ? `at most ${OPENS}` : 'not held to a limit here'})`)
+  const list = await page.evaluate(() => ({ ...window.__look(), all: Number(document.querySelector('li[aria-posinset]').getAttribute('aria-setsize')) }))
+  check(`${says}: …all of it, and only the rows in view exist`, list.all === items && list.covered && list.rows <= list.last - list.first + 1 + 4, `${list.rows} of ${list.all} (${list.last - list.first + 1} in view)`)
   await page.close()
 }
 await browser.close()

@@ -39,8 +39,8 @@ export function inPage() {
 
   /** What a screen reader calls it, near enough; of several lines (a choice and what it means), the first */
   const nameOf = (el) => {
-    // (a computer's tile: its name, without what it's doing right now)
-    if (el.getAttribute('role') === 'checkbox' && el.closest('[data-picker]')) return el.title
+    // (a computer's tile: its name, without how it goes right now, "Desk PC, Connected")
+    if (el.getAttribute('role') === 'checkbox' && el.closest('[data-picker]')) return el.title.replace(/, [^,]*$/, '')
     const by = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => tidy(document.getElementById(id)?.textContent))
     const label = by.join(' ').trim() || tidy(el.getAttribute('aria-label'))
     if (label) return label
@@ -58,7 +58,12 @@ export function inPage() {
     return ['input', 'textarea', 'select'].includes(tag) || el.isContentEditable ? 'field' : 'button'
   }
 
-  const heading = (within) => tidy([...within.querySelectorAll('h1, h2, h3')].find(shown)?.textContent)
+  // (in a wide window, as in full screen on a Mac, the send list says "Ready to send" and "5 items ready to send"
+  // (Mission 12, item 6): the same list, with the same keys, so it has one name here)
+  const heading = (within) => {
+    const title = tidy([...within.querySelectorAll('h1, h2, h3')].find(shown)?.textContent)
+    return title === 'Ready to send' ? '1 item' : title?.replace(/^(\d[\d,]* items) ready to send$/, '$1')
+  }
   /** A page's own title above the screen, beside its Done or Back ("Settings", "Advanced") */
   const pageTitle = () => tidy([...document.querySelectorAll('h2')].find((h) => shown(h) && !h.closest('[data-stage-view], [role="dialog"]'))?.textContent)
 

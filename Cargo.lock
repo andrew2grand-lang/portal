@@ -3403,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "portal-app"
-version = "0.6.0-beta.5"
+version = "0.6.0-beta.6"
 dependencies = [
  "block2",
  "objc2",
@@ -3426,11 +3426,13 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
 name = "portal-core"
-version = "0.6.0-beta.5"
+version = "0.6.0-beta.6"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3460,11 +3462,12 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
+ "windows",
 ]
 
 [[package]]
 name = "portal-scan"
-version = "0.6.0-beta.5"
+version = "0.6.0-beta.6"
 dependencies = [
  "dirs 7.0.0",
  "ignore",
@@ -3487,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "portal-sys"
-version = "0.6.0-beta.5"
+version = "0.6.0-beta.6"
 dependencies = [
  "libc",
  "objc2",
@@ -3496,6 +3499,7 @@ dependencies = [
  "png",
  "tempfile",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -4875,9 +4879,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-single-instance"
-version = "2.5.2"
+version = "2.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee2c8fe2d6b75caed0153f91eda30ea1dea3bfb6710d5adb80456d2c035a569d"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
 dependencies = [
  "serde",
  "serde_json",

@@ -30,14 +30,15 @@ pub enum ReceiveMode {
     Numbered,
 }
 
-/// More than fifty things at once, straight into the folder (Mission 11 §4.5).
+/// More than fifty things at once, straight into the folder (Mission 12 §15).
+/// Received offers the other way, whichever it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Many {
-    /// They land loose, and Received offers to keep them together.
+    /// Into one folder, named after the computer and the day. ("Ask me", the
+    /// default until 0.6.0-beta.5, is this now.)
     #[default]
-    Ask,
-    /// Into one folder, named after the computer and the day.
+    #[serde(alias = "ask")]
     Folder,
     Loose,
 }
@@ -47,6 +48,10 @@ pub enum Many {
 pub struct Settings {
     pub device_name: String,
     pub receive_dir: PathBuf,
+    /// The folder somebody chose for what arrives (Mission 12 §16): the Ithmo folder is made in it, and `receive_dir` is
+    /// one of the two. None: it's Downloads; or it was chosen before 0.6.0-beta.6, and `receive_dir` is all there is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_dir: Option<PathBuf>,
     /// Skip .DS_Store, Thumbs.db and other OS junk (on by default).
     pub skip_junk: bool,
     /// Download updates by themselves and offer a restart (on by default).
@@ -70,13 +75,17 @@ pub struct Settings {
     pub appearance: Appearance,
     /// "A folder for each device": `Ithmo/From MacBook Pro/…` (off by default)
     pub folder_per_device: bool,
-    /// Received has asked where files go from now on (Mission 11 §8.2), or it
-    /// was chosen in Settings: asked once.
-    pub place_asked: bool,
+    /// Received is still to ask where files go from now on (Mission 11 §8.2):
+    /// once, and only somebody new. In settings from a version before this
+    /// (0.6.0-beta.6) it isn't there, and that's a no: an update never asks what's
+    /// already set up (Mission 12 §7). (Theirs was `place_asked`, and false for
+    /// everybody who hadn't had a delivery since.)
+    #[serde(default)]
+    pub ask_place: bool,
     /// How received files are put away; None in settings saved before
     /// Mission 05 (they're moved over once, `Store::open`).
     pub receive_mode: Option<ReceiveMode>,
-    /// More than fifty at once: ask, one folder, or loose
+    /// More than fifty at once: one folder, or loose
     pub many: Many,
     /// Keep the sender's file and folder dates (off: dated when they arrive,
     /// so they're the newest in the folder). On for new installs (the
@@ -91,8 +100,6 @@ pub struct Settings {
     pub show_popups: bool,
     /// …and the one that says when a copy marked private stayed here.
     pub say_not_shared: bool,
-    /// The password managers it has said that about: once each, ever.
-    pub managers_told: Vec<String>,
     /// The window-edge light while files move (Mission 08 §2.5, on by default).
     pub edge_light: bool,
     /// "Show it as": Ithmo's choice (the default), Laptop or Desktop (Mission 09 §2.3)
@@ -113,6 +120,7 @@ impl Default for Settings {
             device_name: portal_sys::host::computer_name().unwrap_or_else(|| fallback_name.into()),
             // New installs: straight into Downloads (Mission 05 §4)
             receive_dir: downloads_dir(),
+            chosen_dir: None,
             skip_junk: true,
             auto_update: true,
             test_builds: false,
@@ -123,15 +131,14 @@ impl Default for Settings {
             send_to: Vec::new(),
             appearance: Appearance::System,
             folder_per_device: false,
-            place_asked: false,
+            ask_place: true,
             receive_mode: Some(ReceiveMode::Loose),
-            many: Many::Ask,
+            many: Many::Folder,
             keep_dates: true,
             receive_note: None,
             bring_forward: true,
             show_popups: true,
             say_not_shared: true,
-            managers_told: Vec::new(),
             edge_light: true,
             device_kind: KindChoice::Auto,
             first_run: FirstRun::Welcome,
@@ -220,6 +227,10 @@ pub struct TrustedPeer {
     /// chosen the first time and kept, whatever it's renamed to later.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Its last word was goodbye, and why (Mission 12 §12): kept until it's seen
+    /// again, also after this Ithmo was closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub went: Option<crate::proto::ByeWhy>,
 }
 
 /// An address of a paired computer (Mission 11 §2.4).
@@ -372,6 +383,7 @@ impl Store {
         };
         let settings_changed = if before_09 {
             store.settings.first_run = FirstRun::Done;
+            store.settings.ask_place = false; // (also when they couldn't be read)
             true
         } else {
             settings_changed
@@ -443,6 +455,13 @@ impl Store {
 
     pub fn set_incoming(&mut self, id: &DeviceId, value: Incoming) -> Result<bool> {
         self.update_peer(id, |p| p.incoming = value)
+    }
+
+    /// Its last word (None: it's been seen since). Saved only if that's new.
+    pub fn set_went(&mut self, id: &DeviceId, why: Option<crate::proto::ByeWhy>) {
+        if self.peer(id).is_some_and(|p| p.went != why) {
+            let _ = self.update_peer(id, |p| p.went = why);
+        }
     }
 
     pub fn set_disconnected(&mut self, id: &DeviceId, value: bool) -> Result<bool> {

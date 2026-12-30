@@ -3,7 +3,14 @@
 //!
 //! **Ithmo is the front app → a note in its window. It isn't → the pop-up.**
 //! `main_focused` decides, and it's never both. (What the window shows by
-//! itself, a delivery or somebody's question, needs no note there.) System
+//! itself, a delivery or somebody's question, needs no note there. Of a send
+//! that's complete the window knows itself whether its screen is the one that's
+//! open: if not, it says so in its foot.) A
+//! delivery that's complete also brings the window forward, if Settings says so:
+//! that's the pop-up **and** the window (Mission 12, item 11; it was the one or
+//! the other, DECISIONS 644). The two never say it at different times: the pop-up
+//! waits until the bar in a window that can be seen is full, and one that can't
+//! be seen shows no bar any more (item 39). System
 //! notifications are gone: this is part of the app, so "Do Not Disturb" and
 //! Focus aren't asked about (the owner's word).
 //!
@@ -31,10 +38,12 @@ mod imp;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use portal_core::events::{PairStep, Place, Snapshot, TransferPhase};
+use portal_core::events::{PairStep, Snapshot, TransferPhase};
+use portal_core::ids::TransferId;
 use portal_core::news::{Does, Help, Message, News};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -60,18 +69,19 @@ const NOTES_KEPT: usize = 16;
 
 /// Settings → General → Show pop-ups, kept current by the bridge.
 pub static ON: AtomicBool = AtomicBool::new(true);
-/// Something shows or waits, so each new state of the core is compared with it.
+/// Something shows or waits, also for its bar, so each new state of the core is compared with it.
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// What the computers are called that Ithmo knows: a reason can have one of them in it (`with_names`).
+static COMPUTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// What the page is told.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToPage {
-    /// `dark`: the appearance to draw it in; None: the computer's.
+    /// (It's always drawn dark: Mission 12, item 38. Appearance is the window's.)
     Show {
         id: u64,
         message: Box<Message>,
-        dark: Option<bool>,
     },
     Open {
         id: u64,
@@ -118,7 +128,6 @@ struct Popup {
     ride: place::Ride,
     #[cfg(target_os = "macos")]
     hiding: place::HidingDock,
-    dark: Option<bool>,
     /// The pointer was on it when the page last heard of it.
     pointed: bool,
     open: bool,
@@ -148,29 +157,37 @@ pub fn stands() -> Option<(bool, bool, [f64; 4])> {
 
 /// Something happened. From any thread.
 pub fn tell(app: &AppHandle, news: News) {
+    if crate::shell::QUITTING.load(Ordering::SeqCst) {
+        return; // (what's under way stops now, and that's no news)
+    }
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || route(&handle, news)) {
         tracing::warn!("couldn't say it: {e}");
     }
 }
 
-/// Where it's said.
+/// Ithmo is ending: it goes from the screen at once.
+pub fn hide() {
+    with(|p| p.window.iter().for_each(|w| w.hide()));
+}
+
+/// Where it's said. (That the window comes forward as well is `comes_forward`'s.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Where {
-    /// The window comes forward and shows it (Settings: "Bring Ithmo forward…").
+    /// The window comes forward and shows it, and that's all: somebody asks.
     Forward,
     /// The window is in front and shows it by itself.
     There,
+    /// …or in a note, if its screen for it isn't the one that's open (only the window knows: notes.ts).
     Note,
     PopUp,
     Nowhere,
 }
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
-    let arrival = matches!(news, News::Arrived { .. } | News::WantsToSend { .. });
-    let on_its_own = arrival || matches!(news, News::WantsToPair { .. } | News::Stopped { .. });
+    let on_its_own = matches!(news, News::Arrived { .. } | News::WantsToSend { .. } | News::WantsToPair { .. });
     match () {
-        _ if arrival && forward => Where::Forward,
+        _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
         _ if in_front => Where::Note,
         _ if popups || news.kind().asks() => Where::PopUp,
@@ -178,16 +195,83 @@ fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where 
     }
 }
 
+/// A delivery or a send that's complete.
+fn is_over_there(news: &News) -> bool {
+    matches!(news, News::Arrived { .. } | News::Sent { .. })
+}
+
+/// The window comes forward for a delivery, whatever else says it (Settings: "Bring Ithmo forward…").
+fn comes_forward(news: &News, in_front: bool, forward: bool) -> bool {
+    matches!(news, News::Arrived { .. }) && forward && !in_front
+}
+
+/// The window shows its bar for at least this long (`MOMENT_MS` in the page's moment.ts), and it
+/// hears of the start a little later than the core knows of it.
+const BAR: Duration = Duration::from_millis(2000 + 200);
+
+/// How long until the bar in the window is full, where the window can be seen.
+fn bar_left(news: &News, seen: bool) -> Option<Duration> {
+    let (News::Arrived { moved, .. } | News::Sent { moved, .. }) = news else { return None };
+    BAR.checked_sub(*moved).filter(|left| seen && !left.is_zero())
+}
+
 fn route(app: &AppHandle, news: News) {
+    let (in_front, forward) = (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
+    let seen = crate::window::on_screen(app);
+    if is_over_there(&news) && !in_front && !seen {
+        // Nobody sees its bar: when the window comes it shows what's there, from its first moment
+        if let Err(e) = app.emit_to(crate::shell::MAIN, crate::bridge::EVENT, Told::of(&news)) {
+            tracing::warn!("the window didn't hear that it's over: {e}");
+        }
+    }
+    if comes_forward(&news, in_front, forward) {
+        tracing::info!(target: "portal", "said {:?}: Forward", news.kind());
+        crate::window::bring_forward(app, "something arrived");
+    }
+    if let Some(left) = bar_left(&news, seen).filter(|_| !in_front) {
+        let app = app.clone();
+        let id = with(|p| p.stage.waits(news));
+        BUSY.store(true, Ordering::SeqCst);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(left).await;
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let news = with(|p| p.stage.waited(id));
+                BUSY.store(with(|p| p.stage.listens()), Ordering::SeqCst);
+                news.into_iter().for_each(|news| said(&handle, news));
+            });
+        });
+        return;
+    }
+    said(app, news);
+}
+
+/// The window's page: the bar's moment is over for this one (`moment.ts`).
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename = "told", rename_all = "camelCase")]
+struct Told {
+    /// In the window's form (`Display`): as a number, no transfer the window knows would have it.
+    transfers: Vec<String>,
+}
+
+impl Told {
+    fn of(news: &News) -> Self {
+        let transfers = match news {
+            News::Arrived { transfer, .. } => vec![*transfer],
+            News::Sent { each, .. } => each.clone(),
+            _ => vec![],
+        };
+        Self { transfers: transfers.iter().map(ToString::to_string).collect() }
+    }
+}
+
+fn said(app: &AppHandle, news: News) {
     let (in_front, forward) = (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
     let to = place_for(&news, in_front, forward, ON.load(Ordering::SeqCst));
     // (kinds only: what it's about is in Details)
     tracing::info!(target: "portal", "said {:?}: {to:?}", news.kind());
     match to {
-        Where::Forward => {
-            let asks = news.kind().asks();
-            crate::window::bring_forward(app, if asks { "somebody asks" } else { "something arrived" });
-        }
+        Where::Forward => crate::window::bring_forward(app, "somebody asks"),
         Where::There | Where::Nowhere => {}
         Where::Note => note(app, news),
         Where::PopUp => {
@@ -215,17 +299,20 @@ fn note(app: &AppHandle, news: News) {
 
 /// The main window is in front now: it shows what the pop-up had to say. Never both.
 pub fn window_in_front(app: &AppHandle) {
-    if !BUSY.load(Ordering::SeqCst) {
+    // (Windows' framework says so of a window that only came forward, for a delivery, while
+    // somebody works in another one: the pop-up was gone again 0.16 s after it came)
+    if !BUSY.load(Ordering::SeqCst) || !crate::window::in_front(app) {
         return;
     }
     let (left, acts) = with(|p| p.stage.hand_over(Instant::now()));
     act_on(app, acts);
-    left.into_iter().for_each(|news| route(app, news));
+    left.into_iter().for_each(|news| said(app, news));
 }
 
 /// Each new state of the core: what has been answered somewhere else, was taken
 /// back, or isn't there any more goes.
 pub fn follow(app: &AppHandle, s: &Snapshot) {
+    *COMPUTERS.lock().unwrap_or_else(|e| e.into_inner()) = s.peers.iter().map(|p| p.name.clone()).collect();
     if !BUSY.load(Ordering::SeqCst) {
         return;
     }
@@ -234,6 +321,34 @@ pub fn follow(app: &AppHandle, s: &Snapshot) {
         let acts = with(|p| p.stage.drop_if(|news| is_over(&s, news), Instant::now()));
         act_on(&handle, acts);
     });
+}
+
+/// A person has put this delivery or send away in the window: nobody has to be told of it any more.
+pub fn put_away(app: &AppHandle, id: TransferId) {
+    if !BUSY.load(Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let acts = with(|p| p.stage.drop_if(|news| is_about(news, id), Instant::now()));
+        act_on(&handle, acts);
+    });
+}
+
+fn is_about(news: &News, id: TransferId) -> bool {
+    matches!(news, News::Arrived { transfer, .. } | News::Sent { transfer, .. } if *transfer == id)
+}
+
+/// A transfer that didn't go well: once it's off the list it was sent again or put away, and that's over. (Not one
+/// that's done: that's told until a person puts it away. The next one from the same computer takes its place on the
+/// list, and that says nothing of the first, which went unsaid.)
+fn over_without(news: &News) -> Option<TransferId> {
+    match news {
+        News::Stopped { transfer, .. } | News::NothingSent { transfer, .. } | News::NothingArrived { transfer, .. } => {
+            Some(*transfer)
+        }
+        _ => None,
+    }
 }
 
 fn is_over(s: &Snapshot, news: &News) -> bool {
@@ -245,12 +360,9 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         News::WantsToPair { peer, .. } => {
             s.pairing.as_ref().is_none_or(|p| p.peer_id != *peer || p.mine || p.step != PairStep::Asked)
         }
-        News::Arrived { transfer, asks: true, .. } => {
-            the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
-        }
-        News::Arrived { transfer, .. } | News::Stopped { transfer, .. } => the(*transfer).is_none(),
+        News::CloudAsks { transfer, .. } => the(*transfer).is_none_or(|t| t.asks.is_none()),
         News::PairingLocked { .. } => !s.me.pairing_locked,
-        _ => false,
+        _ => over_without(news).is_some_and(|id| the(id).is_none()),
     }
 }
 
@@ -266,15 +378,14 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
                     build(app);
                     continue;
                 }
-                let dark = crate::shell::effective_dark(app);
                 with(|p| {
-                    (p.dark, p.open, p.pointed) = (dark, false, false);
+                    (p.open, p.pointed) = (false, false);
                     p.put(Instant::now());
                     if let Some(w) = &p.window {
                         w.show();
                     }
                 });
-                say(app, ToPage::Show { id, message, dark });
+                say(app, ToPage::Show { id, message: Box::new(with_names(*message)) });
             }
             Act::Open { id, on } => {
                 with(|p| p.open = on);
@@ -284,8 +395,17 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
             Act::Catch(on) => with(|p| p.window.iter().for_each(|w| w.catch_clicks(on))),
         }
     }
-    BUSY.store(with(|p| p.stage.busy()), Ordering::SeqCst);
+    BUSY.store(with(|p| p.stage.listens()), Ordering::SeqCst);
     look_after(app);
+}
+
+/// With the computers' names that are in its line, too: the page shortens those, and not the reason.
+fn with_names(mut message: Message) -> Message {
+    let known = COMPUTERS.lock().unwrap_or_else(|e| e.into_inner());
+    let more: Vec<_> =
+        known.iter().filter(|n| message.line.contains(*n) && !message.names.contains(n)).cloned().collect();
+    message.names.extend(more);
+    message
 }
 
 fn say(app: &AppHandle, what: ToPage) {
@@ -329,6 +449,23 @@ fn build(app: &AppHandle) {
             tracing::warn!("couldn't make the pop-up's window: {e}");
             with(|p| (p.stage, p.building) = (Stage::default(), false));
         }
+    }
+}
+
+/// Windows: nothing draws it any more (`webviews`). It goes; what it has to say stays.
+#[cfg(windows)]
+pub fn take_down(app: &AppHandle) {
+    with(|p| (p.window, p.building, p.ready) = (None, false, false));
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.destroy();
+    }
+}
+
+/// …and there's another one, if something is still to be said.
+#[cfg(windows)]
+pub fn back_again(app: &AppHandle) {
+    if with(|p| p.stage.busy()) {
+        build(app);
     }
 }
 
@@ -475,13 +612,12 @@ pub fn popup_ready(app: AppHandle, window: WebviewWindow) -> Option<ToPage> {
     if !is_popup(&window) {
         return None;
     }
-    let dark = crate::shell::effective_dark(&app);
     let show = with(|p| {
-        (p.ready, p.dark) = (true, dark);
+        p.ready = true;
         p.stage.again(Instant::now())
     });
     act_on(&app, Vec::new());
-    show.map(|(id, message)| ToPage::Show { id, message: Box::new(message), dark })
+    show.map(|(id, message)| ToPage::Show { id, message: Box::new(with_names(message)) })
 }
 
 #[tauri::command]
@@ -560,9 +696,13 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         _ => None,
     };
     let transfer = match news {
-        News::Arrived { transfer, .. } | News::WantsToSend { transfer, .. } | News::Stopped { transfer, .. } => {
-            Some(*transfer)
-        }
+        News::Arrived { transfer, .. }
+        | News::Sent { transfer, .. }
+        | News::WantsToSend { transfer, .. }
+        | News::Stopped { transfer, .. }
+        | News::NothingSent { transfer, .. }
+        | News::NothingArrived { transfer, .. }
+        | News::CloudAsks { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {
@@ -581,10 +721,6 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Some(why) => Err(No { what: "Not everything was copied", why }),
         },
         (Does::Show, Some(id)) => show_in_folder(app, core, id).await.map(|()| None).map_err(no("Not there")),
-        (Does::LeaveThem | Does::OneFolder, Some(id)) => {
-            let to = if does == Does::OneFolder { Place::Together } else { Place::Loose };
-            core.put_away(id, to).await.map(|()| None).map_err(no("Not moved"))
-        }
         (Does::Decline, Some(id)) => {
             core.decline(id).await;
             Ok(None)
@@ -602,21 +738,17 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Ok(None)
         }
         // A key about a transfer on a message that isn't about one: there is none
-        (Does::Copy | Does::Show | Does::LeaveThem | Does::OneFolder | Does::Decline | Does::Accept, None) => Ok(None),
+        (Does::Copy | Does::Show | Does::Decline | Does::Accept, None) => Ok(None),
     }
 }
 
-async fn show_in_folder(
-    app: &AppHandle,
-    core: &portal_core::Core,
-    id: portal_core::ids::TransferId,
-) -> Result<(), String> {
+async fn show_in_folder(app: &AppHandle, core: &portal_core::Core, id: TransferId) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let s = core.snapshot().await.map_err(|e| e.to_string())?;
-    let there = s.transfers.iter().find(|t| t.id == id).and_then(|t| t.result.as_ref()?.reveal.clone());
-    let Some(path) = there else { return Err("Ithmo doesn’t know any more where it is. History may.".into()) };
-    if !std::path::Path::new(&path).exists() {
-        return Err(portal_core::open::not_there_words(&[path.into()]));
+    let Some(path) = core.where_it_is(id).await else {
+        return Err("Ithmo doesn’t know any more where it is. History may.".into());
+    };
+    if !path.exists() {
+        return Err(portal_core::open::not_there_words(&[path]));
     }
     app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
@@ -641,20 +773,32 @@ fn open(app: &AppHandle, news: &News) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_core::ids::TransferId;
     use portal_core::news::Arrived;
 
     fn arrived() -> News {
         let what = Arrived::One { name: "plan.pdf".into(), folder: false };
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false }
+        News::Arrived {
+            transfer: TransferId::from_number(1),
+            from,
+            what,
+            place,
+            together: false,
+            part: None,
+            moved: Duration::ZERO,
+        }
+    }
+    fn sent() -> News {
+        let what = Arrived::One { name: "3gb.bin".into(), folder: false };
+        let (transfer, to) = (TransferId::from_number(2), vec!["Desk PC".into()]);
+        News::Sent { transfer, each: vec![transfer], to, what, part: None, moved: Duration::ZERO }
     }
     fn wants_to_send() -> News {
         let (from, what) = ("Anna’s laptop".into(), "3 files".into());
         News::WantsToSend { transfer: TransferId::from_number(1), from, laptop: true, what }
     }
     fn not_shared() -> News {
-        News::NotShared { app: Some("Tor Browser".into()), count: 7 }
+        News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: None }
     }
 
     /// The window open, but behind the app somebody works in: that was the case in which
@@ -663,13 +807,86 @@ mod tests {
     fn in_front_its_a_note_in_the_window_otherwise_the_pop_up_and_never_both() {
         let to = |news: &News, in_front, forward| place_for(news, in_front, forward, true);
         assert_eq!([to(&not_shared(), true, true), to(&not_shared(), false, true)], [Where::Note, Where::PopUp]);
+        // How a transfer ended is on the Send screen, and somebody may be in Settings: that a send had failed was
+        // said nowhere then. (The window leaves the note out where its screen says it: notes.test.ts)
+        let (transfer, why) = (TransferId::from_number(1), || "Why".to_owned());
+        for news in [
+            News::Stopped { transfer, why: why() },
+            News::NothingSent { transfer, why: why() },
+            News::NothingArrived { transfer, why: why() },
+            News::CloudAsks { transfer, what: "3 files didn’t come from OneDrive".into(), why: why() },
+        ] {
+            assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::Note, Where::PopUp]);
+        }
         // What the window shows by itself needs no note there
-        let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
-        assert_eq!([to(&stopped, true, true), to(&stopped, false, true)], [Where::There, Where::PopUp]);
         for news in [arrived(), wants_to_send()] {
-            assert_eq!(to(&news, false, true), Where::Forward, "“Bring Ithmo forward” is on");
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);
         }
+        assert_eq!(to(&wants_to_send(), false, true), Where::Forward, "“Bring Ithmo forward” is on");
+    }
+
+    /// Mission 12, item 11 (it was "either the window or the pop-up, never both", DECISIONS 644).
+    #[test]
+    fn a_delivery_thats_complete_is_said_and_brings_the_window_a_send_is_only_said() {
+        let how = |news: &News, in_front, forward, popups| {
+            (place_for(news, in_front, forward, popups), comes_forward(news, in_front, forward))
+        };
+        assert_eq!(how(&arrived(), false, true, true), (Where::PopUp, true), "both ways");
+        assert_eq!(how(&arrived(), false, false, true), (Where::PopUp, false));
+        assert_eq!(how(&arrived(), false, true, false), (Where::Nowhere, true), "pop-ups are off");
+        assert_eq!(how(&sent(), false, true, true), (Where::PopUp, false), "nobody has to come for that");
+        assert_eq!(how(&arrived(), true, true, true), (Where::There, false), "Ithmo is in front: its screen says it");
+        // (or a line in its foot, if another page is open: only the window knows)
+        assert_eq!(how(&sent(), true, true, true), (Where::Note, false));
+        for news in [arrived(), sent()] {
+            assert_eq!(how(&news, false, false, false), (Where::Nowhere, false));
+        }
+    }
+
+    #[test]
+    fn a_reason_with_a_computer_in_it_says_which_name_that_is() {
+        *COMPUTERS.lock().unwrap() = vec!["Desk PC".into(), "Studio".into()];
+        let why = "Desk PC isn’t connected right now.".into();
+        let news = News::ClipboardNotSent { why, help: Help::Open };
+        assert_eq!(with_names(news.message()).names, ["Desk PC"]);
+        assert_eq!(with_names(arrived().message()).names, ["Desk PC", "Downloads"], "once");
+    }
+
+    /// A second delivery from the same computer, begun before the first one's bar was full: the first wasn't said.
+    /// Its place on the list was taken, and that looked as if somebody had put it away.
+    #[test]
+    fn whats_done_is_told_until_a_person_puts_it_away() {
+        assert_eq!([arrived(), sent()].map(|news| over_without(&news)), [None, None]);
+        let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
+        assert_eq!(over_without(&stopped), Some(TransferId::from_number(1)), "it was sent again, or put away");
+        let about = |n| [arrived(), sent()].map(|news| is_about(&news, TransferId::from_number(n)));
+        assert_eq!([about(1), about(2), about(3)], [[true, false], [false, true], [false, false]]);
+    }
+
+    /// The window hears it of every transfer the message is about: one to several computers is several.
+    #[test]
+    fn a_send_to_three_is_over_for_each_of_the_three_bars() {
+        let each: Vec<_> = (1..=3).map(TransferId::from_number).collect();
+        let News::Sent { transfer, to, what, part, moved, .. } = sent() else { unreachable!() };
+        let told = Told::of(&News::Sent { transfer, each: each.clone(), to, what, part, moved });
+        // (letter for letter as the window has a transfer's id: it once was a number, and nothing knew it)
+        let transfers = ["0000000000000001", "0000000000000002", "0000000000000003"];
+        assert_eq!(serde_json::to_value(&told).unwrap(), serde_json::json!({ "type": "told", "transfers": transfers }));
+        assert_eq!(Told::of(&arrived()).transfers, ["0000000000000001"]);
+    }
+
+    /// Item 39: "it says it's arrived before the 2-second minimum time for the loading screen".
+    #[test]
+    fn it_waits_until_the_bar_in_a_window_that_can_be_seen_is_full() {
+        let after = |ms| {
+            let (what, to) = (Arrived::One { name: "a".into(), folder: false }, vec![]);
+            let moved = Duration::from_millis(ms);
+            News::Sent { transfer: TransferId::from_number(1), each: vec![], to, what, part: None, moved }
+        };
+        assert_eq!(bar_left(&after(200), true), Some(Duration::from_millis(2000)));
+        assert_eq!(bar_left(&after(60_000), true), None, "it moved for a minute");
+        assert_eq!(bar_left(&after(200), false), None, "nobody sees it");
+        assert_eq!(bar_left(&not_shared(), true), None);
     }
 
     #[test]
@@ -678,7 +895,7 @@ mod tests {
         let pair = News::WantsToPair { peer, from: "Anna’s laptop".into(), laptop: true };
         let to = |news: &News| place_for(news, false, false, false);
         assert_eq!([to(&pair), to(&wants_to_send())], [Where::PopUp; 2]);
-        assert_eq!([to(&arrived()), to(&not_shared())], [Where::Nowhere; 2]);
+        assert_eq!([to(&arrived()), to(&sent()), to(&not_shared())], [Where::Nowhere; 3]);
         assert_eq!(place_for(&not_shared(), true, false, false), Where::Note, "the window's own notes stay");
     }
 }

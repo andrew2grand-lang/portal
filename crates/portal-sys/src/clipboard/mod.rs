@@ -4,7 +4,9 @@
 //! Plain text, RTF, HTML and images (as PNG). Files copied in Finder or
 //! Explorer are reported as such: they travel as a normal transfer.
 
+pub mod browser;
 pub mod convert;
+pub mod fronts;
 
 #[cfg(test)]
 mod convert_tests;
@@ -44,6 +46,9 @@ mod imp {
     }
     pub fn write_files(_: &[std::path::PathBuf], _: Option<&super::Picture>) -> std::io::Result<u64> {
         Err(std::io::Error::other("no clipboard support on this system"))
+    }
+    pub fn picture() -> Option<Vec<u8>> {
+        None
     }
 }
 
@@ -90,7 +95,8 @@ pub enum Read {
     /// Windows).
     Private { marker: String, source: Option<String> },
     /// `ours`: Ithmo put it there (it arrived from the other computer).
-    Contents { contents: Contents, ours: bool },
+    /// `beside`: what says where it was made, read in the same moment.
+    Contents { contents: Contents, ours: bool, beside: browser::Beside },
 }
 
 /// macOS pasteboard types that mean "don't record or sync this", from the
@@ -151,6 +157,8 @@ pub struct Formats {
     pub can_include_in_history: Option<u32>,
     pub can_upload_to_cloud: Option<u32>,
     pub source: Option<String>,
+    /// The kind of page a browser says it's from ("https:"): `browser`.
+    pub page: Option<String>,
 }
 
 pub fn formats() -> Formats {
@@ -183,6 +191,20 @@ pub fn source_app() -> Option<String> {
     imp::source_app()
 }
 
+/// The apps that were in front at some time since then, newest first: on a Mac only, where the
+/// system tells of each change from the first call on (`fronts`).
+pub fn fronts_since(then: std::time::Instant) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        imp::fronts_since(then)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = then;
+        Vec::new()
+    }
+}
+
 /// What people call the app a copy came from ("Tor Browser", where Windows
 /// only has a firefox.exe): the one with this id if it's running (macOS),
 /// else the one that owns the clipboard or is in front. For a note about a
@@ -197,6 +219,24 @@ pub fn app_called(id: Option<&str>) -> Option<String> {
 /// (Mission 11 §4.2). Read back, it's files: automatic sync leaves it alone.
 pub fn write_files(paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
     imp::write_files(paths, picture)
+}
+
+/// The picture that's on it as a PNG, as `read` has it, though it stands beside a file.
+pub fn picture() -> Option<Vec<u8>> {
+    imp::picture()
+}
+
+/// Calls `heard` for every change of the clipboard, on a thread of its own, until what
+/// this hands back is dropped (Windows: `AddClipboardFormatListener`, which costs
+/// nothing while nothing is copied). None: the system has no such thing (a Mac), and
+/// its change number has to be asked for.
+#[cfg(windows)]
+pub fn listen(heard: Box<dyn Fn() + Send + Sync>) -> Option<std::io::Result<impl Send + 'static>> {
+    Some(win::Listener::start(heard))
+}
+#[cfg(not(windows))]
+pub fn listen(_heard: Box<dyn Fn() + Send + Sync>) -> Option<std::io::Result<()>> {
+    None
 }
 
 /// Replaces the clipboard with `contents`, marked as ours. Returns the change

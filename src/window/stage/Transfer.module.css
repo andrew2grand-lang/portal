@@ -75,7 +75,8 @@
 .mark,
 .bar,
 .under,
-.beside {
+.beside,
+.again {
   position: absolute;
   transition:
     transform var(--dur-fold) var(--ease-in-out),
@@ -210,14 +211,82 @@
   white-space: pre;
 }
 .meter:not([data-folded]) .beside,
+.meter[data-folded][data-again] .beside,
 .meter[data-folded] .under {
   opacity: 0;
+}
+/* "Try again now": level with the orb, at the end of its row */
+.again {
+  top: calc(2rem - var(--key-sm-height) / 2);
+  right: 0;
+  display: flex;
+}
+.meter[data-folded] .again {
+  transform: translateY(calc(1.075rem - 2rem));
 }
 /* A narrow line has room for the speed and the time left, not for the sizes too */
 @container meter (max-width: 27.4rem) {
   .beside .sizes[data-live] {
     display: none;
   }
+}
+
+/* ---- Files from the cloud come first (Mission 12 §36, ref 07) ----
+   The bar is in the plain colour of text: the bright one belongs to sending */
+.meter[data-first] .fill {
+  background: var(--progress-first);
+}
+/* The other computer has nothing to count: the orb stands where the number will be */
+.meter[data-first='there'] .mark {
+  left: 0.75rem;
+}
+.meter[data-first='there'][data-folded] .mark {
+  transform: translate(-0.75rem, -0.234rem) scale(var(--meter-orb-line));
+}
+.meter[data-first='there'][data-folded] .beside {
+  left: 2.375rem;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.step[aria-current] {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+.step + .step::before {
+  width: 48px;
+  height: 1px;
+  margin: 0 6px 0 14px;
+  background: var(--divider);
+  content: '';
+}
+.stepDot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+.step[aria-current] .stepDot,
+.step:has(+ [aria-current]) .stepDot {
+  background: currentcolor;
+}
+
+/* Cancel, quietly, over the two keys that answer */
+.leave {
+  display: block;
+  margin: 0 auto 10px;
 }
 
 /* ---- What's sent -------------------------------------------------------------- */
@@ -382,7 +451,7 @@
   align-items: center;
   gap: 10px;
   min-height: var(--items-added);
-  padding: 8px 10px 8px 20px;
+  padding: 8px 14px 8px 20px;
   border-top: 1px solid var(--divider);
   color: var(--text-2);
   font-size: var(--text-sm);
@@ -397,6 +466,72 @@
   flex: 1;
   min-width: 0;
   text-wrap: pretty;
+}
+/* It opens like the list above it (Mission 12 §17) */
+.addedBox {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+.addedBox[data-open] {
+  flex: 1 1 0;
+}
+.addedToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.addedToggle:hover {
+  color: var(--text-1);
+}
+.addedToggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.addedToggle svg {
+  width: 11px;
+  height: 11px;
+  transition: rotate var(--dur-fold) var(--ease-in-out);
+}
+.addedToggle[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+.addedToggle:disabled {
+  visibility: hidden;
+}
+/* × has its place, and the red Remove lies over it and over what stands before it: nothing moves when it turns (as
+   on the Shelf) */
+.takeOff {
+  position: relative;
+  flex: none;
+  width: var(--key-sm-height);
+  height: var(--key-sm-height);
+}
+.takeOff > [data-armed] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+}
+.added:has([data-armed]) .addedToggle,
+.row:has([data-armed]) .size {
+  visibility: hidden;
+}
+.addedBox .row .size {
+  min-width: var(--take-off-size);
+  text-align: right;
 }
 .addedWords strong {
   color: var(--text-1);
@@ -475,6 +610,16 @@
 
 /* (680: SHORT_CARD in useShort.ts) */
 @media (max-height: 679.98px) {
+  .body[data-asks] {
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .body[data-asks] li {
+    padding-block: 4px;
+  }
+  .leave {
+    margin-bottom: 6px;
+  }
   .body > .box {
     --items-head: 53px;
     --items-added: 45px;
@@ -504,12 +649,13 @@
   .digits,
   .mark,
   .bar,
+  .again,
   .unit,
   .toggle svg,
   .body > .box {
     transition-duration: 0s;
   }
 }
-:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .unit, .toggle svg, .body > .box) {
+:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .again, .unit, .toggle svg, .body > .box) {
   transition-duration: 0s;
 }

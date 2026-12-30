@@ -1,5 +1,5 @@
 // Ithmo's own pop-up, frame by frame (Mission 11 §7.1; ref 11). Plays every message of the app's table
-// (src/dev/popupMessages.ts) in the page's preview, light and dark, records every frame that's drawn, and
+// (src/dev/popupMessages.ts) in the page's preview, records every frame that's drawn, and
 // checks (the rules: popup-judge.mjs):
 //   - it grows from its middle and its lower edge: neither moves by more than half a pixel while it opens
 //     and gets small again, also when it turns round half way, and it never jumps;
@@ -12,6 +12,8 @@
 //   - a press, of the mouse or told by the app, is exactly one `popup_press` with what was pressed, and the
 //     key under the pointer looks the same whoever says where the pointer is;
 //   - its page is see-through around it, and has its edge and the light on it, a whole pixel each at 1×;
+//   - it's always dark, the same picture dot for dot on a light and on a dark computer, also when that
+//     changes while it's up (Mission 12, item 38);
 //   - a screen reader is told the whole message once; with reduced motion nothing moves.
 //
 // Usage: node scripts/with-dev-server.mjs scripts/popup.mjs [--engine=chromium|webkit|msedge|chrome]
@@ -105,15 +107,16 @@ const RECORDER = () => {
   }
 }
 
-/** The page with nothing on it yet, and a way to make something happen and see all of it */
-async function open(theme, { scale = 1, motion = 'no-preference' } = {}) {
-  const context = await browser.newContext({ viewport: WINDOW, deviceScaleFactor: scale, reducedMotion: motion, colorScheme: theme === 'dark' ? 'light' : 'dark' })
+/** The page with nothing on it yet, and a way to make something happen and see all of it. (On a light computer:
+    it's dark all the same) */
+async function open({ scale = 1, motion = 'no-preference', computer = 'light' } = {}) {
+  const context = await browser.newContext({ viewport: WINDOW, deviceScaleFactor: scale, reducedMotion: motion, colorScheme: computer })
   context.setDefaultTimeout(15_000)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.goto(`${base}?view=popup&msg=none&still=1&ground=none&theme=${theme}`)
+  await page.goto(`${base}?view=popup&msg=none&still=1&ground=none`)
   await page.waitForSelector('[data-popup-page]', { state: 'attached', timeout: 60_000 })
   // (its own letters: what's measured is their width)
   await page.waitForFunction(() => [...document.fonts].some((f) => f.status === 'loaded'))
@@ -149,12 +152,11 @@ const names = await (async () => {
   return names
 })()
 
-/** Every message: it comes, opens and goes; in dark it also gets small and turns round on its way (what
-    moves is the same in both, only the colours aren't) */
-const everyMessage = (theme, some) => ({
-  name: `every message, ${theme}: ${some[0]} to ${some.at(-1)}`,
+/** Every message: it comes, opens, gets small, turns round on its way, and goes */
+const everyMessage = (some) => ({
+  name: `every message: ${some[0]} to ${some.at(-1)}`,
   async run(no) {
-    const it = await open(theme)
+    const it = await open()
     for (const name of some) {
       const wrong = (step, list) => list.forEach((p) => no(`${name}, ${step}: ${p.what}: ${p.text}`))
       const comes = await it.film('app.show(args[0])', name)
@@ -170,13 +172,10 @@ const everyMessage = (theme, some) => ({
       wrong('opens', judgeMove(opens, place, { goes: 'opens', ends: 'open' }))
       wrong('open', judgeRest(opens.at(-1), { ...place, is: 'open', max: MOST.open }))
       wrong('open', (await it.page.evaluate(CUT, name.startsWith('long_'))).map((text) => ({ what: 'cut', text })))
-      if (theme === 'dark') {
-        wrong('gets small', judgeMove(await it.film('app.open(false)'), place, { goes: 'closes', ends: 'small' }))
-        wrong('turns round', judgeMove(await it.film('app.open(true); await wait(90); app.open(false); await wait(70); app.open(true); await wait(120); app.open(false)'), place, { goes: 'turns', ends: 'small' }))
-        films += 2
-      }
+      wrong('gets small', judgeMove(await it.film('app.open(false)'), place, { goes: 'closes', ends: 'small' }))
+      wrong('turns round', judgeMove(await it.film('app.open(true); await wait(90); app.open(false); await wait(70); app.open(true); await wait(120); app.open(false)'), place, { goes: 'turns', ends: 'small' }))
       wrong('goes', judgeMove(await it.film('app.leave()'), place, { goes: 'goes', ends: 'gone' }))
-      films += 3
+      films += 5
       const last = await it.told()
       if (JSON.stringify(last.map((c) => [c.cmd, c.args.id])) !== JSON.stringify([['popup_gone', size.args.id]])) no(`${name}: as it went it told the app ${JSON.stringify(last)}, not once that it has gone`)
     }
@@ -193,8 +192,8 @@ const CUT = (long) => {
   const words = [...shape.querySelectorAll('[data-piece="title"] > *, [data-piece="line"] > *')].filter((el) => cut(el))
   if (!long && words.length) wrong.push(`“${words[0].textContent}” is cut, and it isn’t long`)
   if (!long && shape.querySelectorAll('[data-piece="title"] > *').length > 1) wrong.push('its name is cut, and it isn’t long')
-  // A line that's cut says so
-  for (const el of words.filter((el) => el.closest('[data-piece="line"]'))) if (getComputedStyle(el).textOverflow !== 'ellipsis') wrong.push(`“${el.textContent}” is cut without a “…”`)
+  // In a line only a name is shortened: what happened stands there to its last word
+  for (const el of words.filter((el) => el.closest('[data-piece="line"]'))) wrong.push(`“${el.textContent}” is cut at its end`)
   // …and in a name the dots stand right behind a whole letter
   const [head, dots] = shape.querySelectorAll('[data-piece="title"] > *')
   if (dots && dots.textContent === '…' && dots.getBoundingClientRect().width > 1) {
@@ -202,7 +201,8 @@ const CUT = (long) => {
     const text = head.firstChild
     const edge = head.getBoundingClientRect().right
     const ends = [...text.data].map((_, i) => (range.setStart(text, i), range.setEnd(text, i + 1), range.getBoundingClientRect().right))
-    const near = Math.min(...ends.map((e) => Math.abs(e - edge)))
+    // (the last letter that shows is the last that's there: it can end a little sooner than it would in front of the next)
+    const near = Math.min(...ends.map((e) => (e <= edge ? Math.max(0, edge - e - 1) : e - edge)))
     if (near > 0.6) wrong.push(`its name is cut through a letter (${near.toFixed(1)} px off)`)
   }
   return wrong
@@ -226,7 +226,7 @@ const QUICK = [
 const quickly = ([name, js, end, told, changes]) => ({
   name,
   async run(no) {
-    const it = await open('dark')
+    const it = await open()
     const film = await it.film(js)
     films++
     const calls = await it.told()
@@ -264,7 +264,7 @@ const PRESSED = ['not_shared', 'arrived', 'arrived_many', 'wants_to_send', 'want
 const presses = (some) => ({
   name: `one press, one popup_press: ${some.join(', ')}`,
   async run(no) {
-    const it = await open('light')
+    const it = await open()
     const middle = (selector) => it.page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, selector)
     const pressed = async (say, does, id) => {
       await it.page.waitForTimeout(40)
@@ -339,9 +339,9 @@ const presses = (some) => ({
 const spoken = {
   name: 'a screen reader hears it once',
   async run(no) {
-    const it = await open('dark')
+    const it = await open()
     for (const [name, role, says] of [
-      ['not_shared', 'status', 'Not shared. Tor Browser marks copies as private. Send anyway: you can do that in Ithmo’s window too.'],
+      ['not_shared', 'status', 'Not shared. “Tor Browser” marks copies as private. Send anyway: you can do that in Ithmo’s window too.'],
       ['wants_to_send', 'alert', 'Anna’s laptop wants to send. 3 files, 24 MB. Decline or Accept: you can do that in Ithmo’s window too.'],
       ['clipboard_sent', 'status', 'Clipboard sent. To Desk PC.'],
     ]) {
@@ -357,7 +357,7 @@ const spoken = {
 const calm = {
   name: 'reduced motion: it only fades',
   async run(no) {
-    const it = await open('dark', { motion: 'reduce' })
+    const it = await open({ motion: 'reduce' })
     for (const name of ['arrived', 'long_file', 'clipboard_sent']) {
       const film = await it.film("app.show(args[0]); await wait(500); app.open(true); await wait(80); app.open(false); await wait(400); app.open(true); await wait(500); app.leave()", name)
       films++
@@ -373,10 +373,10 @@ const calm = {
 }
 
 /** Pixels: see-through around it, and its edge, at 1× (a 1080p monitor) and at 2× */
-const pixels = (theme, scale) => ({
-  name: `its pixels, ${theme}, ${scale}×`,
+const pixels = (scale) => ({
+  name: `its pixels, ${scale}×`,
   async run(no) {
-    const it = await open(theme, { scale })
+    const it = await open({ scale })
     for (const is of ['small', 'open']) {
       if (is === 'small') await it.film("app.show('not_shared')")
       else await it.film('app.open(true)')
@@ -418,16 +418,43 @@ const pixels = (theme, scale) => ({
   },
 })
 
+/** The owner, 26 Dec: "the pop-up should stay in dark mode even if someone puts the app in light mode" */
+const alwaysDark = {
+  name: 'always dark: the same picture, dot for dot, whatever the computer is set to',
+  async run(no) {
+    const [light, dark] = [await open({ computer: 'light' }), await open({ computer: 'dark' })]
+    const picture = async (it) => (await it.page.screenshot({ omitBackground: true })).toString('base64')
+    for (const name of ['not_shared', 'arrived', 'wants_to_send', 'clipboard_sent'])
+      for (const is of ['small', 'open']) {
+        for (const it of [light, dark]) await (is === 'small' ? it.film('app.show(args[0])', name) : it.film('app.open(true)'))
+        const [a, b] = [await picture(light), await picture(dark)]
+        if (a !== b) no(`${name}, ${is}: another picture on a dark computer than on a light one`)
+        // …and it changes while it's up
+        await light.page.emulateMedia({ colorScheme: 'dark' })
+        await light.page.waitForTimeout(120)
+        if ((await picture(light)) !== a) no(`${name}, ${is}: it changes with the computer`)
+        await light.page.emulateMedia({ colorScheme: 'light' })
+        const [r, g, bl] = await light.page.evaluate(() => getComputedStyle(document.querySelector('[data-popup]')).color.match(/\d+/g).map(Number))
+        if (Math.min(r, g, bl) < 200) no(`${name}, ${is}: its words are ${[r, g, bl]}, not light on dark`)
+      }
+    for (const it of [light, dark]) {
+      it.errors.forEach((e) => no(e))
+      await it.close()
+    }
+  },
+}
+
 /* ---- The run ------------------------------------------------------------------------- */
 
 const inParts = (list, of) => Array.from({ length: Math.ceil(list.length / of) }, (_, i) => list.slice(i * of, (i + 1) * of))
 const CASES = [
-  ...['dark', 'light'].flatMap((theme) => inParts(names, 5).map((some) => everyMessage(theme, some))),
+  ...inParts(names, 5).map(everyMessage),
   ...QUICK.map(quickly),
   ...inParts(PRESSED, 2).map(presses),
   spoken,
   calm,
-  ...[1, 2].flatMap((scale) => ['dark', 'light'].map((theme) => pixels(theme, scale))),
+  ...[1, 2].map(pixels),
+  alwaysDark,
 ]
 const queue = CASES.filter((c) => c.name.includes(only))
 const asked = queue.length

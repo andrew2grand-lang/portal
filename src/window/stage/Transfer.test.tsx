@@ -55,6 +55,10 @@ describe('a send on its way', () => {
     expect(text).toContain('100 of 427 done')
     expect(keys.filter((k) => k !== 'About sending speed')).toEqual(expect.arrayContaining(['Show all', 'Files', 'Folder', 'Cancel', 'Pause']))
   })
+  it('says while they come that more than fifty go into one folder (Mission 12 §15)', () => {
+    expect(draw([session({ direction: 'in', oneFolder: true })]).text).toContain('427 items, together in one folder')
+    expect(draw([session({ direction: 'in' })]).text).not.toContain('one folder')
+  })
   it('keeps its list closed: none of its 427 rows is there', () => {
     expect(draw([session()]).html).not.toContain('aria-posinset')
   })
@@ -93,8 +97,20 @@ describe('its keys', () => {
     const { keys, off } = draw([session(over)])
     return { keys: keys.filter((k) => ['Cancel', 'Pause', 'Resume', 'Send again', 'Files'].includes(k)), off }
   }
-  it.each(['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline'] as const)('%s: Cancel and Pause, and more can be added', (shown) => {
+  it.each(['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'offline'] as const)('%s: Cancel and Pause, and more can be added', (shown) => {
     expect(main({ shown, phase: shown === 'moving' || shown === 'waiting' ? 'transfer' : 'paused' }).keys).toEqual(['Files', 'Cancel', 'Pause'])
+  })
+  // Mission 12 §5. It stands beside the orb; the two that are always there stay where they are
+  it('“Try again now” while nobody answers, greyed while it’s being tried', () => {
+    const again = (over: Partial<Session>) => {
+      const { keys, off } = draw([session(over)])
+      return [keys.filter((k) => ['Try again now', 'Cancel', 'Pause', 'Resume'].includes(k)), off]
+    }
+    for (const shown of ['reconnecting', 'looking', 'asleep', 'closed'] as const) expect(again({ phase: 'paused', shown }), shown).toEqual([['Try again now', 'Cancel', 'Pause'], []])
+    expect(again({ phase: 'paused', shown: 'reconnecting', trying: true })[1]).toEqual(['Try again now'])
+    expect(again({ shown: 'moving' })[0]).toEqual(['Cancel', 'Pause'])
+    expect(again({ phase: 'paused', shown: 'offline' })[0]).toEqual(['Cancel', 'Pause'])
+    expect(again({ phase: 'paused', shown: 'paused_here' })[0]).toEqual(['Cancel', 'Resume'])
   })
   // Mission 11 §3.7 was found in the list of several: a transfer you paused could only be cancelled
   it('paused by you: Resume, and more can be added', () => {
@@ -121,24 +137,48 @@ describe('its keys', () => {
   })
 })
 
-describe('files added to it (§3.2)', () => {
-  const next = [{ id: 7, peer: 'b', names: ['a', 'b', 'c'], folders: 0, afterPaused: false }] as unknown as World['next']
+describe('files added to it (§3.2; Mission 12 §17)', () => {
   const plain = (text: string) => text.replace(/\n/g, '')
-  it('have a line of their own, with × to take them back', () => {
-    const { text, keys } = draw([session({ added: { items: 3, asks: false } })], 100, { next })
+  const thing = (id: number, name: string, over: object = {}) => ({ id, name, kind: 'file' as const, bytes: 1_000_000, ...over })
+  const three = [thing(1, 'a.jpg'), thing(2, 'b.jpg'), thing(3, 'c.jpg')]
+  const added = (over: Partial<NonNullable<Session['added']>> = {}) => ({ items: 3, asks: false, things: three, joined: [], ...over })
+  it('have a line of their own, which opens, with × to take them off', () => {
+    const { text, keys } = draw([session({ added: added() })])
     expect(plain(text)).toContain('3 more items added. They go next.')
-    expect(keys).toContain('Don’t send the 3 added items')
+    expect(keys).toEqual(expect.arrayContaining(['Show what was added', 'Remove the 3 added items']))
+    expect(text).not.toContain('b.jpg')
   })
   it('one is one', () => {
-    expect(plain(draw([session({ added: { items: 1, asks: false } })], 100, { next }).text)).toContain('1 more item added. It goes next.')
+    expect(plain(draw([session({ added: added({ items: 1, things: [three[0]] }) })]).text)).toContain('1 more item added. It goes next.')
   })
   it('somebody else’s computer still asks', () => {
-    expect(plain(draw([session({ added: { items: 3, asks: true } })], 100, { next }).text)).toContain('3 more items added. Desk PC will be asked.')
+    expect(plain(draw([session({ added: added({ asks: true }) })]).text)).toContain('3 more items added. Desk PC will be asked.')
   })
-  it('the receiving side says so too, and can’t take them back', () => {
-    const { text, keys } = draw([session({ direction: 'in', added: { items: 3, asks: false } })])
+  it('the receiving side can open it and take them off, too', () => {
+    const { text, keys } = draw([session({ direction: 'in', added: added() })])
     expect(plain(text)).toContain('3 more items added. They come next.')
-    expect(keys.some((k) => k.startsWith('Don’t send'))).toBe(false)
+    expect(keys).toEqual(expect.arrayContaining(['Show what was added', 'Remove the 3 added items']))
+  })
+  it('…but not what an older version on the other side only counts', () => {
+    const { text, keys } = draw([session({ direction: 'in', added: added({ things: [] }) })])
+    expect(plain(text)).toContain('3 more items added. They come next.')
+    expect(keys.filter((k) => /added/.test(k))).toEqual([])
+  })
+  // The film is 427 MB, and they're a part of the send by now
+  const on = (there: number, over: Partial<Session> = {}) => {
+    const joined = three.map((t, i) => ({ ...t, ends: (428 + i) * 1_000_000 }))
+    return draw([session({ added: added({ items: 0, things: [], joined }), ...over }, [...Array.from({ length: 427 }, (_, i) => photo(i)), ...three])], there)
+  }
+  it('they stay on the line until the last one is through', () => {
+    expect(plain(on(427).text)).toContain('3 added items are on their way.')
+    expect(plain(on(429).text)).toContain('1 added item is on its way.')
+    expect(on(430).keys.filter((k) => /added/.test(k))).toEqual([])
+  })
+  it('the sender reads who took some off, as long as it goes', () => {
+    expect(plain(draw([session({ added: added(), takenOff: 1 })]).text)).toContain('They go next. Desk PC took 1 off.')
+    const all = draw([session({ takenOff: 3 })])
+    expect(plain(all.text)).toContain('Desk PC took 3 added items off.')
+    expect(all.keys.filter((k) => /added/.test(k))).toEqual([])
   })
   it('that followed as a transfer of their own count on from what went before', () => {
     const { text } = draw([session({}, [photo(500), photo(501)], 427)], 428)
@@ -170,5 +210,59 @@ describe('several at once (§3.7)', () => {
   })
   it('nothing on its way out: nothing to add to', () => {
     expect(draw([session({ direction: 'in' }), session({ id: 't2' as Session['id'], direction: 'in', peer: 'c' as Session['peer'] })]).keys).not.toContain('Files')
+  })
+})
+
+/* Mission 12 §36, ref 07 */
+describe('files from the cloud come first', () => {
+  const folder: FileItem[] = [{ name: 'Client photos', kind: 'folder', bytes: 58_800_000, count: 27 }]
+  const cloud = (over: object = {}) => ({ place: 'icloud', files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false, ...over }) as Session['fromCloud']
+  const plain = (text: string) => text.replace(/\n/g, ' ').replace(/ +/g, ' ')
+  it('a step of its own: which of the two, how many of how many, and one key', () => {
+    const { text, html, keys } = draw([session({ fromCloud: cloud() }, folder)], 6.5)
+    expect(plain(text)).toMatch(/Downloading from iCloud First onto this Mac, then to Desk PC by itself\./)
+    expect(html).toMatch(/<li[^>]*aria-current="step"[^>]*>.*?Download.*?<\/li>/s)
+    expect(plain(text)).toContain('3 of 27 files · 6.5 of 58.8 MB')
+    expect(plain(text)).toContain('Client photos 24 still in iCloud')
+    expect(text).not.toMatch(/MB\/s|left/)
+    expect(html).toMatch(/role="progressbar" aria-label="Downloading from iCloud"/)
+    expect(keys).toEqual(['Cancel'])
+  })
+  it('that takes long: it says so, and the rest can go without it, if there is one', () => {
+    const { text, keys } = draw([session({ fromCloud: cloud({ slow: true, rest: 5 }) }, folder)], 6.5)
+    expect(plain(text)).toContain('iCloud is taking its time.')
+    expect(keys).toEqual(['Cancel', 'Send the rest'])
+    expect(draw([session({ fromCloud: cloud({ slow: true, rest: 0 }) }, folder)], 6.5).keys).toEqual(['Cancel'])
+  })
+  it('then the send, on the same screen, with the first step behind it', () => {
+    const { text, html, keys } = draw([session({ fromCloud: cloud({ files: 27, over: true }) }, folder)], 6)
+    expect(text).toContain('Sending to Desk PC')
+    expect(html).toMatch(/<li[^>]*aria-current="step"[^>]*>.*?Send.*?<\/li>/s)
+    expect(keys).toContain('Pause')
+  })
+  it('a send without any has no steps', () => {
+    expect(draw([session()]).html).not.toContain('aria-current')
+  })
+  it('the other computer: nothing is counted, what comes is named, and one key', () => {
+    const { text, html, keys } = draw([session({ direction: 'in', fromCloud: cloud() }, folder)], 0)
+    expect(plain(text)).toContain('Receiving from Desk PC It’s getting the files from iCloud first. They come by themselves.')
+    expect(plain(text)).toContain('Client photos · 27 files · 58.8 MB')
+    expect(html).toMatch(/digits[^>]*data-unknown/)
+    expect(html).not.toMatch(/aria-valuenow/)
+    expect(keys).toEqual(['Cancel'])
+  })
+  const asks = { why: 'cloud', place: 'icloud', files: 1, rest: 26, items: [{ path: 'Client photos/IMG_2042.heic', why: 'iCloud didn’t answer. Is this Mac online?' }] } as Session['asks']
+  it('one that doesn’t come: the reason, Send the rest and Try again, and Cancel is still there', () => {
+    const { text, keys } = draw([session({ phase: 'paused', shown: 'asks', asks }, folder)], 0)
+    expect(plain(text)).toMatch(/1 file didn’t come from iCloud The other 26 are ready to go to Desk PC\. IMG_2042\.heic iCloud didn’t answer\. Is this Mac online\?/)
+    expect(keys).toEqual(['Cancel', 'Send the rest', 'Try again'])
+  })
+  it('several, and one that’s left', () => {
+    const more = { ...asks, files: 26, rest: 1 } as Session['asks']
+    expect(plain(draw([session({ phase: 'paused', shown: 'asks', asks: more }, folder)], 0).text)).toContain('26 files didn’t come from iCloud The other one is ready to go to Desk PC.')
+  })
+  it('in the list of several it has both keys, too', () => {
+    const { keys } = draw([session({ phase: 'paused', shown: 'asks', asks }, folder), session({ id: 't2' as Session['id'], peer: 'c' as Session['peer'] })])
+    expect(keys.slice(0, 3)).toEqual(['Send the rest', 'Try again', 'Cancel sending to Desk PC'])
   })
 })

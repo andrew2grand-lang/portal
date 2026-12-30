@@ -16,7 +16,7 @@ export interface PopupHandle {
   /** Every message it knows by its name */
   names: string[]
   /** Shows one (by its name in popupMessages.ts, or any other message); its id */
-  show(what: string | CoreMessage, dark?: boolean | null): number
+  show(what: string | CoreMessage): number
   /** The one that's there opens, gets small, or goes */
   open(on: boolean): void
   leave(): void
@@ -34,16 +34,18 @@ const AFTER = 2000
 /** Only here: it comes again, so that there's always one to look at */
 const AGAIN = 1200
 
+/** On a Mac the core says "this Mac" (`&os=`) */
+const here = (all: Record<string, CoreMessage>) =>
+  new URLSearchParams(location.search).get('os') === 'win' ? all : Object.fromEntries(Object.entries(all).map(([name, m]) => [name, { ...m, line: m.line.replace(/\bthis PC\b/, 'this Mac') }]))
 /** Every message by its name, and the two lists of them (PopupPreview.tsx draws those itself) */
-const known = { ...MESSAGES, ...LONG }
-export const LISTS: Record<string, Record<string, CoreMessage>> = { all: MESSAGES, long: LONG }
+export const LISTS: Record<string, Record<string, CoreMessage>> = { all: here(MESSAGES), long: here(LONG) }
+const known = { ...LISTS.all, ...LISTS.long }
 
 /** By the page's address (PopupPreview.tsx says what can be in it) */
 export function installPopupShell(q: URLSearchParams) {
   const msg = q.get('msg') ?? 'not_shared'
   if (LISTS[msg]) return
   const first = msg === 'none' ? '' : msg
-  const dark = q.get('theme') === 'dark' ? true : q.get('theme') === 'light' ? false : null
   const opens = q.get('open') === '1'
   /** It only does what `window.__popup` says: no clock, no pointer */
   const still = q.get('still') === '1'
@@ -60,14 +62,14 @@ export function installPopupShell(q: URLSearchParams) {
   let closing = 0
   let resting = 0
   const say = (what: PopupEvent) => void emit(POPUP_EVENT, what)
-  const newShow = (what: string | CoreMessage, how: boolean | null): PopupShow => ({ type: 'show', id: ++ids, message: typeof what === 'string' ? known[what] : what, dark: how })
+  const newShow = (what: string | CoreMessage): PopupShow => ({ type: 'show', id: ++ids, message: typeof what === 'string' ? known[what] : what })
 
   const goesIn = (ms: number | null) => {
     window.clearTimeout(clock)
     if (ms !== null && !still) clock = window.setTimeout(leave, ms)
   }
-  const show: PopupHandle['show'] = (what, how = dark) => {
-    now = newShow(what, how)
+  const show: PopupHandle['show'] = (what) => {
+    now = newShow(what)
     size = null
     isOpen = false
     say(now)
@@ -92,7 +94,7 @@ export function installPopupShell(q: URLSearchParams) {
       calls.push({ cmd, args: a })
       switch (cmd) {
         case 'popup_ready':
-          return (now ??= first ? newShow(first, dark) : null)
+          return (now ??= first ? newShow(first) : null)
         case 'popup_size':
           if (!now || a.id !== now.id) return null
           size = { small: Number(a.small), open: Number(a.open) }

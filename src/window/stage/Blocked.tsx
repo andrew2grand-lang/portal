@@ -18,7 +18,7 @@ export function BlockedPeerView({ session }: { session: Session }) {
       </StateTile>
       <Head
         title={`${peer} doesn’t accept files from ${me.self}`}
-        sub={`Nothing has been sent yet. They go as soon as ${peer} allows files from ${me.name} (Settings → Devices there).`}
+        sub={`Nothing has been sent yet. Your files go as soon as ${peer} allows files from ${me.name} (Settings → Devices there).`}
       />
       <ItemList items={session.payload.items} dim />
       <Actions>

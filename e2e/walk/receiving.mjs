@@ -1,13 +1,13 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
    stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
-import { statSync, symlinkSync } from 'node:fs'
+import { existsSync, symlinkSync, unlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 import { closesReport, opensReport } from './report.mjs'
 import { WAS_SLOW } from './sending.mjs'
-import { arrived, cancels, CHANGED, coming, copies, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
+import { arrived, cancels, CHANGED, coming, copies, forbidden, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, takesOff, twins } from './common.mjs'
 
 export async function receiving(t) {
   const { page, check, studio, files, clipboard } = t
@@ -52,8 +52,8 @@ export async function receiving(t) {
       continue
     }
     const on = (name) => ({ name, place: 'Received' })
-    // (of several the first that came: the smallest)
-    const [first] = saved.toSorted((a, b) => statSync(a).size - statSync(b).size)
+    // (of several the one that Received shows: the first that was chosen there, Mission 12 §20)
+    const [first] = saved
     await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), first))
     if (what === 'one file')
       await check(`Received, ${what}: its picture opens it, and so does its name`, async () => {
@@ -71,6 +71,19 @@ export async function receiving(t) {
     await t.home()
   }
 
+  // Mission 12, item 10
+  await check('A delivery is done while Settings is open: Received comes over it, and Done leads back to the same tab', async () => {
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
+    await page.press({ name: 'Settings', place: 'Title bar' }, 'Settings opens', () => page.on('Settings'))
+    const tab = { name: 'Devices', role: 'tab', place: 'Settings' }
+    await page.press(tab, 'its rows are there', async () => (await page.has(tab))?.on)
+    await studio.send(files.file('while in Settings.txt', 300))
+    await until('Received comes by itself', () => page.on('Received'), 15_000)
+    await page.press({ name: 'Done', place: 'Received' }, 'Settings is there again, on the same tab', async () => (await page.on('Settings')) && (await page.has(tab))?.on && !(await t.transfer(studio)))
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
+  })
+  await t.home()
+
   await check('Received: what was left out is named', async () => {
     const folder = files.folder('Linked', { 'real.txt': 100 })
     symlinkSync(files.file('elsewhere.txt'), join(folder, 'shortcut.txt'))
@@ -86,6 +99,35 @@ export async function receiving(t) {
       const inside = (folder) => Object.values(holds(folder)).sort().join()
       if (inside(both) !== inside(join(savedTo, basename(both)))) throw new Error(`they aren’t the same in ${savedTo}`)
     })
+  await t.home()
+  // Mission 12 §37: gone there after it was offered
+  await check('Not all of it came: Received counts, and says which and why', async () => {
+    const folder = files.folder('Half here', { 'a.txt': 100, 'b.txt': 200, 'c.txt': 300, 'd.txt': 400 })
+    await incoming(t, studio, folder)
+    for (const name of ['b.txt', 'c.txt', 'd.txt']) unlinkSync(join(folder, name))
+    const part = 'Received 1 of 4'
+    await page.press({ name: 'Accept' }, 'it says how many of how many', () => page.on(part), { ms: 20_000 })
+    if (!(await page.says(`It was moved or deleted on ${studio.name}.`))) throw new Error('it doesn’t say why')
+    await names(t, part, /^Show all \d+ that didn’t come$/, '“3 files didn’t come”', 'd.txt')
+    const { savedTo } = (await t.transfer(studio)).result
+    await shows(t, { name: SHOW, place: part }, join(savedTo, 'Half here'))
+    await (clipboard ? copies(t, { name: 'Copy', place: part }, [join(savedTo, 'Half here')]) : page.press({ name: 'Copy', place: part }, 'it says that it can’t', () => page.says('It wasn’t copied.')))
+    await page.press({ name: 'Done', place: part }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
+  })
+  await t.home()
+  await check('Nothing of it came: it’s never called Received', async () => {
+    const file = files.file('not for us.txt', 500)
+    await incoming(t, studio, file)
+    const allow = forbidden(file)
+    const none = 'Nothing arrived'
+    await page.press({ name: 'Accept' }, 'it says so', () => page.on(none), { ms: 20_000 })
+    allow()
+    if (!(await page.says(`Ithmo isn’t allowed to open it on ${studio.name}.`))) throw new Error('it doesn’t say why')
+    if (!(await studio.nothingKept())) throw new Error('something is left of it')
+    await opensReport(t, { name: 'Report a problem', place: none }, /^Receiving from .+ stopped\. Ithmo isn’t allowed to open it on /)
+    await closesReport(t)
+    await page.press({ name: 'OK', place: none }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
+  })
   await t.home()
 
   // ---- Under way ---------------------------------------------------------
@@ -104,11 +146,11 @@ export async function receiving(t) {
 
   await check('Receiving: about this speed, and a report from there', async () => {
     await start()
-    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has('Report it'))
     await page.key('Escape')
-    await until('Esc closes it', async () => !(await page.has(/^Seems far too slow/)))
-    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
-    await opensReport(t, /^Seems far too slow/, WAS_SLOW)
+    await until('Esc closes it', async () => !(await page.has('Report it')))
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has('Report it'))
+    await opensReport(t, 'Report it', WAS_SLOW)
     await closesReport(t)
   })
   await check('Receiving: Pause, then Resume', async () => {
@@ -151,18 +193,30 @@ export async function receiving(t) {
     await page.press({ name: 'Hide', place: under }, 'it’s one row again', async () => !(await rows()))
   })
   await t.home()
-  await check('More is added there: it says so, and Received counts it all', async () => {
+  await check('More is added there: it says so, one of them is taken off here, and Received counts the rest', async () => {
     await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
     const more = [files.file('one more.txt', 4000), files.folder('And more', { 'a.txt': 30 })]
+    const not = files.file('not this one.txt', 5000)
     studio.line.rate = SLOW
     await studio.send(big)
     await until('it’s coming, without a question', async () => (await page.on(under)) && (await bytes()) > 0, 15_000)
+    await studio.send(...more, not)
+    await until('it counts them in', () => page.says('3 more items added. They come next.'))
+    // Mission 12 §17: it opens here as well, and what's taken off doesn't come; there it says who did it
+    await page.press({ name: 'Show what was added', place: under }, 'each of them is there', async () => !!(await page.has({ name: `Remove ${basename(not)}`, place: under })))
+    await takesOff(t, under, basename(not), async () => (await page.says('2 more items added. They come next.')) && !(await page.has({ name: `Remove ${basename(not)}`, place: under })))
+    await studio.event('transfer', (x) => x.direction === 'out' && x.takenOff?.items === 1, 10_000)
+    await page.press({ name: 'Hide what was added', place: under }, 'the list closes', async () => !(await page.has({ name: `Remove ${basename(more[0])}`, place: under })))
+    // …and all of it at once; what’s added after that comes
+    await takesOff(t, under, 'the 2 added items', async () => !(await page.says('2 more items added.')))
+    await studio.event('transfer', (x) => x.direction === 'out' && x.takenOff?.items === 3, 10_000)
     await studio.send(...more)
-    await until('it counts them in', () => page.says('2 more items added. They come next.'))
+    await until('it counts those in', () => page.says('2 more items added. They come next.'))
     studio.line.rate = Infinity
     await until('Received counts it all', async () => (await page.on('Received')) && page.says('3 items'), 60_000)
     const { savedTo } = (await t.transfer(studio)).result
     for (const path of [big, ...more]) if (!same(path, join(savedTo, basename(path)))) throw new Error(`${basename(path)} isn’t the same in ${savedTo}`)
+    if (existsSync(join(savedTo, basename(not)))) throw new Error('what was taken off is there all the same')
   })
   await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
   await t.home()

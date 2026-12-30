@@ -4,6 +4,8 @@
    there (its drive was pulled out), or Ithmo closed unexpectedly twice in a row
    at the same place. */
 import { APP_NAME } from '../platform'
+import { cloudName } from './clouds'
+import { plural } from './format'
 import type { Asks } from './types'
 
 export interface AskWords {
@@ -12,7 +14,7 @@ export interface AskWords {
   /** What happens next (empty: the key says it) */
   next: string
   /** The key that answers it, beside Cancel */
-  key: 'Resume' | 'Send again'
+  key: 'Resume' | 'Send again' | 'Try again'
 }
 
 /** `self`: "this Mac" or "this PC" */
@@ -31,7 +33,10 @@ export function askWords(asks: Asks, self: string): AskWords {
     }
     case 'changed':
       return { line: `“${asks.name}” changed while ${APP_NAME} was closed.`, next: 'Send again sends it as it is now.', key: 'Send again' }
+    // (its own screen says more: CloudStep.tsx)
+    case 'cloud':
+      return { line: `${plural(asks.files, 'file')} didn’t come from ${cloudName[asks.place]}.`, next: 'Try again, or send the rest.', key: 'Try again' }
     case 'away':
-      return { line: `“${asks.name}” isn’t there, so what arrives can’t be saved.`, next: 'Once it’s back it goes on, by itself or with Resume.', key: 'Resume' }
+      return { line: `The folder “${asks.name}” isn’t there, so nothing can be saved.`, next: 'Once it’s back it goes on, by itself or with Resume.', key: 'Resume' }
   }
 }

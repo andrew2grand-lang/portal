@@ -1,13 +1,20 @@
 //! NSPasteboard (the general pasteboard). Safe to use off the main thread.
 
-use objc2::rc::autoreleasepool;
+use std::sync::{Mutex, Once};
+use std::time::Instant;
+
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::NSObject;
+use objc2::{AnyThread, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG,
-    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSRunningApplication, NSWorkspace,
+    NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
 };
-use objc2_foundation::{NSData, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSData, NSDictionary, NSNotification, NSString, NSURL};
 
-use super::{Contents, MAC_OURS, MAC_PRIVATE_TYPES, MAC_SOURCE_TYPE, Read};
+use super::fronts::Fronts;
+use super::{Contents, MAC_OURS, MAC_PRIVATE_TYPES, MAC_SOURCE_TYPE, Read, browser};
 
 const FILE_URL: &str = "public.file-url";
 
@@ -59,24 +66,95 @@ fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
                 text: pb.stringForType(NSPasteboardTypeString).map(|s| s.to_string()),
                 rtf: data(NSPasteboardTypeRTF),
                 html: data(NSPasteboardTypeHTML).map(|b| String::from_utf8_lossy(&b).into_owned()),
-                png: data(NSPasteboardTypePNG).or_else(|| data(NSPasteboardTypeTIFF).and_then(|t| tiff_to_png(&t))),
+                png: png_of(pb),
             }
         };
-        if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours } }
+        let native = types.iter().any(|t| MAC_TEXT.contains(&t.as_str()));
+        let beside = browser::Beside { page: page(pb), native };
+        if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours, beside } }
     })
+}
+
+/// What a Mac's own text fields and documents put beside plain text, and
+/// browsers don't.
+const MAC_TEXT: &[&str] = &["public.utf16-external-plain-text", "public.rtf"];
+
+pub fn picture() -> Option<Vec<u8>> {
+    autoreleasepool(|_| png_of(&NSPasteboard::generalPasteboard()))
+}
+
+fn png_of(pb: &NSPasteboard) -> Option<Vec<u8>> {
+    let data = |ty: &NSString| pb.dataForType(ty).map(|d| d.to_vec());
+    // SAFETY: as in `read_from`.
+    unsafe { data(NSPasteboardTypePNG).or_else(|| data(NSPasteboardTypeTIFF).and_then(|t| tiff_to_png(&t))) }
+}
+
+/// The kind of page a browser says the copy is from (`browser`).
+fn page(pb: &NSPasteboard) -> Option<String> {
+    browser::page_kind(&pb.stringForType(&NSString::from_str(browser::MAC_PAGE_TYPE))?.to_string())
+}
+
+/// (`fronts`)
+static FRONTS: Mutex<Option<Fronts>> = Mutex::new(None);
+
+define_class!(
+    // SAFETY: NSObject asks nothing of what's made of it, and this one has nothing to drop.
+    #[unsafe(super(NSObject))]
+    #[name = "IthmoFrontApp"]
+    struct FrontApp;
+
+    impl FrontApp {
+        /// NSWorkspace: this app is in front now. (On the main thread, as the app's run loop comes round)
+        #[unsafe(method(activated:))]
+        fn activated(&self, note: &NSNotification) {
+            // SAFETY: a constant string of the system's.
+            let key = unsafe { NSWorkspaceApplicationKey };
+            let app = note.userInfo().and_then(|info| info.objectForKey(key));
+            let app = app.and_then(|app| app.downcast::<NSRunningApplication>().ok());
+            let id = app.and_then(|app| app.bundleIdentifier()).map(|id| id.to_string());
+            came(id);
+        }
+    }
+);
+
+fn came(app: Option<String>) {
+    let mut fronts = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
+    fronts.get_or_insert_default().came(app, Instant::now());
+}
+
+/// Listens from the first call on, for as long as the app runs.
+pub fn fronts_since(then: Instant) -> Vec<String> {
+    static LISTENS: Once = Once::new();
+    LISTENS.call_once(|| {
+        came(source_app());
+        autoreleasepool(|_| {
+            // SAFETY: `init` is NSObject's own; the method takes one notification; and the observer
+            // is never let go, which the center doesn't do for anybody.
+            unsafe {
+                let listener: Retained<FrontApp> = msg_send![super(FrontApp::alloc().set_ivars(())), init];
+                NSWorkspace::sharedWorkspace().notificationCenter().addObserver_selector_name_object(
+                    &listener,
+                    sel!(activated:),
+                    Some(NSWorkspaceDidActivateApplicationNotification),
+                    None,
+                );
+                std::mem::forget(listener);
+            }
+        });
+    });
+    FRONTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|fronts| fronts.since(then)).unwrap_or_default()
 }
 
 /// The frontmost app's bundle id.
 pub fn source_app() -> Option<String> {
     autoreleasepool(|_| {
-        let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         app.bundleIdentifier().map(|s| s.to_string())
     })
 }
 
 /// The app with this id, by the name the Dock has for it; else the frontmost one.
 pub fn app_called(id: Option<&str>) -> Option<String> {
-    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     autoreleasepool(|_| {
         let running = id.and_then(|id| {
             NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id)).firstObject()
@@ -97,7 +175,7 @@ pub fn formats() -> super::Formats {
         let pb = NSPasteboard::generalPasteboard();
         let names = pb.types().map(|a| a.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
         let source = pb.stringForType(&NSString::from_str(MAC_SOURCE_TYPE)).map(|s| s.to_string());
-        super::Formats { names, source, ..Default::default() }
+        super::Formats { names, source, page: page(&pb), ..Default::default() }
     })
 }
 
@@ -277,6 +355,32 @@ mod tests {
         }
     }
 
+    /// Mission 12, item 24: what the Mac's log has of Chrome, on a pasteboard of the test's own.
+    /// What says where a copy was made is read with it, and says it by the kind of page only.
+    #[test]
+    fn a_password_from_a_browser_is_told_by_what_is_beside_it() {
+        const TEXT: &str = "public.utf8-plain-text";
+        let own = Own::new();
+        let read = |beside: &[(&str, &str)]| {
+            own.0.clearContents();
+            for (kind, words) in [&[(TEXT, "hunter22")], beside].concat() {
+                own.0.setString_forType(&NSString::from_str(words), &NSString::from_str(kind));
+            }
+            let Read::Contents { contents, beside, .. } = read_from(&own.0, false) else { panic!("words") };
+            let held = |app: &str| {
+                browser::held_back(browser::Made::Near(Some(app)), &beside, contents.text.as_deref()).is_some()
+            };
+            (beside.page.clone(), held("com.google.Chrome"), held("com.apple.TextEdit"))
+        };
+        let page = |kind: &str| Some(kind.to_owned());
+        assert_eq!(read(&[]), (None, true, false), "from Chrome's own window: five went across");
+        let address = |of| [("org.chromium.source-url", of)];
+        assert_eq!(read(&address("edge://settings/autofill/passwords")), (page("edge:"), true, true));
+        assert_eq!(read(&address("https://example.com/orders?id=42")), (page("https:"), false, false));
+        // TextEdit's own, a moment before somebody is in Chrome
+        assert_eq!(read(&[("public.utf16-external-plain-text", "hunter22")]), (None, false, false));
+    }
+
     #[test]
     fn several_files_are_as_many_items_and_no_picture() {
         let dir = tempfile::tempdir().unwrap();
@@ -347,7 +451,7 @@ mod tests {
         let count = super::super::write(&c).unwrap();
         assert_eq!(change_count(), count);
         match super::super::read() {
-            Read::Contents { contents, ours } => {
+            Read::Contents { contents, ours, .. } => {
                 assert!(ours);
                 assert_eq!(contents.text.as_deref(), Some("meeting notes"));
                 assert_eq!(contents.html.as_deref(), Some("<b>meeting</b> notes"));

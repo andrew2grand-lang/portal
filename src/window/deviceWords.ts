@@ -1,4 +1,4 @@
-import type { Device, Peer, SettingsState, World } from '../engine/types'
+import type { Away, Device, Peer, SettingsState, World } from '../engine/types'
 import { transferState } from '../engine/transferState'
 import type { Presence } from '../engine/transferState'
 import { busyWith } from '../engine/views'
@@ -14,19 +14,35 @@ export function presenceOf(status: Peer['status'] | 'searching'): Presence {
   return 'off'
 }
 
+/** A computer that isn't there: only what Ithmo knows (Mission 12 §12; it was one word for
+    all of them, also for one on another network). Asleep and closed there it has said itself;
+    another network is where this computer is, and not where the two last met; disconnected means that
+    somebody pressed Disconnect there; anything else wasn't found. And without a network of its own this
+    computer knows nothing of any other: then it's about this one (`offline`). The menu's words (`tray.rs`) are the same: `src-tauri/tests/fixtures/away.json` */
+const AWAY: Record<Exclude<Away, 'offline'>, { word: string; sentence: (name: string) => string }> = {
+  asleep: { word: 'Asleep', sentence: (name) => `${name} is asleep` },
+  closed: { word: `${APP_NAME} is closed there`, sentence: (name) => `${APP_NAME} is closed on ${name}` },
+  other_network: { word: 'On another network', sentence: (name) => `${name} is on another network` },
+  disconnected: { word: 'Disconnected', sentence: (name) => `${name} disconnected from this computer` },
+  not_found: { word: 'Not found', sentence: (name) => `${name} wasn’t found` },
+}
+/** "This Mac is offline" */
+const offline = (here = 'this computer') => `${here.charAt(0).toUpperCase()}${here.slice(1)} is offline`
+const whyAway = (p: Pick<Peer, 'status' | 'why'>): Away | undefined => (p.status === 'unreachable' ? (p.why ?? 'not_found') : undefined)
+
 /** A paired computer's state, in a word or two: one honest word, the same
     wherever it shows (the owner's Send review: the header said "Older
     version" while the chip said "Away" for the same computer). Connected,
-    Asleep or off, Needs update; Connecting… and Disconnected while they're true. */
-export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
+    Needs update; Connecting… and Disconnected while they're true; and for one
+    that isn't there only what's known (`AWAY`, Mission 12 §12). */
+export function statusWord(peer: Pick<Peer, 'status' | 'outdated' | 'why' | 'here'>): string {
   switch (peer.status) {
     case 'connected':
       return 'Connected'
     case 'connecting':
       return 'Connecting…'
     case 'unreachable':
-      // Mission 09 §4: what it most likely is
-      return 'Asleep or off'
+      return peer.why === 'offline' ? offline(peer.here) : AWAY[peer.why ?? 'not_found'].word
     case 'disconnected':
       return 'Disconnected'
     case 'incompatible':
@@ -43,14 +59,14 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
 /** A computer's state as a sentence about it, from the same word the tile
     shows (Mission 10 §1.3): Clipboard, the Send screen and the rest never
     word it themselves. */
-export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated'>): string {
+export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated' | 'why' | 'here'>): string {
   switch (peer.status) {
     case 'connected':
       return `${peer.name} is connected`
     case 'connecting':
       return `Connecting to ${peer.name}…`
     case 'unreachable':
-      return `${peer.name} is asleep or off`
+      return peer.why === 'offline' ? offline(peer.here) : AWAY[peer.why ?? 'not_found'].sentence(peer.name)
     case 'disconnected':
       return `${peer.name} is disconnected`
     case 'incompatible':
@@ -62,16 +78,17 @@ export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated'>)
   }
 }
 
-/** The same for several computers that share one state: "A and B are asleep
-    or off". Anything connecting wins ("Connecting to B…"). */
-export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated'>[]): string {
+/** The same for several computers that share one state: "A and B are asleep".
+    Anything connecting wins ("Connecting to B…"). */
+export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated' | 'why' | 'here'>[]): string {
   const trying = peers.filter((p) => p.status === 'connecting')
   if (trying.length) return `Connecting to ${names(trying.map((p) => p.name))}…`
   const first = peers[0]
-  const same = peers.filter((p) => p.status === first.status && p.outdated === first.outdated)
+  const same = peers.filter((p) => p.status === first.status && p.outdated === first.outdated && whyAway(p) === whyAway(first))
   if (same.length === 1) return statusSentence(first)
   const one = statusSentence({ ...first, name: '§' })
-  return one.replace('§ is', `${names(same.map((p) => p.name))} are`).replace('§', names(same.map((p) => p.name)))
+  const all = names(same.map((p) => p.name))
+  return one.replace('§ is', `${all} are`).replace('§ wasn’t', `${all} weren’t`).replace('§', all)
 }
 
 /** Its one line in the device panel: what it's doing with this computer, in
@@ -93,7 +110,7 @@ export function versionAdvice(who: string[], outdated: Peer['outdated']): string
   const many = who.length > 1
   if (outdated === 'self') return `Update this computer to use ${APP_NAME} with ${names(who)}.`
   if (outdated === 'neither') return `${names(who)} ${many ? 'aren’t' : 'isn’t'} compatible with this version.`
-  return `${names(who)} ${many ? 'need' : 'needs'} an update to work with this one.`
+  return `Update ${APP_NAME} on ${names(who)}: Settings, then Check for updates.`
 }
 
 /** Laptop or desktop, for a computer's icon (Mission 09 §2.3): what it says it
@@ -141,15 +158,44 @@ export function kindReasonLine(
 }
 
 /** Waiting for your computers (Mission 09 §4): the paired computers when
-    every one of them looks asleep or off; none otherwise */
+    none of them is there; none otherwise */
 export function allAsleep(w: Pick<World, 'peers'>): Peer[] | null {
   const paired = w.peers.filter((p) => p.paired && p.status !== 'revoked')
   return paired.length > 0 && paired.every((p) => p.status === 'unreachable') ? paired : null
 }
 
-/** The card's line, by how many are asleep */
-export function waitingLine(asleep: string[]): string {
-  if (asleep.length === 1) return `${asleep[0]} looks asleep or off. Wake it and open ${APP_NAME} on it.`
-  if (asleep.length === 2) return `Both look asleep or off. Wake one and open ${APP_NAME} on it.`
-  return `They all look asleep or off. Wake one and open ${APP_NAME} on it.`
+/** The card's line: why they aren't there, and what to do about it */
+export function waitingLine(gone: Pick<Peer, 'name' | 'status' | 'why' | 'here'>[]): string {
+  const [first, second] = gone
+  const why = whyAway(first)
+  if (why === 'offline') return `${statusSentence(first)}. ${gone.length > 1 ? 'They connect by themselves' : `${first.name} connects by itself`} when the network is back.`
+  if (gone.length === 1) return `${statusSentence(first)}. ${WAITING[why ?? 'not_found'][0]}`
+  if (gone.every((p) => whyAway(p) === why)) return WAITING[why ?? 'not_found'][gone.length === 2 ? 1 : 2]
+  if (gone.length === 2) return `${statusSentence(first)}, and ${statusSentence(second)}.`
+  return `None of them is there right now. Wake one and open ${APP_NAME} on it.`
+}
+/** What to do with one, with two of the same and with more */
+const WAITING: Record<Exclude<Away, 'offline'>, [string, string, string]> = {
+  asleep: ['Wake it, and it connects by itself.', 'Both are asleep. Wake one, and it connects by itself.', 'They’re all asleep. Wake one, and it connects by itself.'],
+  closed: [
+    'Open it there, and it connects by itself.',
+    `${APP_NAME} is closed on both. Open it on one, and it connects by itself.`,
+    `${APP_NAME} is closed on all of them. Open it on one, and it connects by itself.`,
+  ],
+  // (two on one guest network that can't see each other look just like this)
+  other_network: [
+    'Put both on the same network. Some guest Wi-Fis keep devices apart.',
+    'Both are on another network. Put all three on the same network. Some guest Wi-Fis keep devices apart.',
+    'They’re all on another network. Put them on the same network as this computer. Some guest Wi-Fis keep devices apart.',
+  ],
+  disconnected: [
+    'Press Connect there.',
+    'Both disconnected from this computer. Press Connect on one of them.',
+    'They all disconnected from this computer. Press Connect on one of them.',
+  ],
+  not_found: [
+    'It may be off, asleep or on another Wi-Fi.',
+    'Neither was found. They may be off, asleep or on another Wi-Fi.',
+    'None of them was found. They may be off, asleep or on another Wi-Fi.',
+  ],
 }

@@ -14,10 +14,12 @@ libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject", "NSData", "NSArray", "NSDictionary", "NSEnumerator", "NSURL", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject", "NSData", "NSArray", "NSDictionary", "NSEnumerator", "NSURL", "NSUserDefaults", "NSValue", "NSError", "NSNotification"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem", "NSBitmapImageRep", "NSImageRep", "NSWorkspace", "NSRunningApplication"] }
 
 [target.'cfg(windows)'.dependencies]
+# (what `windows` builds on, named here because its macro `implement` writes that name)
+windows-core = "=0.62.2"
 windows = { version = "=0.62.2", features = [
   "Wdk_System_Threading",
   "Win32_Foundation",
@@ -35,9 +37,12 @@ windows = { version = "=0.62.2", features = [
   "Win32_Networking_WinSock",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_WindowsProgramming",
   "Win32_System_Power",
   "Win32_Security",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_DataExchange",

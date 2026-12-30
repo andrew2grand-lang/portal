@@ -2,8 +2,8 @@
    core, and where that's cheap in what it's for: the other computer's list, a file that arrives. */
 import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { win } from '../lib/app.mjs'
-import { until } from '../lib/wait.mjs'
+import { endAtOnce, win } from '../lib/app.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 import { list, picks } from './common.mjs'
 
 const at = (tab) => (name, role) => ({ name, place: `Settings, ${tab}`, ...(role && { role }) })
@@ -28,14 +28,83 @@ async function taking(t, fn) {
   }
 }
 
+/** What arrives while Settings is open shows over it (Mission 12, item 10): it's put away again, so that what follows
+    finds the page as it was */
+async function putsAway(t, at) {
+  const { page, studio } = t
+  if (!['Settings', 'Advanced'].includes(at)) return
+  await until('Received comes over it', () => page.on('Received'), 8000)
+  await page.press({ name: 'Done', place: 'Received' }, `${at} is there again`, async () => (await page.on(at)) && !(await t.transfer(studio)))
+}
+
 /** One file from there, without a question: where it's saved here */
 async function arrives(t, path) {
+  const at = await t.page.heading()
   await t.studio.send(path)
   const { result } = await until('it arrives', async () => {
     const x = await t.transfer(t.studio)
     return x?.direction === 'in' && x.phase === 'done' && x.items[0].name === basename(path) && x
   }, 20_000)
+  await putsAway(t, at)
   return join(result.savedTo, basename(path))
+}
+
+/** What Windows has in its list, and what it does with it (Mission 12, item 45). The owner had tried it several
+    times and took it for not opening: it starts quietly, and that stays */
+async function startsWithWindows(t) {
+  const { page, check, system } = t
+  const own = general('Open at login', 'switch')
+  const entry = () => system.ask('login entry')
+  const shows = async (on) => (await page.has(own))?.on === on
+  const right = /^"[^"]+\\Ithmo\.exe" --hidden$/
+  const wait = (what, ask) => until(what, ask, 15_000)
+  /** One Ithmo with its icon, and so many windows on screen */
+  const one = async (windows) => {
+    const { all } = await system.ask('ithmos')
+    if (all.length !== 1 || all[0].icons !== 1 || all[0].shown !== windows) throw new Error(JSON.stringify(all.map(({ id, shown, icons }) => ({ id, shown, icons }))))
+    return all[0]
+  }
+  await check('Open at login: the entry in Windows’ list has quotation marks round the path; started just so, Ithmo is there quietly', async () => {
+    await t.settings()
+    await page.press(own, 'Windows has it in its list', async () => right.test((await entry()).line ?? ''))
+    const { line } = await entry()
+    await t.endAndStart(async () => {
+      await system.tray('Quit Ithmo')
+      await wait('it isn’t running any more', () => !t.running())
+      await system.ask('start line', { line })
+      const quiet = await wait('one Ithmo is there, with its icon and no window', () => one(0))
+      await sleep(2000)
+      await one(0)
+      await t.again()
+      const opened = await wait('opened by a person, its window comes', () => one(1))
+      if (opened.id !== quiet.id) throw new Error('it’s another Ithmo')
+      endAtOnce(t.app)
+    })
+    await t.home()
+  })
+  await check('Open at login: turned off in Task Manager, it’s off here too, and on again with the switch', async () => {
+    await t.settings()
+    await until('the switch is on', () => shows(true))
+    await system.ask('login entry off')
+    await t.home()
+    await t.settings()
+    await until('the switch is off', () => shows(false))
+    await page.press(own, 'Windows starts it again', async () => {
+      const { line, off } = await entry()
+      return right.test(line ?? '') && !off && shows(true)
+    })
+  })
+  await check('Open at login: an entry of an older version gets its quotation marks at the next start; the switch takes it out', async () => {
+    const { line } = await entry()
+    await system.ask('login entry is', { line: line.replaceAll('"', '') })
+    await t.quitAndStart()
+    await wait('it has them', async () => (await entry()).line === line)
+    await t.settings()
+    await until('the switch is on', () => shows(true))
+    await page.press(own, 'it’s out of Windows’ list', async () => !(await entry()).line && shows(false))
+  })
+  await t.home()
+  await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
 }
 
 export async function settings(t) {
@@ -49,7 +118,7 @@ export async function settings(t) {
     await t.settings()
     for (const [name, shows] of [
       ['Devices', devices('Pair another computer')],
-      ['Received files', folder(basename(t.received), 'radio')],
+      ['Received files', folder('Ithmo folder', 'radio')],
       ['General', general('Check for updates')],
     ])
       await page.press({ name, role: 'tab', place: 'Settings' }, 'its rows are there', async () => (await page.has({ name, role: 'tab' }))?.on && page.has(shows))
@@ -104,8 +173,10 @@ export async function settings(t) {
     const isOn = () => page.invoke('plugin:autostart|is_enabled')
     if (await isOn()) throw new Error('it’s on before anybody turned it on')
     await page.press(general('Open at login', 'switch'), 'the system opens Ithmo at login', isOn)
+    if (!(await page.says(win ? 'Starts quietly beside the clock' : 'Starts quietly in the menu bar'))) throw new Error('it doesn’t say that it starts quietly')
     await page.press(general('Open at login', 'switch'), 'the system doesn’t any more', async () => !(await isOn()))
   })
+  if (win) await startsWithWindows(t)
   await check('Bring Ithmo forward when something arrives: off, and on again', async () => {
     await t.settings()
     for (const is of ['off', 'on']) await flips(t, general('Bring Ithmo forward when something arrives', 'switch'), 'bringForward', `what arrives ${is === 'on' ? 'brings the window forward' : 'leaves the window where it is'}`)
@@ -193,6 +264,8 @@ export async function settings(t) {
     await t.settings('Devices')
     await choose('Ask', 'ask')
   })
+  // (whatever became of that: the parts after this one count on being asked)
+  await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
   await check('Devices: Someone else’s stops sharing the Shelf; Your computer shares it again', async () => {
     await t.settings('Devices')
     const is = (yours) => async () => {
@@ -213,7 +286,7 @@ export async function settings(t) {
   })
   await check('Devices: Pair another computer', async () => {
     await t.settings('Devices')
-    await page.press(devices('Pair another computer'), 'it looks for more', () => page.on(/^(Pair another computer|No computers found)$/))
+    await page.press(devices('Pair another computer'), 'it looks for more', () => page.on(/^(Pair another computer|No (other )?computers found)$/))
   })
 
   // ---- Received files ------------------------------------------------------
@@ -229,54 +302,59 @@ export async function settings(t) {
     })
   await check('Received files: Change… opens the system’s dialog', async () => {
     await t.settings('Received files')
+    const before = (await page.me()).receiveDir
     await picks(t, folder('Change…'), true)
+    if ((await page.me()).receiveDir !== before) throw new Error('closing the dialog changed the folder')
   })
   await check('Received files: the three ways, each with a file that comes', () =>
     taking(t, async () => {
       const where = async (name) => dirname(await arrives(t, files.file(name)))
       const choose = async (name, mode) => {
         await t.settings('Received files')
-        await page.press(folder(name, 'radio'), 'the next file goes there', async () => (await page.me()).receiveMode === mode)
+        // ("Loose" is one of the two for many at once, too, further down)
+        await page.press({ ...folder(name, 'radio'), nth: 0 }, 'the next file goes there', async () => (await page.me()).receiveMode === mode)
+        const { path } = (await page.line('Files go to')) ?? {}
+        if (path !== (await page.me()).receiveDir) throw new Error(`the bar says ${path}`)
       }
       const is = (got, want) => {
         if (!(want instanceof RegExp ? want.test(got) : got === want)) throw new Error(`it went to ${got}, not ${want}`)
       }
       const one = { name: 'A folder for each computer', role: 'switch', place: 'Settings, Received files' }
       await choose('Ithmo folder', 'app_folder')
-      is(await where('together.txt'), t.received)
+      is(await where('together.txt'), join(t.received, 'Ithmo'))
       await t.settings('Received files')
       await flips(t, one, 'folderPerDevice', 'each computer’s files get a folder of their own')
-      is(await where('from there.txt'), join(t.received, `From ${studio.name}`))
+      is(await where('from there.txt'), join(t.received, 'Ithmo', `From ${studio.name}`))
       await t.settings('Received files')
       await flips(t, one, 'folderPerDevice', 'they’re all in one again')
       await choose('New folder each time', 'numbered')
       is(basename(await where('in a new one.txt')), new RegExp(`^Ithmo \\d{3} – from ${studio.name}$`))
-      await choose(basename(t.received), 'loose')
+      await choose('Loose', 'loose')
       is(await where('straight in.txt'), t.received)
     }),
   )
-  await check('Received files: more than 50 at once: One folder, Loose, Ask me, each with as many that come', () =>
+  await check('Received files: more than 50 at once: One folder, Loose, each with as many that come', () =>
     taking(t, async () => {
       const pages = [...Array(51).keys()].map((i) => files.file(`page ${String(i + 1).padStart(2, '0')}.txt`, 100 + i))
       let last
-      for (const [name, many, own, asks] of [
-        ['One folder', 'folder', true, false],
-        ['Loose', 'loose', false, false],
-        ['Ask me', 'ask', false, true],
+      // (it's One folder already: the other one first, and back)
+      for (const [name, many, own] of [
+        ['Loose', 'loose', false],
+        ['One folder', 'folder', true],
       ]) {
         await t.settings('Received files')
-        await page.press(folder(name, 'radio'), 'the core puts them there', async () => (await page.me()).many === many)
+        await page.press({ ...folder(name, 'radio'), nth: many === 'loose' ? 1 : 0 }, 'the core puts them there', async () => (await page.me()).many === many)
         await studio.send(...pages)
         const got = await until('they arrive', async () => {
           const x = await t.transfer(studio)
           return x?.direction === 'in' && x.phase === 'done' && x.items.length === pages.length && x.id !== last && x
         }, 30_000)
         last = got.id
+        await putsAway(t, 'Settings')
         const { savedTo } = got.result
         if (own ? dirname(savedTo) !== t.received || !basename(savedTo).startsWith(`From ${studio.name}, `) : savedTo !== t.received) throw new Error(`${name}: they went to ${savedTo}`)
-        if ((got.putAway?.many ?? false) !== asks) throw new Error(`${name}: ${asks ? 'it doesn’t ask' : 'it asks all the same'}`)
+        if (!got.putAway?.many || got.putAway.answered) throw new Error(`${name}: Received doesn’t offer the other way`)
         const missing = pages.filter((p) => !existsSync(join(savedTo, basename(p))))
-        // (the third time the names are taken: they have a number then)
         if (missing.length) throw new Error(`${name}: these aren’t there: ${missing.join(', ')}`)
       }
     }),
@@ -396,6 +474,13 @@ export async function settings(t) {
     await t.settings('Advanced')
     await page.press(advanced('Show the welcome again'), 'the welcome is there', async () => (await page.on('Welcome to Ithmo')) && (await page.me()).firstRun === 'welcome')
     await page.press('Skip, I’ll explore myself', 'the welcome is over; nothing is forgotten', async () => (await page.me()).firstRun === 'done' && (await page.on(`Send to ${studio.name}`)) && (await t.peer(studio)).paired)
+    // Mission 12, item 34: Skip means no tips (Get started has them: start.mjs)
+    for (const [name, screen] of [['Clipboard', 'Copy here, paste there'], ['Shelf', 'Shelf']]) {
+      await page.press({ name, place: 'Places' }, 'this screen opens', () => page.on(screen))
+      await sleep(2000)
+      const tip = await page.tip()
+      if (tip) throw new Error(`${name} shows the tip “${tip.title}”`)
+    }
   })
   await t.home()
 }

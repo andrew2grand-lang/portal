@@ -1,6 +1,9 @@
 /* What several parts of the walk do: put files on the send list and send them, see where they
    arrived and that nothing is kept of what was cancelled, and press the keys that open something
    of the system's. */
+import { execFileSync } from 'node:child_process'
+import { chmodSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { same, whatsNew } from '../lib/files.mjs'
@@ -12,10 +15,14 @@ export const SHOW = win ? 'Show in File Explorer' : 'Show in Finder'
 /** Slow enough to press a few keys while it moves */
 export const SLOW = 3 * MB
 
+/** What the send list's screen is called with so many on it: once somebody can take them, a large window says
+    that they're ready (`wideTitle` in readyLogic.ts), and the walk fills a Mac's small screen for some checks (`roomy`) */
+export const listOf = (n) => (n === 1 ? /^(1 item|Ready to send)$/ : new RegExp(`^${n} items( ready to send)?$`))
+
 /** The files are on the send list, handed over as "Send with Ithmo" does */
 export async function list(t, ...paths) {
   await t.handOver(...paths)
-  await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(paths.length === 1 ? '1 item' : `${paths.length} items`)) && !(await t.page.says('Counting')), 15_000)
+  await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(listOf(paths.length))) && !(await t.page.says('Counting')), 15_000)
 }
 
 /** Cancelled means that nothing is kept (§3.8). This looks before files go anywhere; what comes back
@@ -87,6 +94,14 @@ export async function stops(t, who, place, out = true) {
   }, { ms: 15_000 })
 }
 
+/** Ithmo may not open this file, until the answer is called; it's still there, with its size and date */
+export function forbidden(path) {
+  const rights = (...how) => execFileSync('icacls', [path, ...how], { stdio: 'ignore' })
+  if (win) rights('/deny', `${userInfo().username}:(RD)`)
+  else chmodSync(path, 0o000)
+  return () => (win ? rights('/remove:d', userInfo().username) : chmodSync(path, 0o644))
+}
+
 /** Everything arrived there, whole */
 export async function arrived(who, id, paths, ms = 60_000) {
   const { result } = await who.event('transfer', (x) => x.id === id && x.phase === 'done', ms)
@@ -110,6 +125,18 @@ export async function triesAgain(t, title, cmd) {
   await closesNote(t)
 }
 export const closesNote = (t) => t.page.press({ name: 'Dismiss', place: 'Note' }, 'the note goes', async () => !(await t.page.note()))
+
+/** × on what was added to a send, or on one of them: the first press only makes it red, the second takes it off
+    (Mission 12 §17). `then`: what's so after that */
+export async function takesOff(t, place, what, then) {
+  const { page } = t
+  const [key, again] = [{ name: `Remove ${what}`, place }, { name: `Remove ${what}: press again`, place }]
+  const before = JSON.stringify((await page.snap()).transfers.map((x) => x.added?.things?.length ?? 0))
+  await page.press(key, 'it turns into a red Remove, and nothing is taken off yet', async () => !!(await page.has(again)))
+  await sleep(500) // (a double click counts once)
+  if (JSON.stringify((await page.snap()).transfers.map((x) => x.added?.things?.length ?? 0)) !== before) throw new Error('one press took it off')
+  await page.press(again, 'it’s off, and the send goes on', then)
+}
 
 /** What was left out, or called something else, stands in a card of its own */
 export async function names(t, place, name, card, words) {
@@ -217,8 +244,11 @@ export async function picks(t, want, folders) {
     want,
     `the system’s dialog for choosing ${folders ? 'a folder' : 'files'} opens`,
     async () => {
-      const [asked] = await page.asked('plugin:dialog|open')
+      // (on Windows Ithmo has one of its own for files: it takes the folders that are marked, too)
+      const own = win && !folders
+      const [asked] = await page.asked(own ? 'portal_pick' : 'plugin:dialog|open')
       if (!asked) throw new Error('nobody asked the system for it')
+      if (own) return system.picker()
       if (!!asked.options.directory !== folders) throw new Error(`asked for ${JSON.stringify(asked.options)}`)
       return system.picker()
     },

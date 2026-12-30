@@ -40,8 +40,9 @@ async function onSend(t) {
     const path = files.file('vanished.txt')
     await list(t, path)
     unlinkSync(path)
-    await page.press({ name: `Send to ${studio.name}` }, 'it says that it can’t be read', async () => (await page.on('Transfer stopped')) && page.says('Couldn’t read what you dropped'))
-    await page.press({ name: 'OK', place: 'Transfer stopped' }, 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
+    // (Mission 12 §37: what to do about it, too)
+    await page.press({ name: `Send to ${studio.name}` }, 'it says that nothing was sent, and why', async () => (await page.on('Nothing was sent')) && page.says('It was moved or deleted. Put it back, or choose it again.'))
+    await page.press({ name: 'OK', place: 'Nothing was sent' }, 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
   })
   await t.home()
 }
@@ -77,13 +78,19 @@ export async function history(t) {
     }
     if (!existsSync(files.root) || !existsSync(received)) throw new Error('files went with it')
   })
-  await check('History: Clear all, and Undo', async () => {
-    const before = await kept()
-    await page.press({ name: 'Clear all', place: 'History' }, 'nothing is left', async () => (await kept()).length === 0 && page.says('Nothing in History.'))
-    await page.press({ name: 'Undo', place: 'History' }, 'all of it is back', async () => (await kept()).length === before.length && !(await page.has('Undo')))
-    await page.press({ name: 'Clear all', place: 'History' }, 'nothing is left', async () => (await kept()).length === 0)
-    await until('Undo goes after a few seconds', async () => !(await page.has('Undo')), 12_000)
-    if ((await kept()).length) throw new Error('something came back')
+  // Mission 12, item 41: as the Shelf's Remove, and no Undo
+  await check('History: Clear all asks with a red key; Esc and 3 seconds turn it back, a second press empties the list', async () => {
+    const before = (await kept()).length
+    const [clear, red] = [{ name: 'Clear all', place: 'History' }, { name: 'Clear all: press again', place: 'History' }]
+    const all = async () => (await kept()).length === before && !(await page.has(red)) && page.has(clear)
+    await page.press(clear, 'it’s red, and everything is there', async () => (await page.has(red)) && (await kept()).length === before)
+    await page.key('Escape')
+    await until('Esc turns it back', all)
+    await page.press(clear, 'it’s red again', () => page.has(red))
+    await until('after 3 seconds it’s back by itself', all, 6000)
+    await page.press(clear, 'it’s red once more', () => page.has(red))
+    await page.press(red, 'nothing is left', async () => (await kept()).length === 0 && page.says('Nothing in History.'))
+    if (await page.has('Undo')) throw new Error('there’s still an Undo')
   })
   await t.home()
 }

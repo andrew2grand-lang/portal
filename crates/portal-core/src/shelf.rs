@@ -298,6 +298,17 @@ pub fn pieces(records: Vec<ShelfRecord>) -> Vec<Vec<ShelfRecord>> {
 
 // ---- at rest ----------------------------------------------------------------
 
+/// What a sealed file is, sealed with it.
+const SHELF: &[u8] = b"seamdrop-shelf-1";
+
+/// The system can't unlock this computer's key: for a moment, or for good.
+/// (A kind that no file is read with, so that the two can be told apart.)
+pub(crate) const LOCKED: std::io::ErrorKind = std::io::ErrorKind::InvalidInput;
+
+fn bad(why: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, why)
+}
+
 /// The Shelf's files in the data folder.
 pub struct ShelfFiles {
     pub data: PathBuf,
@@ -313,7 +324,10 @@ impl ShelfFiles {
     /// store (`portal_sys::secret`).
     fn key(&self) -> std::io::Result<LessSafeKey> {
         let raw = match std::fs::read(&self.key) {
-            Ok(sealed) => portal_sys::secret::unprotect(&sealed)?,
+            // (Windows may not be able to unlock it for a moment: `LOCKED`, which is something else than no good)
+            Ok(sealed) => {
+                portal_sys::secret::unprotect(&sealed).map_err(|e| std::io::Error::new(LOCKED, e.to_string()))?
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut k = vec![0u8; 32];
                 SystemRandom::new().fill(&mut k).map_err(|_| std::io::Error::other("no randomness"))?;
@@ -322,7 +336,7 @@ impl ShelfFiles {
             }
             Err(e) => return Err(e),
         };
-        let key = UnboundKey::new(&CHACHA20_POLY1305, &raw).map_err(|_| std::io::Error::other("bad Shelf key"))?;
+        let key = UnboundKey::new(&CHACHA20_POLY1305, &raw).map_err(|_| bad("bad Shelf key"))?;
         Ok(LessSafeKey::new(key))
     }
 
@@ -333,26 +347,36 @@ impl ShelfFiles {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Shelf::default()),
             Err(e) => return Err(e),
         };
+        let plain = self.unseal(SHELF, &sealed)?;
+        serde_json::from_slice(&plain).map_err(std::io::Error::other)
+    }
+
+    /// What `seal_as` made of it. `what`: what it has to be. An error of the
+    /// kind `InvalidData`: nobody can open this any more.
+    pub(crate) fn unseal(&self, what: &[u8], sealed: &[u8]) -> std::io::Result<Vec<u8>> {
         if sealed.len() < aead::NONCE_LEN {
-            return Err(std::io::Error::other("the Shelf file is cut short"));
+            return Err(bad("the Shelf file is cut short"));
         }
         let (nonce, body) = sealed.split_at(aead::NONCE_LEN);
         let mut body = body.to_vec();
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| std::io::Error::other("bad nonce"))?;
         let plain = self
             .key()?
-            .open_in_place(nonce, Aad::from(b"seamdrop-shelf-1"), &mut body)
-            .map_err(|_| std::io::Error::other("the Shelf file couldn't be opened with this computer's key"))?;
-        serde_json::from_slice(plain).map_err(std::io::Error::other)
+            .open_in_place(nonce, Aad::from(what), &mut body)
+            .map_err(|_| bad("the Shelf file couldn't be opened with this computer's key"))?;
+        Ok(plain.to_vec())
     }
 
     /// The Shelf as it's kept in `data`: sealed with this computer's key.
     pub fn seal(&self, shelf: &Shelf) -> std::io::Result<Vec<u8>> {
-        let mut body = serde_json::to_vec(shelf).map_err(std::io::Error::other)?;
+        self.seal_as(SHELF, serde_json::to_vec(shelf).map_err(std::io::Error::other)?)
+    }
+
+    pub(crate) fn seal_as(&self, what: &[u8], mut body: Vec<u8>) -> std::io::Result<Vec<u8>> {
         let mut nonce = [0u8; aead::NONCE_LEN];
         SystemRandom::new().fill(&mut nonce).map_err(|_| std::io::Error::other("no randomness"))?;
         self.key()?
-            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(b"seamdrop-shelf-1"), &mut body)
+            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(what), &mut body)
             .map_err(|_| std::io::Error::other("couldn't seal the Shelf"))?;
         let mut out = nonce.to_vec();
         out.extend_from_slice(&body);

@@ -5,21 +5,25 @@
 //! Files never pass through memory whole: 1 MiB at a time.
 
 pub mod bundle;
+pub mod cloud;
+pub mod cover;
 pub mod estimate;
 pub mod finish;
 pub mod journal;
+pub mod left_out;
 pub mod plan;
 pub mod put_away;
 pub mod recv;
 pub mod send;
 pub mod shown;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::proto::Named;
+use crate::proto::{Named, SkipNote};
 
 /// Bytes per data frame.
 pub const CHUNK: usize = 1024 * 1024;
@@ -34,6 +38,10 @@ pub const SPACE_MARGIN: u64 = 64 * 1024 * 1024;
 /// How many skipped or renamed items a done screen and Details name.
 pub const LISTED: usize = 50;
 
+/// What a computer answers about a transfer it knows nothing of, and one that ended there
+/// without anybody cancelling it.
+pub const UNKNOWN: &str = "unknown";
+
 /// Why a transfer ended without delivering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -46,6 +54,9 @@ pub enum Failure {
     },
     /// The connection dropped or went silent: the transfer pauses.
     Lost,
+    /// Whoever answers there knows nothing of it. That can be another program with
+    /// the same key (Mission 12 §35), so it's no end: it's asked again for a while.
+    Unknown,
     DiskFull,
     /// Writing was refused (permissions, Controlled Folder Access).
     AccessDenied(String),
@@ -62,6 +73,9 @@ pub enum Failure {
     /// The receive folder isn't there any more (its drive was pulled out): what
     /// arrived stays, and it waits for this one (Mission 11 §13).
     Away(String),
+    /// These didn't come from the cloud, by their place in the plan: the person here is asked, and
+    /// nothing has gone yet (Mission 12 §36).
+    NotHere(Vec<(usize, plan::Behind)>),
 }
 
 impl Failure {
@@ -70,6 +84,7 @@ impl Failure {
         match self {
             Failure::CancelledHere | Failure::CancelledThere { .. } => "cancelled",
             Failure::Lost => "lost",
+            Failure::Unknown => UNKNOWN,
             Failure::DiskFull => "disk_full",
             Failure::AccessDenied(_) => "access_denied",
             Failure::Corrupt(_) => "corrupt",
@@ -78,6 +93,7 @@ impl Failure {
             Failure::Io(_) => "io",
             Failure::Vanished => "vanished",
             Failure::Away(_) => "away",
+            Failure::NotHere(_) => "not_here",
         }
     }
 
@@ -98,6 +114,7 @@ impl Failure {
     pub(crate) fn there(reason: crate::proto::CancelReason) -> Failure {
         match reason {
             crate::proto::CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
+            crate::proto::CancelReason::Error { code, .. } if code == UNKNOWN => Failure::Unknown,
             crate::proto::CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
         }
     }
@@ -177,8 +194,13 @@ pub struct ProgressState {
     /// Sender: files that were still being changed when they had been read to
     /// their end. (The receiver says so in its report; an older version doesn't.)
     changing: Mutex<Vec<Vec<String>>>,
+    /// Sender: these stayed here, by their place in the plan, and why. (The receiver's report names the first ones only,
+    /// and an older version says no reasons.)
+    stayed: Mutex<BTreeMap<u64, SkipNote>>,
     /// Sender: this file is only in the cloud, and is being fetched.
     fetching: Mutex<Option<String>>,
+    /// …and all that is, before anything goes (Mission 12 §36): how far that has come.
+    coming: Mutex<Option<cloud::Coming>>,
 }
 
 impl ProgressState {
@@ -206,8 +228,29 @@ impl ProgressState {
         self.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    pub fn set_coming(&self, coming: Option<cloud::Coming>) {
+        *self.coming.lock().unwrap_or_else(|e| e.into_inner()) = coming;
+    }
+
+    pub fn coming(&self) -> Option<cloud::Coming> {
+        *self.coming.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn note_changing(&self, path: &[String]) {
         self.changing.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_vec());
+    }
+
+    /// This file stays here; or (`None`) it goes after all: it could be read this time.
+    pub fn note_stayed(&self, idx: u64, note: Option<SkipNote>) {
+        let mut stayed = self.stayed.lock().unwrap_or_else(|e| e.into_inner());
+        match note {
+            Some(note) => stayed.insert(idx, note),
+            None => stayed.remove(&idx),
+        };
+    }
+
+    pub fn stayed(&self) -> BTreeMap<u64, SkipNote> {
+        self.stayed.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn changing(&self) -> Named {

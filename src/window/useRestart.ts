@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { usePortal } from '../engine/context'
-import { isWriting, useWriting } from '../engine/shelfNote'
+import { useWriting, wouldBeLost } from '../engine/shelfNote'
 
 /** A key that restarts Ithmo to update: `restart` for its press; when it `asks` first, RestartAsk.tsx has what
     stands in the key's place */
@@ -10,8 +10,8 @@ export function useRestart() {
   // Kept or cleared meanwhile: there's nothing to ask any more, and the key is back
   useWriting()
   return {
-    asks: asks && isWriting(),
-    restart: () => (isWriting() ? setAsks(true) : dispatch({ type: 'restartToUpdate' })),
+    asks: asks && wouldBeLost(),
+    restart: () => (wouldBeLost() ? setAsks(true) : dispatch({ type: 'restartToUpdate' })),
     answered: () => setAsks(false),
   }
 }

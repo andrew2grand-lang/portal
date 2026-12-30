@@ -4,8 +4,8 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Said, Session, UpdateInfo, World } from '../engine/types'
-import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import type { AddedThing, CopyAnswer, DevState, Device, DeviceStatus, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, TransferId, UpdateInfo, World } from '../engine/types'
+import type { CoreAddedThing, CoreHistoryEntry, CoreKind, CoreLogLine, CoreMe, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
@@ -16,6 +16,9 @@ export interface CoreUi {
   reportKept?: Kept | null
   /** Settings opened at one of its tabs, and when it was asked for */
   helpTopic?: string
+  /** The page that Received came over */
+  back?: Panel | 'send'
+  asked?: readonly TransferId[]
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
@@ -29,8 +32,6 @@ export interface CoreUi {
   dragOver: boolean
   /** What failed or needs a decision (engine/notes.ts): the first one shows */
   notes: Note[]
-  /** The good news of the moment, in the foot */
-  said?: Said
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -45,9 +46,6 @@ export interface CoreUi {
   target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after a removal from the Shelf, until then (epoch ms) */
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left this session */
   ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
@@ -145,8 +143,10 @@ export function device(id: DeviceId, name: string, os: CoreOs, kind?: CoreKind |
 /** Before the core answers; only ever shown mid-sentence */
 const placeholderMe: Device = { id: deviceId(''), name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
-/** "Connecting…" for this long after a computer is lost: the first attempts run. */
-const CONNECTING_FOR_MS = 5_000
+/** "Connecting…" for this long after a computer is lost: the first attempts run.
+    As long as a transfer says that it reconnects (Mission 12 §5), and as this
+    computer looks around on another network before it says so (§12). */
+const CONNECTING_FOR_MS = 10_000
 
 function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (p.incompatible) return 'incompatible'
@@ -159,11 +159,13 @@ function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (!r) return 'connecting'
   // Mission 10 §1.3: "Connecting…" is for a real attempt: the first few seconds
   // after the computer was lost, and while an attempt follows a sighting (the
-  // core found it on the network just now). Waiting out the core's 20 s grace
-  // period isn't one: a computer nothing can find is "Asleep or off", the same
-  // word on its tile, on Clipboard, on the Send screen and in Settings.
-  if (r.step === 'trying_found') return 'connecting'
-  if (r.state === 'connecting' && now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
+  // core found it on the network just now). Not once it's shown as away: a shut
+  // Mac is sighted every few minutes, for a moment (Mission 12 §21). Waiting out the core's 20 s grace
+  // period isn't one: a computer nothing can find is "Not found" (or what it
+  // said itself, Mission 12 §12), the same word on its tile, on Clipboard, on
+  // the Send screen and in Settings.
+  if (r.state !== 'connecting') return 'unreachable'
+  if (r.step === 'trying_found' || now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
   return 'unreachable'
 }
 
@@ -179,18 +181,23 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
   return { doing: reachSteps[r.step], lastFailure: r.lastFailure ?? undefined, attempts: r.attempts }
 }
 
-function peerOf(p: CorePeer, myProto: number, now: number): Peer {
+function peerOf(p: CorePeer, me: CoreMe | undefined, now: number): Peer {
+  const status = statusOf(p, now)
   return {
     ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
-    status: statusOf(p, now),
+    status,
+    arriving: p.arriving,
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
+    why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
+    here: status === 'unreachable' && p.reach?.why === 'offline' && me ? osNames[me.os].self : undefined,
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
+    oneFolder: p.oneFolder || undefined,
     // Which computer needs the update: the core's answer (it compares the
     // app versions); else theirs newer than ours means this one
-    outdated: p.incompatible ? (p.outdated ?? (p.incompatible > myProto ? 'self' : 'peer')) : undefined,
+    outdated: p.incompatible ? (p.outdated ?? (p.incompatible > (me?.proto ?? 0) ? 'self' : 'peer')) : undefined,
     addr: p.addr ?? undefined,
     clip: p.clip ?? undefined,
     shelf: p.shelf ?? undefined,
@@ -265,7 +272,7 @@ export function toLogLines(runs: LogRun[]): LogLine[] {
 export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi, now: number): World {
   const me = snap?.me
   const busy = new Set((snap?.transfers ?? []).filter((t) => ACTIVE.includes(t.phase)).map((t) => t.peerId))
-  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order(busy))
+  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me, now)).sort(order(busy))
   const pairing = snap?.pairing ?? null
   const paired = peers.filter((p) => p.paired)
   const saved = ui.target ?? me?.sendTo ?? []
@@ -296,6 +303,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
             pasted: c.pasted,
             private: c.private ?? false,
             thumb: c.thumb ?? undefined,
+            shelfId: c.shelf ?? undefined,
           })),
         }
       : undefined,
@@ -320,7 +328,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
-    historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
     copied: ui.copied,
@@ -333,6 +340,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     })),
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
+    back: ui.back,
+    asked: ui.asked,
     report: ui.report,
     helpTopic: ui.helpTopic,
     topicAt: ui.topicAt,
@@ -357,7 +366,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       skipJunk: me?.skipJunk ?? true,
       folderPerDevice: me?.folderPerDevice ?? false,
       receiveMode: me?.receiveMode ?? 'loose',
-      many: me?.many ?? 'ask',
+      receiveChosen: me?.receiveChosen ?? false,
+      many: me?.many ?? 'folder',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,
       showPopups: me?.showPopups ?? true,
@@ -384,7 +394,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     mode: ui.dev.projectTab ? ui.mode : 'files',
     sessions: (snap?.transfers ?? []).map(sessionOf),
     notes: ui.notes,
-    said: ui.said,
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',
@@ -412,8 +421,21 @@ const itemLists = new WeakMap<CoreTransfer['items'], FileItem[]>()
 function itemsOf(items: CoreTransfer['items']): FileItem[] {
   let list = itemLists.get(items)
   if (!list) {
-    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined }))
+    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined, off: i.off }))
     itemLists.set(items, list)
+  }
+  return list
+}
+
+/** …and what was added since, the same way */
+const addedLists = new WeakMap<CoreAddedThing[], AddedThing[]>()
+const NONE: AddedThing[] = []
+function thingsOf(things?: CoreAddedThing[]): AddedThing[] {
+  if (!things) return NONE
+  let list = addedLists.get(things)
+  if (!list) {
+    list = things.map((t) => ({ id: t.id, name: t.name, kind: t.folder ? 'folder' : 'file', bytes: t.bytes, count: t.folder ? t.files : undefined, ends: t.ends }))
+    addedLists.set(things, list)
   }
   return list
 }
@@ -423,12 +445,15 @@ function itemsOf(items: CoreTransfer['items']): FileItem[] {
 export function keepItems(before: CoreSnapshot | null, now: CoreSnapshot): CoreSnapshot {
   if (!before) return now
   const same = (a: CoreTransfer['items'], b: CoreTransfer['items']) =>
-    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder)
+    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder && !x.off === !b[i].off)
+  const kept = (a?: CoreAddedThing[], b?: CoreAddedThing[]) => (a && b && same(a, b) && a.every((x, i) => x.id === b[i].id && x.ends === b[i].ends) ? a : b)
   return {
     ...now,
     transfers: now.transfers.map((t) => {
       const was = before.transfers.find((x) => x.id === t.id)
-      return was && same(was.items, t.items) ? { ...t, items: was.items } : t
+      if (!was) return t
+      const added = t.added && was.added ? { ...t.added, things: kept(was.added.things, t.added.things), joined: kept(was.added.joined, t.added.joined) } : t.added
+      return { ...t, items: same(was.items, t.items) ? was.items : t.items, ...(added && { added }) }
     }),
   }
 }
@@ -454,16 +479,22 @@ export function sessionOf(t: CoreTransfer): Session {
     autoAccepted: t.autoAccepted,
     shown: t.shown ?? undefined,
     unanswered: t.unanswered,
-    added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
+    oneFolder: t.oneFolder || undefined,
+    trying: t.trying,
+    added: t.added ? { items: t.added.items, asks: t.added.asks, things: thingsOf(t.added.things), joined: thingsOf(t.added.joined) } : undefined,
+    takenOff: t.takenOff?.items,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,
     result: t.result
       ? {
           savedTo: t.result.savedTo ?? undefined,
           revealPath: t.result.reveal ?? undefined,
+          cover: t.result.cover,
           firstPath: t.result.first ?? undefined,
+          picture: t.result.picture ?? true,
           openPath: t.result.open ?? undefined,
           files: t.result.files,
+          bytes: t.result.bytes + (earlier?.bytes ?? 0),
           renamed: t.result.renamed,
           skipped: t.result.skipped,
           longPaths: t.result.longPaths,
@@ -475,10 +506,12 @@ export function sessionOf(t: CoreTransfer): Session {
           notes: t.result.notes,
         }
       : undefined,
-    putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
+    missed: t.missed ?? undefined,
+    putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined, together: t.putAway.together ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     cloud: t.cloud ?? undefined,
+    fromCloud: t.fromCloud ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,
@@ -517,6 +550,7 @@ export function historyEntry(e: CoreHistoryEntry): HistoryEntry {
     peerName: e.peerName,
     items: e.items,
     files: e.files,
+    missed: e.missed ?? 0,
     bytes: e.bytes,
     available: e.available,
     canSendAgain: e.canSendAgain,

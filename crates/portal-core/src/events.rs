@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
+use crate::proto::CloudPlace;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -65,10 +66,13 @@ pub struct ItemView {
     pub folder: bool,
     pub bytes: u64,
     pub files: u64,
+    /// Somebody took it off the send while that went (Mission 12 §17).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 /// One item a done screen can name: "Docs/link.txt", "a link (shortcut)".
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedItem {
     /// Where it sits in what was sent, with "/" between folders.
@@ -92,9 +96,14 @@ pub struct ResultView {
     /// Received: what Show in Finder shows, the first item or the folder
     /// they're together in. Sent: the first item, where it was sent from.
     pub reveal: Option<String>,
-    /// The first item on this computer: the success screen asks for its
-    /// picture after the finish (the owner's success screen).
+    /// Which item the success screen shows, by its name in `items`, and where it
+    /// is on this computer: the same one on both (`transfer::cover`, Mission 12 §20).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     pub first: Option<String>,
+    /// …and its own picture is worth asking for. (Looked at after the finish: its
+    /// page stands there until then, and stays if it's a picture of a few pixels.)
+    pub picture: bool,
     /// Receiver: one file that's safe to Open (a document, image or media;
     /// never an app, installer, script, shortcut or archive: `open.rs`).
     pub open: Option<String>,
@@ -165,6 +174,9 @@ pub struct TransferView {
     /// Files added while it's under way, which wait to join it (Mission 11 §3.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<AddedView>,
+    /// Sender: the other computer's person took some of them off (Mission 12 §17).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_off: Option<TakenOffView>,
     /// What went before it in the same send (or came), as transfers of their
     /// own: "Sent" and "Received" at the end count them all.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -177,10 +189,20 @@ pub struct TransferView {
     /// While it's under way: how it's going (Mission 11 §2.8). Everything
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
+    /// "Try again now" was just pressed, and it's being tried (Mission 12 §5).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub trying: bool,
     pub result: Option<ResultView>,
+    /// It's over, and not all that should have gone did (Mission 12 §37). With nothing gone at all
+    /// it's `Failed`, and no `result`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed: Option<MissedView>,
     /// Receiver: what Received asks about where it is (Mission 11 §4.5, §8.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub put_away: Option<PutAwayView>,
+    /// Receiver, while it comes: more than fifty loose things, and they go into one folder (Mission 12 §15).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub one_folder: bool,
     pub failure: Option<String>,
     /// Receiver: the folder its files are (or will be) saved in.
     pub save_to: Option<String>,
@@ -195,6 +217,10 @@ pub struct TransferView {
     /// fetched (Mission 11 §13.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud: Option<String>,
+    /// Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
+    /// computer that sends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_cloud: Option<FromCloudView>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
@@ -215,6 +241,9 @@ pub enum Place {
     AppFolder,
     /// In a new folder for each delivery.
     Numbered,
+    /// Only said, never where something is: so many at once, with the first delivery's question, are to lie loose after
+    /// all. (The key in the line about them. `Loose` is the picture, and that's about what comes from now on.)
+    Apart,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -223,10 +252,13 @@ pub struct PutAwayView {
     /// More than fifty at once: loose, or together. Else the first delivery
     /// ever: loose, in the Ithmo folder or numbered, from now on.
     pub many: bool,
-    /// What was pressed last; while it's `moving`, they're on their way there.
+    /// What was pressed last; while it's `moving`, they're on their way there. (So many at once stay where `together`
+    /// says, whatever is chosen with the first delivery ever.)
     pub chosen: Place,
     /// Somebody has pressed one of them here.
     pub answered: bool,
+    /// …and "Do this whenever more than 50 arrive" was ticked for it here.
+    pub ticked: bool,
     /// "From Desk PC, 22 Dec": the folder they'd be together in, or are in.
     pub folder: String,
     /// "Downloads": the folder they're loose in, by its name.
@@ -235,6 +267,39 @@ pub struct PutAwayView {
     /// "2 files stayed in Downloads."
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// With the first delivery ever, when that's more than fifty at once: they're together in one folder and can be left
+    /// loose; or they're loose (Mission 12 §5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub together: Option<bool>,
+}
+
+/// How far that has come: files and bytes, of what's only there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FromCloudView {
+    pub place: CloudPlace,
+    pub files: u64,
+    pub of: u64,
+    pub bytes: u64,
+    pub total: u64,
+    /// Only files that were added: what's under way goes on.
+    pub added: bool,
+    /// On the sender: they're here, and now they're sent.
+    pub over: bool,
+    /// On the sender: none has come for ten minutes. They're still waited for, and so many others could go without them
+    /// (`Core::send_the_rest`).
+    pub slow: bool,
+    pub rest: u64,
+}
+
+/// Files that should have gone and didn't: so many of so many, and which (the first 50), each with the
+/// reason in a sentence. Links and a system's own files, which never go, aren't among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissedView {
+    pub files: u64,
+    pub of: u64,
+    pub items: Vec<ListedItem>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -245,7 +310,7 @@ pub struct EarlierView {
     pub bytes: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddedView {
     /// Things picked; the rest is known once they're listed.
@@ -254,6 +319,34 @@ pub struct AddedView {
     pub bytes: u64,
     /// The other computer asks its person first.
     pub asks: bool,
+    /// Each of them, once they're listed: they can be taken off again (Mission 12 §17). On the receiver only
+    /// when the sender's version can do that.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub things: Vec<AddedThingView>,
+    /// These were added, too, and are a part of the send by now; the last of them isn't through yet. (With none
+    /// waiting, `items` is 0.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub joined: Vec<AddedThingView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedThingView {
+    pub id: u64,
+    pub name: String,
+    pub folder: bool,
+    pub bytes: u64,
+    pub files: u64,
+    /// Where it ends, in bytes of the whole send, once it's a part of that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<u64>,
+}
+
+/// The other computer's person took so many of the added things off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenOffView {
+    pub items: u64,
 }
 
 /// What a transfer that can't go on by itself asks (Mission 11 §2.7).
@@ -268,6 +361,9 @@ pub enum Asks {
     /// The file that was on its way changed while Ithmo was closed: Send again
     /// sends it as it is now.
     Changed { name: String },
+    /// These didn't come from the cloud, each with its reason (the first 50); so many others could go
+    /// (Mission 12 §36). Try again (`Core::continue_transfer`), or `Core::send_the_rest`.
+    Cloud { place: CloudPlace, files: u64, rest: u64, items: Vec<ListedItem> },
     /// On the receiver: the folder files are saved in isn't there, its drive
     /// say (Mission 11 §13). What's missing of it, by name. It goes on by itself
     /// once it's back.
@@ -341,6 +437,8 @@ pub struct HistoryView {
     pub peer_name: String,
     pub items: Vec<HistoryItemView>,
     pub files: u64,
+    /// So many more should have come along, and didn't (Mission 12 §37).
+    pub missed: u64,
     pub bytes: u64,
     /// Sent: every item is still where it was. Received: something of it is
     /// still where it was saved.
@@ -396,6 +494,8 @@ pub struct ClipView {
     pub private: bool,
     /// An image: a small preview (`data:` URL), for Recently received.
     pub thumb: Option<String>,
+    /// The same text is on the Shelf: which item it is there (Mission 12, item 28).
+    pub shelf: Option<crate::ids::ShelfId>,
 }
 
 /// A paired device and the clipboard (Mission 04 §3–4).
@@ -478,6 +578,8 @@ pub struct Me {
     pub folder_per_device: bool,
     /// How received files are put away (Mission 05 §4), and their dates.
     pub receive_mode: crate::store::ReceiveMode,
+    /// Somebody chose a folder of their own: files go there, or into one inside it, and not to Downloads.
+    pub receive_chosen: bool,
     /// More than fifty at once (Mission 11 §4.5)
     pub many: crate::store::Many,
     pub keep_dates: bool,
@@ -544,7 +646,7 @@ pub enum Outdated {
     /// This computer: "Update this computer to use Ithmo with <device>."
     #[serde(rename = "self")]
     ThisComputer,
-    /// The other one: "<device> needs an update to work with this one."
+    /// The other one: "Update Ithmo on <device>: Settings, then Check for updates."
     #[serde(rename = "peer")]
     Peer,
     /// Neither (the same version): "<device> isn't compatible with this version."
@@ -562,6 +664,10 @@ pub struct PeerView {
     pub paired: bool,
     /// We have a live, authenticated connection.
     pub online: bool,
+    /// It's back since a moment, and not shown as there yet (Mission 12 §21): whatever is
+    /// pressed for it goes, and shows it at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub arriving: bool,
     pub link: Option<LinkKind>,
     /// Best address, for Details.
     pub addr: Option<String>,
@@ -570,6 +676,9 @@ pub struct PeerView {
     pub incoming: Incoming,
     /// What it does with files from this computer, once it has told us.
     pub accepts: Option<Incoming>,
+    /// More than fifty loose things from here arrive together in one folder there
+    /// (Mission 12 §15). Only when it has said so.
+    pub one_folder: bool,
     /// Runs a different protocol version (the UI says which side to update).
     pub incompatible: Option<u32>,
     /// With `incompatible`: which computer needs the update, decided here
@@ -608,6 +717,25 @@ pub enum ReachState {
     Unreachable,
 }
 
+/// Why a paired computer isn't there: only what's known (Mission 12 §12). It
+/// was one word for all of them, also for one that was awake on another network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyAway {
+    /// It's this computer that has no network at all.
+    Offline,
+    /// It said so before it went.
+    Asleep,
+    Closed,
+    /// This computer is on another network than the one where the two last met,
+    /// and has looked for it there for ten seconds.
+    OtherNetwork,
+    /// Somebody pressed Disconnect there.
+    Disconnected,
+    /// Anything else.
+    NotFound,
+}
+
 /// What connecting is doing right now, for plain words in the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -624,6 +752,7 @@ pub enum ReachStep {
 #[serde(rename_all = "camelCase")]
 pub struct ReachView {
     pub state: ReachState,
+    pub why: WhyAway,
     /// When this connecting period started (unix ms).
     pub since_ms: u64,
     /// Dials made in this period.

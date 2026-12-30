@@ -24,7 +24,7 @@ export function Welcome() {
   return (
     <div className={s.welcome}>
       <div className={s.hero}>
-        <IthmoTile size="lg" px={short ? 80 : undefined} rings={short ? 2 : 3} label={APP_NAME} />
+        <IthmoTile size="lg" px={short ? 64 : undefined} label={APP_NAME} />
         <h2 className={s.title}>Welcome to {APP_NAME}</h2>
         <p className={s.line}>Your computers, working as one.</p>
       </div>
@@ -46,7 +46,7 @@ export function Welcome() {
         <Key variant="ink" lit size="lg" className={s.start} onClick={() => dispatch({ type: 'endWelcome' })}>
           Get started
         </Key>
-        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endWelcome' })}>
+        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endWelcome', skip: true })}>
           Skip, I’ll explore myself
         </button>
       </div>

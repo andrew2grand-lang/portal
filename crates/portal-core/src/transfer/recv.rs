@@ -22,12 +22,15 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::finish::{self, Archive, Placed, Undone};
 use super::journal::{InState, Journal, Partial, Saved};
+use super::left_out::{self, Left};
 use super::put_away::{self, Thing};
+use super::send::Off;
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
 use crate::proto::{
-    B32, CancelReason, DirEntry, Msg, Mtime, Named, Offer, RenameNote, SkipNote, SkipReason, Summary, TransferId,
+    B32, CancelReason, DirEntry, Msg, Mtime, Named, NotSent, Offer, RenameNote, SkipNote, SkipReason, Summary,
+    TransferId,
 };
 
 pub struct RecvCtx {
@@ -47,6 +50,8 @@ pub struct RecvCtx {
     pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
     pub write_limit: Option<u64>,
+    /// …and after so many bytes the drive stands still once, for so long.
+    pub write_pause: Option<(u64, std::time::Duration)>,
     /// Hearing nothing from the sender for this long pauses the transfer.
     pub stall: std::time::Duration,
     /// Fault injection for tests: the last check takes this much longer, and
@@ -54,6 +59,10 @@ pub struct RecvCtx {
     pub finish_delay: Option<std::time::Duration>,
     pub move_delay: Option<std::time::Duration>,
     pub may_grow: MayGrow,
+    /// What was taken off again, here or there: until all of it is here, that counts.
+    pub off: Off,
+    /// Tests: a version before beta.6, which reads no reason why something was left out.
+    pub older: bool,
 }
 
 /// Asks the core whether files may join: this is the offer with them.
@@ -62,6 +71,7 @@ pub type MayGrow = Box<dyn Fn(Offer, oneshot::Sender<bool>) + Send + Sync>;
 #[derive(Debug, Default)]
 pub struct Received {
     pub summary: Summary,
+    pub left: Left,
     /// The folder the files were saved in.
     pub saved_in: PathBuf,
     /// Final top-level paths, in order.
@@ -101,13 +111,15 @@ impl Received {
             long_paths: long.len() as u64,
             saved_in: Some(state.receive_dir.display().to_string()),
             renames: renames.iter().take(LISTED).map(note).collect(),
-            skips: late.notes.iter().take(LISTED).cloned().collect(),
+            skips: left_out::first_ones(&late.notes),
             missing: Named::of(&missing),
             changing: Named::of(&state.changing),
+            taken_off: left_out::taken_off(&late.notes),
         };
         let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
             summary,
+            left: Left { notes: late.notes.clone(), gone: missing, off: Vec::new() },
             things: placed.saved.iter().map(|p| Thing::landed(p)).collect(),
             own_folder: state.own_folder.then(|| state.receive_dir.clone()),
             folder_name: put_away::free_name(&state.receive_dir, &folder_name),
@@ -202,8 +214,8 @@ enum WriteEvent {
 }
 
 /// Runs until it's done, or can't go on. When the connection went (`Lost`),
-/// it also returns what the next run needs to carry on without reading
-/// anything back.
+/// or whoever answered there didn't know the transfer (`Unknown`), it also
+/// returns what the next run needs to carry on without reading anything back.
 pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried>>) {
     let (tid, staging, journal) = (ctx.from.state.tid, ctx.from.state.staging.clone(), ctx.journal.clone());
     let link = ctx.link.clone();
@@ -212,15 +224,15 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     let (wtx, wrx) = mpsc::channel::<WriteCmd>(16);
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
     let writer = {
-        let (abort, limit, journal) = (abort.clone(), ctx.write_limit, journal.clone());
+        let (abort, faults, journal) = (abort.clone(), (ctx.write_limit, ctx.write_pause), journal.clone());
         let base = ctx.from.state.base().to_owned();
-        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort, &base, tid))
+        std::thread::spawn(move || writer(wrx, etx, faults, &journal, &abort, &base, tid))
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
         // The writer finishes what's queued and says where it got to. (That
         // reaches the drive in its own time: the next run doesn't need it.)
-        Err(Failure::Lost) => {
+        Err(Failure::Lost | Failure::Unknown) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
         }
         // What's there stays, and what's saved about it: it's waited for
@@ -417,6 +429,8 @@ struct Run {
     /// Something arrived that isn't saved yet
     unsaved: bool,
     may_grow: MayGrow,
+    off: Off,
+    older: bool,
     links: Option<bool>,
 }
 
@@ -426,8 +440,10 @@ async fn receive(
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
     let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, keep_many, into, .. } = ctx;
-    let (finish_delay, move_delay, may_grow) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow);
+    let (finish_delay, move_delay, may_grow, off) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow, ctx.off);
     let Carried { state, hasher, stamp } = from;
+    off.begins(0);
+    state.late.off.iter().for_each(|thing| _ = off.thing(thing));
     let tid = state.tid;
     let now = Instant::now();
     let mut run = Run {
@@ -442,6 +458,8 @@ async fn receive(
         saved: now,
         unsaved: false,
         may_grow,
+        off,
+        older: ctx.older,
         links: None,
     };
     // It goes on: that it runs again, and from where, is written down. After
@@ -485,6 +503,10 @@ async fn receive(
         match all_here {
             Ok(false) => {}
             Ok(true) => break,
+            Err(Failure::Unknown) => {
+                run.leave().await;
+                return Err(Failure::Unknown);
+            }
             Err(f) => return Err(run.over(f)),
         }
     }
@@ -493,6 +515,7 @@ async fn receive(
     let total = run.state.offer.total_bytes;
     run.progress.set(total);
     let _ = run.writer.send(WriteCmd::Finish).await;
+    run.off.over();
     let state = run.to_save();
     let (stop, moving) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let work = async {
@@ -510,6 +533,14 @@ async fn receive(
         let put = move || {
             journal.let_go(tid);
             let mut state = state;
+            // Nothing came of all that was to (Mission 12 §37): no empty folder is left for it either
+            if state.nothing_came() {
+                cleanup(&state.staging);
+                if state.made_dir {
+                    let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
+                }
+                return Ok(Received::of(&state, Placed::default()));
+            }
             // Many at once go into one folder, if the person has said so: never loose, not for a moment
             let into = into.filter(|dir| dir.is_dir());
             if keep_many && !state.own_folder && (into.is_some() || state.offer.items.len() > put_away::MANY) {
@@ -548,7 +579,11 @@ async fn receive(
             r = &mut work => break r,
             _ = super::cancelled(&mut cancel), if by.is_none() => Failure::CancelledHere,
             m = inbound.recv(), if listens => match m {
-                Some(Inbound::Msg(Msg::Cancel { reason, .. })) if by.is_none() => Failure::there(reason),
+                Some(Inbound::Msg(Msg::Cancel { reason, .. })) if by.is_none() => match Failure::there(reason) {
+                    // (all of it is here: nobody there has to know it any more)
+                    Failure::Unknown => continue,
+                    f => f,
+                },
                 Some(_) => continue,
                 // It hears how it ended when it's back
                 None => {
@@ -586,7 +621,7 @@ impl Run {
     fn over(&self, f: Failure) -> Failure {
         let reason = match &f {
             // (it isn't over: it hears that this computer waits)
-            Failure::CancelledThere { .. } | Failure::Away(_) => return f,
+            Failure::CancelledThere { .. } | Failure::Unknown | Failure::Away(_) => return f,
             Failure::CancelledHere => CancelReason::User,
             other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
         };
@@ -604,6 +639,7 @@ impl Run {
     /// it was, or the next resume would start it again under a new name.
     fn to_save(&self) -> Box<InState> {
         let mut s = self.state.clone();
+        s.late.off = self.off.things();
         if let Some(c) = &self.current {
             s.partial = Some(c.partial());
         }
@@ -701,8 +737,17 @@ impl Run {
                 self.note().await;
                 return Ok(false);
             }
+            // Something that's all here already: somebody there took it off when it was on its way (Mission 12 §17)
+            Msg::Skip { idx, path, why: Some(NotSent::TakenOff), .. } if idx < self.state.done => {
+                // (only what was offered: whatever else is named there isn't kept, nor saved)
+                let offered = |thing: &&String| self.state.offer.items.iter().any(|i| i.name == **thing);
+                path.first().filter(offered).into_iter().for_each(|thing| _ = self.off.thing(thing));
+            }
             Msg::Skip { idx, path, size, reason, why, cloud, .. } => {
-                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
+                let (why, cloud) = if self.older { (None, None) } else { (why, cloud) };
+                // (more of them than there are files, and each would be kept with its name)
+                let beyond = idx >= self.state.offer.file_count;
+                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done || beyond {
                     return Err(protocol("skip out of order"));
                 }
                 // Part of it was here already: gone there meanwhile (Mission 11 §2.7), or
@@ -896,7 +941,7 @@ fn make_folder(dir: &Path, base: &Path) -> Result<(), Failure> {
 fn writer(
     mut rx: mpsc::Receiver<WriteCmd>,
     tx: mpsc::Sender<WriteEvent>,
-    limit: Option<u64>,
+    (limit, mut pause): (Option<u64>, Option<(u64, std::time::Duration)>),
     journal: &Journal,
     abort: &AtomicBool,
     base: &Path,
@@ -971,6 +1016,9 @@ fn writer(
             }
             WriteCmd::Data(chunk) => {
                 let f = open.as_mut().ok_or_else(|| Failure::Protocol("data without a file".into()))?;
+                if let Some((_, how_long)) = pause.take_if(|(after, _)| written >= *after) {
+                    std::thread::sleep(how_long);
+                }
                 if limit.is_some_and(|l| written + chunk.len() as u64 > l) {
                     return Err(Failure::DiskFull);
                 }
@@ -1164,7 +1212,7 @@ mod tests {
         let (commands, todo) = mpsc::channel(1);
         let (events, mut said) = mpsc::channel(1);
         commands.try_send(WriteCmd::Finish).ok().unwrap();
-        writer(todo, events, None, journal, &AtomicBool::new(false), dir, TID);
+        writer(todo, events, (None, None), journal, &AtomicBool::new(false), dir, TID);
         said.try_recv().ok()
     }
 
@@ -1223,7 +1271,7 @@ mod tests {
             let (journal, (commands, todo), (events, mut said)) =
                 (Journal::new(dir.path(), None), mpsc::channel(1), mpsc::channel(1));
             commands.try_send(cmd).ok().unwrap();
-            writer(todo, events, None, &journal, &AtomicBool::new(false), &base, TID);
+            writer(todo, events, (None, None), &journal, &AtomicBool::new(false), &base, TID);
             assert!(matches!(said.try_recv(), Ok(WriteEvent::Failed(Failure::Away(name))) if name == "Stick"));
             assert!(!dir.path().join("Stick").exists());
         }
@@ -1249,7 +1297,7 @@ mod tests {
             }
         }
         commands.try_send(WriteCmd::Finish).ok().unwrap();
-        writer(todo, events, None, &journal, &AtomicBool::new(false), dir.path(), TID);
+        writer(todo, events, (None, None), &journal, &AtomicBool::new(false), dir.path(), TID);
         assert!(matches!(said.try_recv(), Ok(WriteEvent::Finished)));
         assert_eq!(FLUSHED.take(), paths);
     }

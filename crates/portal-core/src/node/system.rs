@@ -9,10 +9,17 @@
 //!   now would only go silent in a moment.
 //! - **It woke:** the system says so, or the clock has jumped (`netwatch`),
 //!   whichever is noticed first.
+//! - **It's awake for a moment** (Mission 12 §21): a Mac with its lid shut wakes
+//!   every few minutes for some seconds, and macOS tells apps like this one
+//!   neither that it did nor that it's over (22 to 26 Dec: 108 wakes in the log,
+//!   and "going to sleep" twice). So a jump of the clock that the system says
+//!   nothing about is such a wake. The Mac then looks for nobody but whom a
+//!   transfer waits for, lets everybody in, and sends away whom nothing waits
+//!   for. If nobody says otherwise it counts as awake after a minute, and at
+//!   once when somebody presses something.
 
 use std::future::Future;
-use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use portal_sys::netevents::NetworkEvents;
 use portal_sys::sleep::{Power, SleepEvents};
@@ -34,6 +41,8 @@ const ASK_AGAIN: Duration = Duration::from_millis(400);
 const GOODBYE: Duration = Duration::from_millis(900);
 /// It said it would sleep and is still up after this long: it isn't going to.
 const STAYED_UP: Duration = Duration::from_secs(30);
+/// A Mac that woke without a word from the system counts as awake after this long.
+const HALF_FOR: Duration = Duration::from_secs(60);
 /// The system and the clock both tell of a wake: within this time it's one.
 const TWICE: Duration = Duration::from_secs(10);
 
@@ -49,6 +58,8 @@ pub(super) struct System {
     booked: bool,
     /// Going to sleep, since then.
     asleep: Option<Instant>,
+    /// Awake for a moment only, as far as it can be told, since then.
+    half: Option<Instant>,
     woke: Option<Instant>,
 }
 
@@ -147,7 +158,7 @@ impl Node {
         match what {
             Power::WillSleep => self.going_to_sleep(told),
             Power::Woke => {
-                self.woke(self.clocks());
+                self.woke(Instant::now(), true);
                 told();
             }
         }
@@ -155,7 +166,7 @@ impl Node {
 
     fn going_to_sleep(&mut self, told: Told) {
         self.system.asleep = Some(Instant::now());
-        self.shut.store(true, Ordering::Relaxed);
+        self.shut.set(Some(ByeWhy::Asleep));
         self.tech("net", "going to sleep");
         self.tries.network_changed();
         let links = self.open_links();
@@ -183,15 +194,41 @@ impl Node {
         self.system.asleep.is_some_and(|t| now.saturating_duration_since(t) >= STAYED_UP)
     }
 
-    pub(super) fn woke(&mut self, now: (SystemTime, Instant)) {
-        let gap = netwatch::slept(self.last_tick, now);
-        self.last_tick = now;
-        let slept = self.system.asleep.take().is_some() || gap.is_some();
-        self.shut.store(false, Ordering::Relaxed);
-        if !slept && self.system.woke.is_some_and(|t| now.1.saturating_duration_since(t) < TWICE) {
+    /// The system tells of every real wake (macOS; Windows says "resumed" of each,
+    /// however short).
+    fn hears_wakes(&self) -> bool {
+        let listens = || self.system.listeners.as_ref().is_some_and(|(_, power)| power.is_some());
+        self.cfg.fault_hears_wakes || (cfg!(target_os = "macos") && listens())
+    }
+
+    /// Awake only for a moment, with its lid shut.
+    pub(super) fn half_awake(&self) -> bool {
+        self.system.half.is_some()
+    }
+
+    /// Every second: awake for so long, it's awake, whatever the system said.
+    pub(super) fn half_awake_for_long(&self, now: Instant) -> bool {
+        self.system.half.is_some_and(|t| now.saturating_duration_since(t) >= HALF_FOR)
+    }
+
+    /// It woke. `told`: the system says so, or a person does by being there;
+    /// else only the clock.
+    pub(super) fn woke(&mut self, now: Instant, told: bool) {
+        let so_far = self.asleep_so_far();
+        let gap = netwatch::slept(self.slept, so_far);
+        self.slept = so_far;
+        self.last_tick = self.clocks(); // (a wake that the system told of isn't seen once more at the next tick)
+        let half = self.system.half.take().is_some();
+        let slept = self.system.asleep.take().is_some() || gap.is_some() || half;
+        self.shut.set(None);
+        if !told && gap.is_some() && self.hears_wakes() {
+            self.system.half = Some(now);
+            return self.look_only_for_who_is_waited_for();
+        }
+        if !slept && self.system.woke.is_some_and(|t| now.saturating_duration_since(t) < TWICE) {
             return; // told twice
         }
-        self.system.woke = Some(now.1);
+        self.system.woke = Some(now);
         let detail = gap.map(|gap| format!("after about {} min", (gap.as_secs() + 30) / 60));
         self.on_network_change("Woke from sleep", detail, true);
     }
@@ -201,7 +238,7 @@ impl Node {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Follows changes and counts the looks.
     fn counted() -> (watch::Sender<()>, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {

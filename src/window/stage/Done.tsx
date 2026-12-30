@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, ImageIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, ImageIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { FileArt } from '../../components/FileArt/FileArt'
 import { FileName } from '../../components/FileName/FileName'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
@@ -10,7 +10,7 @@ import { Key } from '../../components/Key/Key'
 import { opensSheet } from '../../components/Sheet/opensSheet'
 import { formatBytes } from '../../engine/format'
 import { usePeer, usePortal, useReducedMotionPref } from '../../engine/context'
-import type { FileItem, Session, TransferResult } from '../../engine/types'
+import type { FileItem, Missed, Session, TransferResult } from '../../engine/types'
 import { isImageName, officeKind } from '../../engine/fileKinds'
 import { stoppedWords } from '../../engine/report'
 import { itemCount } from '../../engine/words'
@@ -18,6 +18,7 @@ import { easeOut } from '../../styles/motion'
 import { SHORT_CARD, useShort } from '../useShort'
 import { useSide } from '../WindowContext'
 import { DoneNotes } from './DoneNotes'
+import { MissedList } from './Missed'
 import s from './Stage.module.css'
 import { WhereAsk } from './WhereAsk'
 import { Actions, FileGlyph, Head, Pane, StateTile } from './parts'
@@ -63,8 +64,8 @@ function DocCard({ item }: { item: FileItem }) {
   )
 }
 
-/** Its sizes: as large as fits over the words, or none at all. With a question under them
-    (`asks`) everything moves closer before it goes (`snug`), and once more after (`close`), and at
+/** Its sizes: as large as fits over the words, or none at all. With a question under them,
+    or what didn't go (`asks`), everything moves closer before it goes (`snug`), and once more after (`close`), and at
     last the choice is small rows (`tight`); those at once in a short window (Mission 11 §9). */
 const SIZES = ['large', 'small', 'compact', 'smallest', 'none']
 const SIZES_ASKED = ['large', 'small', 'compact', 'smallest', 'snug', 'none', 'close', 'tight']
@@ -85,9 +86,10 @@ function SuccessHero({ p, r, open, asks }: { p: Session['payload']; r?: Transfer
   const short = useShort(SHORT_CARD)
   const hero = useRef<HTMLDivElement>(null)
   useRoom(hero, !asks ? SIZES : short ? SHORT_ASKED : SIZES_ASKED, nothingScrolls, everythingBeside, theBody)
-  const first = p.items[0]
+  // The one that both computers show; its picture once it's known to be more than a few pixels (Mission 12 §20)
+  const first = p.items.find((i) => i.name === r?.cover) ?? p.items[0]
   const image = first?.kind === 'file' && isImageName(first.name)
-  const path = image ? r?.firstPath : undefined
+  const path = image && r?.picture ? r.firstPath : undefined
   // Moved to another folder since, it's still the same picture
   const [from, setFrom] = useState(path)
   if (path !== from && !(from && world.previews[from])) setFrom(path)
@@ -165,6 +167,12 @@ function SuccessWords({ word, p, open, children }: { word: string; p: Session['p
   )
 }
 
+/** What there is of it: all, or only what went (Mission 12 §37) */
+const bytesOf = ({ payload, result, missed }: Session) => (missed && result ? result.bytes : payload.totalBytes)
+
+/** "Sent", or "Sent 25 of 27". (An empty folder went, and the only file didn't: no "Sent 0 of 1") */
+const counted = (word: string, missed?: Missed) => (missed && missed.of > missed.files ? `${word} ${missed.of - missed.files} of ${missed.of}` : word)
+
 /** "1.2 GB from Desk PC · saved in sam/Downloads". With a question under it it's one line
     whatever is chosen: only its words change, and nothing moves under the pointer. Where they're
     saved comes first: without room for both it's only that. */
@@ -175,7 +183,7 @@ function SavedLine({ session }: { session: Session }) {
   const { name } = usePeer(session.peer)
   const ask = session.putAway
   const at = session.result?.savedTo
-  const from = `${formatBytes(session.payload.totalBytes)} from ${name}`
+  const from = `${formatBytes(bytesOf(session))} from ${name}`
   if (!ask)
     return (
       <p className={s.successLine}>
@@ -227,12 +235,13 @@ export function DoneInView({ session }: { session: Session }) {
   const open = path ? () => dispatch({ type: 'openFile', path }) : undefined
   return (
     <Pane>
-      <SuccessHero key={session.id} p={p} r={r} open={open} asks={!!ask} />
-      <SuccessWords word="Received" p={p} open={open}>
+      <SuccessHero key={session.id} p={p} r={r} open={open} asks={!!ask || !!session.missed} />
+      <SuccessWords word={counted('Received', session.missed)} p={p} open={open}>
         <SavedLine session={session} />
       </SuccessWords>
+      {session.missed && <MissedList missed={session.missed} came line={!!ask} />}
       <DoneNotes result={r} said={copied?.said} />
-      {ask && <WhereAsk id={session.id} ask={ask} />}
+      {ask && <WhereAsk id={session.id} ask={ask} what={deliveredWhat(p)} />}
       <Actions>
         <ShowKey path={r?.revealPath ?? r?.savedTo} />
         <AnswerKey done={!!copied?.fresh} said="Copied" icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
@@ -254,12 +263,13 @@ export function DoneOutView({ session }: { session: Session }) {
   const r = session.result
   return (
     <Pane>
-      <SuccessHero key={session.id} p={p} r={r} />
-      <SuccessWords word="Sent" p={p}>
+      <SuccessHero key={session.id} p={p} r={r} asks={!!session.missed} />
+      <SuccessWords word={counted('Sent', session.missed)} p={p}>
         <p className={s.successLine}>
-          {formatBytes(p.totalBytes)} to {peer.name}
+          {formatBytes(bytesOf(session))} to {peer.name}
         </p>
       </SuccessWords>
+      {session.missed && <MissedList missed={session.missed} came={false} />}
       <DoneNotes result={r} />
       <Actions>
         <Key variant="ink" lit onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
@@ -289,26 +299,29 @@ export function DeclinedView({ session }: { session: Session }) {
   )
 }
 
-/** Either side: the transfer stopped (cancelled, disk full, damaged). The
-    sender can send the same items again without picking them again. */
+/** Either side: the transfer stopped (cancelled, disk full, damaged), or none of it went
+    (Mission 12 §37). The sender can send the same items again without picking them again. */
 export function FailedView({ session }: { session: Session }) {
   const { dispatch } = usePortal()
   const peer = usePeer(session.peer)
-  const again = session.canSendAgain && session.direction === 'out'
+  const out = session.direction === 'out'
+  const again = session.canSendAgain && out
+  const none = session.missed
   return (
     <Pane align="center">
       <StateTile tone={session.cancelled ? 'neutral' : 'danger'}>
-        <XIcon />
+        {none ? <WarningIcon /> : <XIcon />}
       </StateTile>
       <Head
         big
-        title={session.cancelledBy ? `Cancelled by ${session.cancelledBy}` : session.cancelled ? 'Cancelled' : 'Transfer stopped'}
+        title={none ? (out ? 'Nothing was sent' : 'Nothing arrived') : session.cancelledBy ? `Cancelled by ${session.cancelledBy}` : session.cancelled ? 'Cancelled' : 'Transfer stopped'}
         sub={(session.cancelledBy ? session.failure?.replace(`Cancelled by ${session.cancelledBy}. `, '') : session.failure) ?? 'Nothing was saved.'}
       />
+      {none && <MissedList missed={none} came={!out} said />}
       <Actions>
         {again && (
           <Key variant="ink" lit icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id: session.id })}>
-            Send again
+            {none ? 'Try again' : 'Send again'}
           </Key>
         )}
         <Key variant={again ? 'plain' : 'ink'} lit={!again} onClick={() => dispatch({ type: 'dismiss', id: session.id })}>

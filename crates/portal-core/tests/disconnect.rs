@@ -4,7 +4,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestNode, free_tcp_port, pair, start, start_in};
-use portal_core::events::Snapshot;
+use portal_core::events::{ReachState, Snapshot, WhyAway};
 
 fn the_peer(s: &Snapshot) -> &portal_core::events::PeerView {
     s.peers.first().expect("a paired device")
@@ -37,6 +37,10 @@ async fn disconnecting_cuts_the_link_keeps_the_pairing_and_nothing_reconnects() 
     let m = mac.wait_for("mac shows it's disconnected", |s| the_peer(s).disconnected && !the_peer(s).online).await;
     assert!(the_peer(&m).paired, "still paired");
     pc.wait_for("pc lost the link", |s| !the_peer(s).online).await;
+    // Its tile says what's known (Mission 12 §12), not that the Mac wasn't found
+    let why = |s: &Snapshot| the_peer(s).reach.as_ref().map(|r| (r.state, r.why));
+    let left = Some((ReachState::Unreachable, WhyAway::Disconnected));
+    pc.wait_for("that it was disconnected there", |s| why(s) == left).await;
     // The PC keeps trying (it doesn't know), and is turned away each time.
     stays_apart(&mut mac, 4).await;
     let p = pc.core.snapshot().await.unwrap();
@@ -47,6 +51,18 @@ async fn disconnecting_cuts_the_link_keeps_the_pairing_and_nothing_reconnects() 
         p.doctor.iter().map(|c| &c.title).collect::<Vec<_>>()
     );
     assert!(mac.drain_logs().iter().any(|l| l.contains("Disconnected from Desk PC")));
+    // Connect is pressed there: it's there at once, not "Not found" for five seconds first
+    mac.core.set_connected(&pc_id, true).await;
+    let pressed = std::time::Instant::now();
+    loop {
+        let now = pc.core.snapshot().await.unwrap();
+        if the_peer(&now).online {
+            break;
+        }
+        assert_eq!(why(&now), left, "{:?} after Connect", pressed.elapsed());
+        assert!(pressed.elapsed() < Duration::from_secs(3), "it doesn't come back");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]

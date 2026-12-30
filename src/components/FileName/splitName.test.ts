@@ -8,7 +8,8 @@ describe('a name that can be shortened in its middle', () => {
   })
   it('keeps the numbers of numbered ones apart', () => {
     expect(splitName('IMG_1789.HEIC')).toEqual(['IMG_178', '9.HEIC'])
-    expect(splitName('Scan of the contract (12).pdf')[1]).toBe(' (12).pdf')
+    expect(splitName('Scan of the contract (12).pdf')).toEqual(['Scan of the contract ', '(12).pdf'])
+    expect(splitName('Harbour at dusk.jpg')).toEqual(['Harbour at ', 'dusk.jpg'])
   })
   it('without a type, just its last letters; never more than half', () => {
     expect(splitName('Site photos')).toEqual(['Site p', 'hotos'])

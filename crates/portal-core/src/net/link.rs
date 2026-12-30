@@ -5,7 +5,8 @@
 //!
 //! Liveness: each side pings at least every second, whatever else it sends,
 //! and **any bytes read count as alive** (a 1 MiB frame takes over 3 s on a
-//! 300 KB/s link, so whole frames can't be the measure). Time the reader
+//! 300 KB/s link, so whole frames can't be the measure; nor can the encrypted
+//! records of 16 KB, on a poor network: `Ear`). Time the reader
 //! spends handing data to a full transfer queue (this computer's disk) never
 //! counts as silence.
 //!
@@ -23,10 +24,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufWriter, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufWriter, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
-use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::waits::{self, Waits};
 use crate::consts::ALPN;
@@ -36,6 +37,57 @@ use crate::proto::{
 };
 
 pub type LinkId = u64;
+
+/// An encrypted connection.
+pub type TlsStream = tokio_rustls::TlsStream<Ear>;
+
+/// The socket under the encryption: it counts every byte that arrives. What's decrypted comes a whole record at a
+/// time, and on a poor network one record can take longer than a computer may be silent (outage case 9b).
+pub struct Ear {
+    tcp: TcpStream,
+    got: Arc<AtomicU64>,
+}
+
+impl Ear {
+    fn on(tcp: TcpStream) -> Self {
+        Self { tcp, got: Default::default() }
+    }
+}
+
+impl AsyncRead for Ear {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = Pin::new(&mut self.tcp).poll_read(cx, buf);
+        self.got.fetch_add((buf.filled().len() - before) as u64, Ordering::Relaxed);
+        r
+    }
+}
+
+impl AsyncWrite for Ear {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_shutdown(cx)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[std::io::IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.tcp.is_write_vectored()
+    }
+}
 
 /// This long without a word closes a link something is under way on (Mission
 /// 11 §2.5). Long before that a second connection is tried beside it.
@@ -187,6 +239,8 @@ struct Inner {
     closed: watch::Sender<bool>,
     /// When any bytes last arrived from the peer (`now_us`).
     heard: AtomicU64,
+    /// …and the last thing that was whole (a record of the encryption): how late those are says how slow the network is.
+    whole: AtomicU64,
     /// How often something was expected when it last did, in µs.
     expected: AtomicU64,
     /// How late things usually are, and the pings still without an answer.
@@ -464,7 +518,8 @@ impl Inner {
         }
         // On an idle link it's the answer to a question that can be late
         let every = if idle { Duration::ZERO } else { self.ping_every() };
-        let before = self.heard.swap(now, Ordering::Relaxed);
+        self.heard.store(now, Ordering::Relaxed);
+        let before = self.whole.swap(now, Ordering::Relaxed);
         let from = if idle { self.asked_at.load(Ordering::Relaxed) } else { before };
         if idle && from <= before {
             return;
@@ -522,23 +577,23 @@ impl Inner {
     }
 }
 
-pub async fn accept_tls(tcp: TcpStream, config: Arc<rustls::ServerConfig>) -> crate::Result<TlsStream<TcpStream>> {
-    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, TlsAcceptor::from(config).accept(tcp))
+pub async fn accept_tls(tcp: TcpStream, config: Arc<rustls::ServerConfig>) -> crate::Result<TlsStream> {
+    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, TlsAcceptor::from(config).accept(Ear::on(tcp)))
         .await
         .map_err(|_| crate::Error::Protocol("TLS handshake timed out".into()))??;
     Ok(TlsStream::from(tls))
 }
 
-pub async fn connect_tls(tcp: TcpStream, config: Arc<rustls::ClientConfig>) -> crate::Result<TlsStream<TcpStream>> {
+pub async fn connect_tls(tcp: TcpStream, config: Arc<rustls::ClientConfig>) -> crate::Result<TlsStream> {
     let name = rustls::pki_types::ServerName::try_from(crate::tls::SERVER_NAME).expect("static name");
-    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, TlsConnector::from(config).connect(name, tcp))
+    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, TlsConnector::from(config).connect(name, Ear::on(tcp)))
         .await
         .map_err(|_| crate::Error::Protocol("TLS handshake timed out".into()))??;
     Ok(TlsStream::from(tls))
 }
 
-fn session_facts(stream: &TlsStream<TcpStream>) -> crate::Result<(Fingerprint, [u8; 32], SocketAddr, SocketAddr)> {
-    let (tcp, common): (&TcpStream, &rustls::CommonState) = match stream {
+fn session_facts(stream: &TlsStream) -> crate::Result<(Fingerprint, [u8; 32], SocketAddr, SocketAddr)> {
+    let (Ear { tcp, .. }, common): (&Ear, &rustls::CommonState) = match stream {
         TlsStream::Client(s) => (s.get_ref().0, s.get_ref().1),
         TlsStream::Server(s) => (s.get_ref().0, s.get_ref().1),
     };
@@ -562,7 +617,7 @@ fn link_name(exporter: &[u8; 32]) -> LinkName {
 }
 
 /// The key the peer presented in this TLS session.
-pub fn peer_fingerprint(stream: &TlsStream<TcpStream>) -> Option<Fingerprint> {
+pub fn peer_fingerprint(stream: &TlsStream) -> Option<Fingerprint> {
     let common: &rustls::CommonState = match stream {
         TlsStream::Client(s) => s.get_ref().1,
         TlsStream::Server(s) => s.get_ref().1,
@@ -571,7 +626,7 @@ pub fn peer_fingerprint(stream: &TlsStream<TcpStream>) -> Option<Fingerprint> {
 }
 
 /// Answers the peer's hello with an error instead of ours, and hangs up.
-pub async fn refuse(stream: TlsStream<TcpStream>, code: ErrorCode, msg: &str) {
+pub async fn refuse(stream: TlsStream, code: ErrorCode, msg: &str) {
     let (_rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::new(wr);
     let _ = proto::write_frame(&mut wr, &Frame::Control(Msg::Error { code, msg: msg.to_owned() })).await;
@@ -585,7 +640,7 @@ fn both_can(mine: &[String], theirs: &[String], what: &str) -> bool {
 
 /// Exchanges hellos and starts the link's reader and writer tasks.
 pub async fn handshake(
-    stream: TlsStream<TcpStream>,
+    stream: TlsStream,
     dialer: bool,
     mut mine: Hello,
     events: mpsc::Sender<LinkEvent>,
@@ -593,6 +648,7 @@ pub async fn handshake(
     let (peer_fp, exporter, remote, local) = session_facts(&stream)?;
     let my_proto = mine.proto;
     let my_can = mine.can.clone();
+    let ear = stream.get_ref().0.got.clone();
     let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::with_capacity(256 * 1024, wr);
 
@@ -657,6 +713,7 @@ pub async fn handshake(
         sink: Mutex::default(),
         closed: closed_tx,
         heard: AtomicU64::new(now_us()),
+        whole: AtomicU64::new(now_us()),
         expected: AtomicU64::new(0),
         waits: Default::default(),
         watched: AtomicU64::new(now_us()),
@@ -683,7 +740,7 @@ pub async fn handshake(
         drop(gone);
     });
     tokio::spawn(keep_alive(inner.clone(), closed_rx.clone()));
-    let rd = Heard { inner: rd, link: inner.clone() };
+    let rd = Heard { inner: rd, known: ear.load(Ordering::Relaxed), ear, link: inner.clone() };
     let reading = read_loop(rd, inner.clone(), events, closed_rx);
     tokio::spawn(async move {
         reading.await;
@@ -692,9 +749,12 @@ pub async fn handshake(
     Ok(Link { inner })
 }
 
-/// The read half, marking `heard` whenever any bytes arrive.
+/// The read half, marking `heard` whenever any bytes arrive, also those of a record that isn't whole yet.
 struct Heard {
-    inner: tokio::io::ReadHalf<TlsStream<TcpStream>>,
+    inner: tokio::io::ReadHalf<TlsStream>,
+    /// All that has arrived at the socket, and how much of it is known here.
+    ear: Arc<AtomicU64>,
+    known: u64,
     link: Arc<Inner>,
 }
 
@@ -703,8 +763,13 @@ impl AsyncRead for Heard {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.inner).poll_read(cx, buf);
         let got = buf.filled().len() - before;
-        if matches!(r, Poll::Ready(Ok(()))) && got > 0 {
+        let all = self.ear.load(Ordering::Relaxed);
+        let more = std::mem::replace(&mut self.known, all) != all;
+        if got > 0 {
             self.link.heard_now(got as u64);
+        } else if more {
+            // (a sign of life, and no more than that: the network is as slow as it is)
+            self.link.heard.store(now_us(), Ordering::Relaxed);
         }
         r
     }
@@ -774,7 +839,7 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
 }
 
 type Reader = Heard;
-type Writer = BufWriter<tokio::io::WriteHalf<TlsStream<TcpStream>>>;
+type Writer = BufWriter<tokio::io::WriteHalf<TlsStream>>;
 
 async fn write_loop(
     mut wr: Writer,
@@ -854,7 +919,9 @@ async fn read_loop(
     async fn deliver<T>(inner: &Inner, to: &mpsc::Sender<T>, item: T) -> bool {
         inner.delivering.store(true, Ordering::Relaxed);
         let ok = to.send(item).await.is_ok();
-        inner.heard.store(now_us(), Ordering::Relaxed);
+        let now = now_us();
+        inner.heard.store(now, Ordering::Relaxed);
+        inner.whole.store(now, Ordering::Relaxed);
         inner.delivering.store(false, Ordering::Relaxed);
         ok
     }

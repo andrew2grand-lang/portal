@@ -14,6 +14,7 @@ const world = (over: Partial<World> = {}): World =>
   ({ ready: true, firstRun: 'done', panel: null, peers: [{ id: 'b', name: 'Desk PC', paired: true, status: 'connected', yours: true }], sessions: [], queue: [], ownerSkipped: [], pairing: null, notes: [], settings: { pairingLocked: false }, ...over }) as unknown as World
 const offer = { id: 't1', peer: 'b', direction: 'in', phase: 'offer' } as unknown as Session
 const stopped = { id: 't2', peer: 'b', direction: 'out', phase: 'failed' } as unknown as Session
+const sent = { id: 't4', peer: 'b', direction: 'out', phase: 'done' } as unknown as Session
 const arrived = { id: 't3', peer: 'b', direction: 'in', phase: 'done' } as unknown as Session
 
 describe('one at a time', () => {
@@ -33,6 +34,17 @@ describe('one at a time', () => {
     const list = [note(1, 'clipboard'), note(2, 'setting'), note(3, 'send')]
     expect(ids(putNote(list, note(4, 'clipboard'), true))).toEqual([4, 2, 3])
     expect(ids(putNote(list, note(4, 'setting'), true))).toEqual([1, 4, 3])
+  })
+  // (Mission 12, item 33: good news is a note too now)
+  it('good news holds nothing up and never comes late: anything else takes its place', () => {
+    const question = note(1, 'clipboard', { keys: [PUT] })
+    const copied = putNote([question], note(2, 'said'))
+    expect(ids(copied)).toEqual([2, 1])
+    expect(ids(putNote(copied, note(3, 'shelf')))).toEqual([3, 1])
+    expect(ids(putNote([note(2, 'said')], note(3, 'wants_to_pair'), true))).toEqual([3])
+    expect(ids(putNote(copied, note(4, 'said')))).toEqual([4, 1])
+    // …and what came by itself waits behind a question, never in front of it
+    expect(ids(putNote([question], note(5, 'said'), true))).toEqual([1, 5])
   })
   it('what it was about is done again: it goes', () => {
     expect(ids(closeKind([note(1, 'clipboard'), note(2, 'setting')], 'clipboard'))).toEqual([2])
@@ -83,6 +95,31 @@ describe('what the screen says already', () => {
     expect(says('arrived', { sessions: [arrived] })).toBe(true)
     expect(says('arrived', { sessions: [arrived], panel: 'history' })).toBe(false)
   })
+  // The review of the whole: that a send had failed was said nowhere while somebody was in Settings
+  it('how a transfer ended: its own screen, whatever it was; on every other page it’s a note', () => {
+    for (const phase of ['failed', 'declined', 'blocked', 'paused', 'transfer'] as const) {
+      const sessions = [{ ...stopped, phase } as Session]
+      expect(says('stopped', { sessions }), phase).toBe(true)
+      for (const panel of ['settings', 'clipboard', 'shelf', 'history'] as const) expect(says('stopped', { sessions, panel }), `${phase}, ${panel}`).toBe(false)
+    }
+    expect(says('stopped', { sessions: [arrived] })).toBe(false)
+  })
+  it('…and it goes with that transfer: sent again, or put away', () => {
+    const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }
+    const seen = askedStill(askedStill([note(1, 'stopped')], none), { ...none, stopped: true })
+    expect(ids(seen)).toEqual([1])
+    expect(ids(askedStill(seen, none))).toEqual([])
+  })
+  it('that a send is complete: its screen says it, and while its bar still fills it’s about to; no other page does', () => {
+    for (const phase of ['done', 'transferring']) expect(says('sent', { sessions: [{ ...sent, phase } as Session] }), phase).toBe(true)
+    for (const panel of ['settings', 'clipboard', 'shelf', 'history'] as const) expect(says('sent', { sessions: [sent], panel }), panel).toBe(false)
+    expect(says('sent', { sessions: [arrived] })).toBe(false)
+  })
+  it('the note about it goes with the send', () => {
+    const seen = askedStill([note(1, 'sent')], { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: true, stopped: false })
+    expect(ids(seen)).toEqual([1])
+    expect(ids(askedStill(seen, { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }))).toEqual([])
+  })
   it('“Pairing is locked” stands above the stage, but not in Settings', () => {
     const settings = { pairingLocked: true } as World['settings']
     expect(says('pairing_locked', { settings })).toBe(true)
@@ -99,7 +136,7 @@ describe('what the screen says already', () => {
 })
 
 describe('a question that was answered elsewhere', () => {
-  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false }
+  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false, stopped: false }
   it('goes once the core doesn’t have it any more, not before it has said so', () => {
     const list = [note(1, 'wants_to_send'), note(2, 'setting')]
     // The note can be quicker than the news it's about

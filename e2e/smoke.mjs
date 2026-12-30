@@ -36,7 +36,7 @@ import { shelf } from './walk/shelf.mjs'
 import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
 import { firstDelivery, many, takenAndGone } from './walk/where.mjs'
-import { appearing, losing, quitting, remembered, tray } from './walk/window.mjs'
+import { appearing, closing, losing, quitting, remembered, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/smoke.mjs runs only on GitHub Actions (it changes Ithmo’s settings, the clipboard and Open at login)')
@@ -55,10 +55,11 @@ const parts = {
   ...{ sendList, sending, turnedDown, adding, listed, finishing },
   // (nothing may have arrived before `firstDelivery`)
   ...{ firstDelivery, receiving, many, takenAndGone, away },
+  // (`history` takes off what `recent` has sent: on its own it finds nothing)
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu, popup },
   ...{ meeting, help, details, report, knocking, settings, stranger, several },
-  ...{ parting, crashing, ignoring, remembered, losing, versions, goodbye, quitting },
+  ...{ parting, crashing, ignoring, remembered, closing, losing, versions, goodbye, quitting },
 }
 
 async function walk(t) {
@@ -76,6 +77,8 @@ async function walk(t) {
       broken.push(`“${name}” ended early: ${e.stack}`)
       console.log(`✗ ended early: ${e.message}`)
       await t.picture(`${name} ended early`)
+      // (nobody goes on typing in the other program: it once typed into Ithmo in every part after this one)
+      for (const desk of t.desks ?? []) await desk.close().catch(() => {})
     }
   }
 }

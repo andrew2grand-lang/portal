@@ -51,11 +51,62 @@ pub struct NextUp {
     /// It couldn't join a send that was under way: it goes on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
+    /// Sent to several computers in one go: the same round as with the others (`say_sent`).
+    #[serde(skip)]
+    pub round: Option<TransferId>,
+    /// Which of what was picked each of the `paths` was, once some of it was
+    /// taken off (Mission 12 §17); until then it's its place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<u32>,
+    /// Which of the `paths` are folders: the drive is asked once, when they're added, and not each time the window is
+    /// drawn (it may be asleep, or a network's).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<bool>,
+}
+
+/// A number for one thing that was added, the same for as long as it's here (`proto::AddedThing`).
+const PLACES: u32 = 20;
+
+fn folders(paths: &[PathBuf]) -> Vec<bool> {
+    paths.iter().map(|p| p.is_dir()).collect()
 }
 
 impl NextUp {
     pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
-        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false }
+        let folders = folders(&paths);
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false, round: None, places: Vec::new(), folders }
+    }
+
+    /// The same, with these paths.
+    pub fn with(self, paths: Vec<PathBuf>) -> Self {
+        Self { folders: folders(&paths), paths, ..self }
+    }
+
+    /// Each thing, by its number.
+    pub fn things(&self) -> impl Iterator<Item = (u64, &PathBuf)> {
+        let place = |i: usize| self.places.get(i).map_or(i as u64, |p| u64::from(*p));
+        self.paths.iter().enumerate().map(move |(i, path)| ((self.id.0 << PLACES) | place(i), path))
+    }
+
+    /// Without these: how many that were.
+    pub fn take_off(&mut self, those: &dyn Fn(u64) -> bool) -> usize {
+        let before = self.paths.len();
+        let folder = |i: usize| self.folders.get(i).copied().unwrap_or(false);
+        let left: Vec<(u32, (PathBuf, bool))> = self
+            .things()
+            .enumerate()
+            .filter(|(_, (thing, _))| !those(*thing))
+            .map(|(i, (thing, path))| ((thing & ((1 << PLACES) - 1)) as u32, (path.clone(), folder(i))))
+            .collect();
+        if left.len() < before {
+            (self.places, (self.paths, self.folders)) = left.into_iter().unzip();
+        }
+        before - self.paths.len()
+    }
+
+    /// Whose thing that is.
+    pub fn of(thing: u64) -> NextId {
+        NextId(thing >> PLACES)
     }
 }
 
@@ -128,6 +179,9 @@ impl Node {
                 self.next_id += 1;
                 n.id = NextId(self.next_id);
             }
+            if n.folders.len() != n.paths.len() {
+                n.folders = folders(&n.paths); // (saved by an older version)
+            }
             if n.crashes < 2 { self.next.items.push(n) } else { again.push(n) }
         }
         for n in again {
@@ -170,7 +224,7 @@ impl Node {
     }
 
     /// Files for a busy device: they go next, or join what goes there already.
-    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>) {
+    pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>, round: Option<TransferId>) {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
         let text = match self.active_with(&peer) {
@@ -178,7 +232,7 @@ impl Node {
             _ => format!("Next for {name}: it starts when the current transfer finishes"),
         };
         let n = NextUp::new(NextId(self.next_id), peer.clone(), paths, self.queue_clock());
-        self.next.items.push(n);
+        self.next.items.push(NextUp { round, ..n });
         self.say("next", text, None, None);
         self.next_changed(&peer);
     }
@@ -228,7 +282,9 @@ impl Node {
     pub(super) fn tell_next_on_link(&mut self, peer: &DeviceId) {
         self.tell_next_inner(peer, true);
         self.waiting_changed(peer);
+        self.tell_added(peer);
         self.tell_more(peer);
+        self.tell_taken_off(peer);
     }
 
     fn tell_next_inner(&mut self, peer: &DeviceId, force: bool) {
@@ -359,10 +415,31 @@ impl Node {
                         .iter()
                         .map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
                         .collect(),
-                    folders: n.paths.iter().filter(|p| p.is_dir()).count() as u64,
+                    folders: n.folders.iter().filter(|folder| **folder).count() as u64,
                     waiting_for_paused: busy.is_some_and(|t| t.phase == TransferPhase::Paused),
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The drive is asked once: it may be asleep, or a network's, and the window is drawn all the time.
+    #[test]
+    fn which_are_folders_is_known_from_when_they_were_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let [a, trip, b] = ["a.txt", "Trip", "b.txt"].map(|n| dir.path().join(n));
+        std::fs::create_dir(&trip).unwrap();
+        [&a, &b].iter().for_each(|f| std::fs::write(f, "x").unwrap());
+        let mut n = NextUp::new(NextId(7), DeviceId::random(), vec![a.clone(), trip.clone(), b.clone()], 1);
+        std::fs::remove_dir(&trip).unwrap();
+        assert_eq!(n.folders, [false, true, false]);
+        let first = n.things().next().unwrap().0;
+        assert_eq!(n.take_off(&|thing| thing == first), 1);
+        assert_eq!((&n.paths, &n.folders, &n.places), (&vec![trip, b], &vec![true, false], &vec![1, 2]));
+        assert_eq!(n.with(vec![a]).folders, [false]);
     }
 }

@@ -5,7 +5,7 @@
 import { FilePlusIcon, FolderPlusIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
-import { targets } from '../../engine/views'
+import { shownTargets } from '../../engine/views'
 import { AddMenu } from './AddMenu'
 import t from './Transfer.module.css'
 
@@ -14,7 +14,7 @@ const LABEL = 'Add to this send'
 /** `several`: there's more than one under way, and what's added goes to the chosen computers, whatever goes there now */
 export function AddRow({ disabled, several }: { disabled?: boolean; several?: boolean }) {
   const { world, dispatch } = usePortal()
-  const { to, busy } = targets(world)
+  const { to, busy } = shownTargets(world)
   const all = [...to, ...busy]
   const label = !several || !all.length ? LABEL : `Send more to ${all.length > 1 ? `${all.length} computers` : all[0].name}`
   // (a name can be longer than the row)

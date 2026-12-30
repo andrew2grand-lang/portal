@@ -1,8 +1,11 @@
 /* The window's own three buttons (brief §12.4), after every way the window can appear: each one is
    pressed, and the system is asked what became of the window. On Windows they're the page's; on a
    Mac the real traffic lights, pressed from outside. */
-import { mac, win } from '../lib/app.mjs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { folders, mac, win } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
+import { arrived, MB, moving } from './common.mjs'
 
 const LIGHTS = { Minimise: ['AXMinimizeButton'], Maximise: ['AXFullScreenButton', 'AXZoomButton'], Close: ['AXCloseButton'] }
 
@@ -232,28 +235,116 @@ export async function remembered(t) {
   await t.home()
 }
 
-/** Quit, with something typed on the Shelf that isn't kept: wherever it's pressed, it asks first
-    (src-tauri/src/quit.rs) */
+/** Quit, and the end of the session (Windows or the Mac shuts down, restarts, logs out), while something is
+    being sent: the other computer hears that Ithmo is closed there, instead of a connection that breaks; and
+    after the next start the rest goes by itself (Mission 12, item 5) */
+export async function closing(t) {
+  const { system, check, studio, files, page } = t
+  if (!system.tray) return
+  const film = files.file('film for the evening.mov', 40 * MB)
+  const closes = (end) => async () => {
+    const id = await moving(t, studio, film)
+    studio.now()
+    await t.endAndStart(async () => {
+      await end()
+      // (a connection that breaks is "reconnecting" there)
+      await studio.event('transfer', (x) => x.id === id && x.shown && x.shown !== 'moving', 5000).then(({ shown }) => {
+        if (shown !== 'closed') throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
+      })
+    })
+    studio.line.rate = Infinity
+    await arrived(studio, id, [film])
+    await until('it says Sent', () => page.on('Sent'))
+    await t.home()
+  }
+  await check('Quit beside the clock during a send: the other computer reads that it’s closed there, and the rest goes by itself later', closes(() => system.tray('Quit Ithmo')))
+  await check('The session ends during a send: the same, and Ithmo holds nothing up', closes(async () => {
+    const took = await system.endsSession()
+    if (took > 1000) throw new Error(`Windows waited ${took} ms for it`)
+  }))
+  await until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
+}
+
+/** What's typed on the Shelf and isn't kept yet, however Ithmo ends (Mission 12, item 27): it's there again; only a
+    private note isn't on this computer, and there Quit asks first, wherever it's pressed (src-tauri/src/quit.rs) */
 export async function losing(t) {
   const { page, system, check, ledger } = t
-  if (!system.tray) return
-  const words = 'Door code for Sunday'
   const inBox = () => page.exec('return document.querySelector("textarea")?.value ?? null')
+  const box = { name: 'Text to keep', role: 'field', place: 'Shelf' }
+  const lock = { name: 'Private', place: 'Shelf' }
+  const types = async (words) => {
+    await t.go('Shelf', 'Shelf')
+    await page.fill(box, words, 'what’s typed is there', async () => (await inBox()) === words)
+  }
+  const comesBack = async (words) => {
+    await t.go('Shelf', 'Shelf')
+    await until('what was typed is in the box again', async () => (await inBox()) === words, 5000).catch(async (e) => {
+      throw new Error(`${e.message}: it has ${JSON.stringify(await inBox())}`)
+    })
+  }
+  const lines = 'Flat viewing, Saturday\n\n10.30 at the corner of Example Road.\nBring: passport'
+  await check('Ended by force while something is typed: started again, it’s in the box, line breaks and all', async () => {
+    await types(lines)
+    await sleep(500)
+    await t.crash()
+    await comesBack(lines)
+  })
+  // (at once: the Shelf's file may not be on the drive yet, and until it is the draft still has the text)
+  await check('Kept on the Shelf, and ended by force at that moment: it’s on the Shelf or in the box, never gone, and never twice', async () => {
+    await page.press({ name: 'Add', place: 'Shelf' }, 'it’s kept, and the box is empty', async () => (await inBox()) === '')
+    await t.crash()
+    await t.go('Shelf', 'Shelf')
+    await sleep(1000)
+    const there = (await page.snap()).shelf.filter((i) => i.preview?.startsWith('Flat viewing, Saturday'))
+    const again = await inBox()
+    if (there.length + (again ? 1 : 0) !== 1 || (again && again !== lines)) throw new Error(`it’s on the Shelf ${there.length} times, and the box has “${again}”`)
+    if (again) await types('')
+    else await page.invoke('portal_shelf_remove', { ids: [there[0].id] })
+  })
+  if (!system.tray) return t.home()
+  await check('Quit with a note that isn’t private: nothing is asked, and it’s there again', async () => {
+    await types('Milk, eggs')
+    // (at once: what was typed last is written before Ithmo ends)
+    await t.quitAndStart()
+    await comesBack('Milk, eggs')
+    // Emptied by hand: gone for good (the next start of this part looks)
+    await types('')
+  })
+
+  const words = 'violet-harbour-83'
   const its = (name) => ({ name, place: '“Quit Ithmo?”' })
-  const asks = () => until('it asks before it quits', async () => (await t.shown()) && (await page.has(its('Quit anyway'))) && page.says('That loses the note you typed on the Shelf.'), 5000)
+  const asks = () => until('it asks before it quits', async () => (await t.shown()) && (await page.has(its('Quit anyway'))) && page.says('That loses the private note you typed on the Shelf.'), 5000)
   const stays = async () => {
     await page.key('Escape')
     await until('Esc closes the question', async () => !(await page.has(its('Quit anyway'))))
     await sleep(500)
     if (!t.running()) throw new Error('it quit all the same')
   }
-  await t.go('Shelf', 'Shelf')
-  await page.fill({ name: 'Text to keep', role: 'field', place: 'Shelf' }, words, 'what’s typed is there', async () => (await inBox()) === words)
-  await check('Quit beside the clock, with a note that isn’t kept and the window closed: it asks first; Open the Shelf', async () => {
+  const closes = () => page.press(lock, 'the lock is closed', async () => (await page.find(lock)).on === true)
+  const sealed = join(folders.data, 'draft.sealed')
+  const nowhere = () => {
+    const holds = [folders.data, folders.page].flatMap((dir) => filesWith(dir, words))
+    if (holds.length) throw new Error(`it’s in ${holds.join(', ')}`)
+    if (existsSync(sealed)) throw new Error('something typed is written down')
+  }
+  await check('Typed first, and locked then: what was written down of it is gone', async () => {
+    await types(words)
+    await until('it’s written down as long as it isn’t private', () => existsSync(sealed), 3000)
+    await closes()
+    await until('nothing is written down any more', () => !existsSync(sealed), 3000)
+    nowhere()
+  })
+  if (!(await page.find(lock)).on) await closes()
+  await types(words)
+  await check('A private note that’s typed: no file of Ithmo’s holds a word of it', async () => {
+    await sleep(1000)
+    nowhere()
+  })
+  await check('Quit beside the clock, with a private note that isn’t kept and the window closed: it asks first; Go back', async () => {
     await closeWindow(t)
     await system.tray('Quit Ithmo')
     await asks()
-    await page.press(its('Open the Shelf'), 'the note is there', async () => (await page.on('Shelf')) && (await inBox()) === words)
+    await page.press(its('Go back'), 'the note is there', async () => (await page.on('Shelf')) && (await inBox()) === words)
   })
   if (mac) {
     await check('⌘Q asks, too', async () => {
@@ -267,7 +358,7 @@ export async function losing(t) {
       await stays()
     })
   }
-  await check('Quit anyway ends it; started again, the box is empty', async () => {
+  await check('Quit anyway ends it; started again, nothing of the private note is there, nor of the one that was emptied', async () => {
     await t.endAndStart(async () => {
       await system.tray('Quit Ithmo')
       await asks()
@@ -278,10 +369,25 @@ export async function losing(t) {
       ledger.checked(key, 'Ithmo ends')
     })
     await t.go('Shelf', 'Shelf')
+    await sleep(1000)
     if (await inBox()) throw new Error(`the box has “${await inBox()}”`)
   })
   await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
   await t.home()
+}
+
+/** Which files under this folder have these words in them? (Those that somebody holds open can't be read) */
+function filesWith(dir, words) {
+  const looks = [Buffer.from(words), Buffer.from(words, 'utf16le')]
+  const all = existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }) : []
+  return all.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).filter((path) => {
+    try {
+      const has = readFileSync(path)
+      return looks.some((l) => has.includes(l))
+    } catch {
+      return false
+    }
+  })
 }
 
 /** The last thing of all: only this ends it (after × it goes on beside the clock) */

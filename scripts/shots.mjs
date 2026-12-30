@@ -83,7 +83,7 @@ const cases = [
   ['home-six', 'online&devices=6'],
   // Mission 09 §2: the welcome's Change sheet
   ['first-run-change', 'first-run', press('Change')],
-  // Mission 09 §4: everyone asleep or off, empty and with a file waiting
+  // Mission 09 §4: nobody there, empty and with a file waiting
   ['waiting-one', 'offline'],
   ['waiting-two', 'offline&devices=2&away=1'],
   ['waiting-ready', 'offline&devices=2&away=1', steps(press('Add files'), async (p) => p.waitForTimeout(1500))],
@@ -115,7 +115,7 @@ const cases = [
   ].map(([name, query, wait]) => [name, query, steps(press('Add files'), async (p) => p.waitForTimeout(wait))]),
   // Mission 11 §3 (ref 02): the one Sending screen with a real load, its list opened, Cancel's question
   ['sending-many', 'sending&items=427&done=58'],
-  ['sending-many-open', 'sending&items=427&done=54', press('Show all')],
+  ['sending-many-open', 'sending&items=427&done=54&still=1', press('Show all')],
   ['sending-one', 'sending&items=1&done=4'],
   ['added-many', 'added&items=427&done=52'],
   ['reconnecting-many', 'reconnecting&items=427&done=57'],
@@ -169,8 +169,8 @@ const cases = [
   // Details: the bar at the bottom of the window (decision 474)
   ['details', 'online', press('Details')],
   // Report a problem (§11.2), from the ⓘ beside a speed, and saved
-  ['report', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'))],
-  ['report-saved', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'), press('Save report'))],
+  ['report', 'sending&still=1', steps(press('About this speed'), press('Report it'))],
+  ['report-saved', 'sending&still=1', steps(press('About this speed'), press('Report it'), press('Save report'))],
   [
     'add',
     'online&devices=2',
@@ -186,7 +186,7 @@ const cases = [
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   // The owner's round: History is the link beside Details, at every size
   ['history', 'online', steps(press('History'))],
-  ['history-cleared', 'online', steps(press('History'), press('Clear all'))],
+  ['history-clear-red', 'online', steps(press('History'), press('Clear all'))],
   // The owner's success screen (option A), received and sent
   ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
   ['done-out-photo', 'done-out&got=photo'],
@@ -195,7 +195,7 @@ const cases = [
   ['done-many-together', 'done-many&put=together'],
   ['done-first', 'done-first'],
   ['done-out-three', 'done-out&got=three'],
-  ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],
+  ['history-empty', 'online&history=0', press('History')],
   ['send-with', 'online&devices=3&staged=1', async (p) => p.waitForTimeout(1500)],
   ['send-with-one', 'online&staged=1', async (p) => p.waitForTimeout(1500)],
   // The owner's round (board 4): right-click a row
@@ -212,13 +212,15 @@ const cases = [
   ['shelf-lines', 'online&shelf=1', steps(press('Shelf'), write(NOTE))],
   ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), tooLong)],
   ['shelf-as-a-file', 'online&shelf=1&still=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Send as a file'))],
-  ['quit-asks', 'online&shelf=1', steps(press('Shelf'), write(NOTE), (p) => p.evaluate(() => window.__mock.quits()), (p) => p.waitForTimeout(400))],
+  ['quit-asks', 'online&shelf=1', steps(press('Shelf'), press('Private'), write(NOTE), (p) => p.evaluate(() => window.__mock.quits()), (p) => p.waitForTimeout(400))],
   ['shelf-page', 'online&shelf=1', steps(press('Shelf'), press('Open as a page'))],
   ['shelf-page-written', 'online&shelf=1', steps(press('Shelf'), write(NOTE), press('Open as a page'))],
   ['shelf-page-private', 'online&shelf=1', steps(press('Shelf'), press('Private'), write('hunter2 is the password'), press('Open as a page'))],
   ['shelf-page-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Open as a page'), tooLong)],
   ['shelf-item', 'online&shelf=long', steps(press('Shelf'), press('Open this item'))],
-  ['shelf-item-asks', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
+  // (Mission 12, item 26: something to undo and to save; made small with that, its row says so)
+  ['shelf-item-changed', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), (p) => p.keyboard.type(' and the tide table'))],
+  ['shelf-item-unsaved', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
     await p.keyboard.type(' and the tide table')
     await p.keyboard.press('Escape')
     await p.waitForTimeout(400)
@@ -234,7 +236,7 @@ const cases = [
     })
     await p.getByText('This was changed on another computer.').waitFor({ timeout: 3000 })
   })],
-  ['restart-asks', 'online&shelf=1&update=ready', steps(press('Shelf'), write(NOTE), press('Settings'), press('Restart Ithmo to update'))],
+  ['restart-asks', 'online&shelf=1&update=ready', steps(press('Shelf'), press('Private'), write(NOTE), press('Settings'), press('Restart Ithmo to update'))],
   // Mission 08 §4.7, §6.3: the Clipboard ⋯; files dropped with nothing paired
   ['clipboard-more', 'online', steps(press('Clipboard'), async (p) => {
     await p.getByRole('button', { name: 'More clipboard options' }).click()
@@ -262,8 +264,8 @@ const cases = [
   ['speed', 'sending&still=1', press('About this speed')],
   // Ithmo's pop-up over the desktop (Mission 11 §7.1, ref 11): every message, small and open; the longest
   // ones; and one where it stands, above somebody's page
-  ['popup', 'popup&view=popup&msg=all', null, [820, 1660]],
-  ['popup-long', 'popup&view=popup&msg=long', null, [820, 880]],
+  ['popup', 'popup&view=popup&msg=all', null, [820, 2340]],
+  ['popup-long', 'popup&view=popup&msg=long', null, [820, 980]],
   ['popup-small', 'popup&view=popup&msg=not_shared&still=1', null, [560, 170]],
   ['popup-open', 'popup&view=popup&msg=arrived&still=1&open=1', null, [560, 170]],
 ]
@@ -271,7 +273,7 @@ const cases = [
 /** The screens that fill the window: a list, a grid, a picture, a page */
 const FILLING = [
   'ready-six', 'ready-many', 'sending-many', 'sending-many-open', 'added-many', 'reconnecting-many', 'paused-many', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
-  'shelf-board', 'shelf-lines', 'shelf-page-written', 'shelf-item-asks', 'shelf-item-private', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
+  'shelf-board', 'shelf-lines', 'shelf-page-written', 'shelf-item-changed', 'shelf-item-private', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
 ]
 /** Thin edges: a file card's, a tile's, a page's */
 const EDGES = [

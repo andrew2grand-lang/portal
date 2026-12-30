@@ -243,6 +243,55 @@ pub fn window_answers(class: &str, title: &str, pid: u32, within: std::time::Dur
     }
 }
 
+/// A plain message of the system's own, for a program that has no window yet and won't get one. Comes back
+/// once somebody has read it.
+///
+/// It stands above every other window. A program that has waited for a while isn't let to the front any more:
+/// its message lay behind what was open, with only a mark on the taskbar, and `MB_TOPMOST` changed nothing
+/// (both seen on GitHub's Windows). A window that's there already may be put above the others, though, as in
+/// `raise_without_focus`.
+pub fn say(title: &str, words: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+    let (title, words) = (windows::core::HSTRING::from(title), windows::core::HSTRING::from(words));
+    let its_title = title.clone();
+    let _ = std::thread::Builder::new().name("ithmo-message".into()).spawn(move || {
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if keep_our_message_above(&its_title) {
+                return;
+            }
+        }
+    });
+    // SAFETY: two texts that live until it's closed, and no window it belongs to.
+    unsafe { MessageBoxW(None, &words, &title, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND) };
+}
+
+/// This program's own message with this title: from now on above all ordinary windows. False: it isn't on
+/// screen yet. (Looked up by the name of its kind and its title; one of another program's is passed over.)
+fn keep_our_message_above(title: &windows::core::HSTRING) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SetWindowPos,
+    };
+    let kind = windows::core::HSTRING::from("#32770");
+    let mut after = None;
+    // SAFETY: plain Win32 calls; only a window of this very program is changed.
+    unsafe {
+        // (never without end: one that goes while this looks can send it back to the beginning)
+        for _ in 0..200 {
+            let Ok(hwnd) = FindWindowExW(None, after, &kind, title) else { break };
+            let mut whose = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut whose));
+            if whose == std::process::id() && IsWindowVisible(hwnd).as_bool() {
+                let still = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                return SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, still).is_ok();
+            }
+            after = Some(hwnd);
+        }
+    }
+    false
+}
+
 /// Brings a window that's shown already in front of the others without
 /// activating it (Mission 08 §2.4): whatever the person is typing in keeps the
 /// keyboard. A hidden one is shown by the window's owner (`tao`), never here:

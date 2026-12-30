@@ -152,8 +152,8 @@ const CASES = [
   // What Received asks (§4.5, §8.2): one screen all along, whatever is pressed; its lists in a card
   ['done-many', 'done-many&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
-    await t.change('together', () => pick('Keep them together'), { stays: true })
-    await t.change('and loose again', () => pick('Leave them loose'), { stays: true })
+    await t.change('loose', () => pick('Leave them loose'), { stays: true })
+    await t.change('and together again', () => pick('Keep them together'), { stays: true })
   }],
   ['done-first', 'done-first&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
@@ -161,6 +161,15 @@ const CASES = [
     await t.change('a new one each time', () => pick('New folder each time'), { stays: true })
   }],
   ['left-out', 'done-in&devices=2', (t) => openClose(t, { kind: 'sheet', name: 'left-out' }, () => key(t.page, 'Show the 2 items left out').click())],
+  // Files come from the cloud first, and then they're sent (Mission 12 §36): one screen, nothing moves; the same there
+  ['cloud-then-send', 'from-cloud&still=1&devices=2', async (t) => {
+    const all = { place: 'icloud', files: 27, of: 27, bytes: 58_800_000, total: 58_800_000, added: false }
+    await t.change('they’re here, and the send begins', () => t.mock('set', { fromCloud: { ...all, over: true } }), { stays: true, mayMove: ['keys'] })
+    await t.change('it goes', () => t.mock('set', { bytes: 20_000_000 }), { stays: true })
+  }],
+  ['cloud-then-receive', 'from-cloud-in&still=1&devices=2', async (t) => {
+    await t.change('they come', () => t.mock('set', { fromCloud: null, bytes: 2_000_000 }), { stays: true, mayMove: ['keys', 'meter'] })
+  }],
   ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
   ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
   ['details', 'sending&long=1&devices=2', (t) => tabs(t, 'Details', 'Details')],
@@ -255,13 +264,13 @@ const CASES = [
   }],
   // …the update's line, in the same place
   ['update-notice', 'online&update=failed&devices=2', (t) => t.change('OK puts it away', () => key(t.page, 'OK').click(), { gone: { kind: 'notice', name: 'update' } })],
-  // …and what the window's foot says: one message, then the next
+  // …and good news: a note like the others (Mission 12, item 33), then the next
   ['messages', 'online&devices=2&clip=history', async (t) => {
     await key(t.page, 'Clipboard').click()
     await t.still()
-    const first = { kind: 'message', name: 'Copied' }
+    const first = { kind: 'note', name: 'said' }
     await t.change('a message', () => key(t.page, 'Copy').click(), { expects: first })
-    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { gone: first })
+    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { expects: first })
   }],
 
   // A send is one screen until it ends (§3.1). Files are added to it, whatever it's doing
@@ -269,7 +278,11 @@ const CASES = [
     await t.mock('tickOnly')
     await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
     await t.change('three more than that', () => addFiles(t).then(() => t.page.getByText('6 more items', { exact: true }).waitFor({ timeout: 3000 })), { stays: true })
-    await t.change('they’re taken back', () => t.page.getByRole('button', { name: /^Don’t send the/ }).click(), { stays: true })
+    // (Mission 12 §17: a second press, as on the Shelf)
+    const off = () => t.page.getByRole('button', { name: /^Remove the \d+ added items/ })
+    await t.change('× asks for a second press', () => off().click(), { stays: true })
+    await t.page.waitForTimeout(500)
+    await t.change('they’re taken off', () => off().click(), { stays: true })
   }],
   ['add-while-reconnecting', 'sending&long=1&devices=2', async (t) => {
     await t.mock('tickOnly')
@@ -282,7 +295,7 @@ const CASES = [
     await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   // The connection goes, and is there again
-  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [
+  ...['reconnecting', 'looking', 'asleep', 'closed', 'offline'].map((as) => [
     `drop-${as}`,
     'sending&long=1&devices=2',
     async (t) => {
@@ -297,6 +310,10 @@ const CASES = [
   ['drop-blip', 'sending&long=1&devices=2', (t) => t.change('gone and back within two seconds', () => t.mock('blip'), { stays: true })],
   // Everything the send had is there: what was added goes on with it, or follows as a transfer of its
   // own (an older version there, somebody who's asked each time). One send either way, on both sides
+  ['added-list', 'added&long=1&still=1&devices=2', async (t) => {
+    await t.change('Show', () => key(t.page, 'Show what was added').click(), { stays: true, mayMove: ['meter'] })
+    await t.change('Hide', () => key(t.page, 'Hide what was added').click(), { stays: true, mayMove: ['meter'] })
+  }],
   ['added-joins', 'added&long=1&devices=2', (t) => t.change('what was added goes on with it', () => t.mock('joins'), { stays: true })],
   ['added-follows', 'added&long=1&devices=2', (t) => t.change('what was added follows it', () => t.mock('follows'), { stays: true })],
   ['added-follows-in', 'receiving&long=1&devices=2', async (t) => {
@@ -349,7 +366,7 @@ const CASES = [
     await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['writing'] })
     await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
   }],
-  // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
+  // …the same text as a page over the card, and back; and an item on it, changed, and made small with that
   ['shelf-page', 'online&devices=2&shelf=1', async (t) => {
     await key(t.page, 'Shelf').click()
     await t.page.getByRole('textbox', { name: 'Text to keep' }).fill('Harbour walk\n\nTake the thick coats')
@@ -375,12 +392,13 @@ const CASES = [
           await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
         })
         .then(() => page.getByText('This was changed on another computer.').waitFor()), { stays: true })
-    await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
-    await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
-    await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('opened again', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('Undo changes', () => key(t.page, 'Undo changes').click(), { stays: true })
+    await t.change('the arrows in', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
     await t.change('a private one', () => key(t.page, 'Open this private item').click().then(() => page.waitFor()), { stays: true })
     await t.change('Reveal', () => key(t.page, 'Reveal').click().then(() => page.getByRole('textbox').waitFor()), { stays: true })
-    await t.change('Cancel', () => key(t.page, 'Cancel').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('the arrows in again', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves
@@ -422,7 +440,7 @@ const CASES = [
   ['report', 'sending&long=1&devices=2', async (t) => {
     const open = async (say) => {
       await t.change('“speed” opens', () => key(t.page, 'About this speed').click(), { expects: popover('speed'), stays: true })
-      await t.change(say, () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: popover('speed'), stays: true })
+      await t.change(say, () => key(t.page, 'Report it').click(), { expects: report, gone: popover('speed'), stays: true })
     }
     await open('“report” opens')
     await t.change('“report” closes', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
@@ -434,7 +452,7 @@ const CASES = [
   // A click beside it takes nothing away that somebody wrote
   ['report-keyboard', 'sending&long=1&devices=2', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     same('it opens on', await focused(t), 'What happened?')
     const box = t.page.getByRole('textbox', { name: 'What happened?' })
@@ -493,7 +511,7 @@ const CASES = [
   // A picture of the problem, dropped on it: that's not for the other computer
   ['report-drop', 'sending&long=1&devices=2', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     await t.change('a drop on the report', () => addFiles(t), { expects: report, stays: true })
     await t.page.waitForTimeout(700)
@@ -501,11 +519,10 @@ const CASES = [
     same('files that joined the send', await t.page.getByText('3 more items', { exact: true }).count(), 0)
     await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
-  // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
-  // (a note takes over what it has no room for)
+  // A long log takes a moment: the key says so. Closed meanwhile, a note says where it is
   ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
     await key(t.page, 'About this speed').click()
-    await key(t.page, 'Seems far too slow? Report it').click()
+    await key(t.page, 'Report it').click()
     await t.still()
     await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
     same('the key says', await focused(t), 'Saving…')
@@ -538,7 +555,7 @@ const CASES = [
     await noteComes(t, 'clipboard')
     await key(t.page, 'About this speed').click()
     await t.still()
-    await t.change('the report', () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
+    await t.change('the report', () => key(t.page, 'Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
     await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => noteComes(t, 'clipboard')), { expects: note('clipboard'), gone: report, stays: true })
   }],
   // The other ways in: the screen under it is still the one it was

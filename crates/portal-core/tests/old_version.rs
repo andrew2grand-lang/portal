@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use common::{TestNode, free_tcp_port, paired_online, start, start_in};
 use portal_core::clip::{Contents, MemoryClipboard, Read};
 use portal_core::events::{Snapshot, TransferPhase};
-use portal_core::node::PairAction;
+use portal_core::model::Incoming;
+use portal_core::node::{Config, PairAction};
+use portal_core::transfer::cloud::InCloud;
 
 const NEEDS: &str = "ITHMO_OLD_DRIVEN: fixtures/<version>/driven.rs, built among the examples of that version's tag";
 const LONG: Duration = Duration::from_secs(20);
@@ -86,9 +88,17 @@ fn text(s: &str) -> Contents {
 
 /// This version (the Mac) and the older one (the PC), paired, both the same person's.
 async fn both() -> (TestNode, Arc<MemoryClipboard>, Old, tempfile::TempDir, u16) {
+    both_with(|_| {}).await
+}
+
+async fn both_with(on_mac: impl FnOnce(&mut Config)) -> (TestNode, Arc<MemoryClipboard>, Old, tempfile::TempDir, u16) {
     let clip = Arc::new(MemoryClipboard::default());
     let mine = clip.clone();
-    let mut mac = start("New Mac", |c| c.clipboard = mine).await;
+    let tweak = |c: &mut Config| {
+        c.clipboard = mine;
+        on_mac(c);
+    };
+    let mut mac = start("New Mac", tweak).await;
     let (dir, port) = (tempfile::tempdir().unwrap(), free_tcp_port());
     let mut old = Old::open(dir.path(), port).await;
     mac.core.connect(&format!("127.0.0.1:{port}")).await.unwrap();
@@ -256,4 +266,175 @@ async fn names_it_would_refuse_and_a_running_recording_arrive() {
     }
     let notes = &t.result.as_ref().unwrap().notes;
     assert!(notes.iter().any(|n| n.contains("still changing while it was sent")), "{notes:?}");
+}
+
+/// Mission 12 §15 and §17. More than fifty loose things from the older version are together in one folder here, never
+/// loose; it hasn't said what it does with fifty, so nothing is promised for it. What's added on either side is only
+/// counted where the older one sends, and what this one adds can be taken off here.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn many_at_once_and_what_was_added_with_an_older_version() {
+    let (mut mac, _, mut old, dir, _) = both().await;
+    let s = mac.core.snapshot().await.unwrap();
+    let id = s.peers[0].id.clone();
+    assert!(!s.peers[0].one_folder, "it says nothing about it");
+    mac.core.set_incoming(&id, Incoming::Always).await;
+    let sparse = |path: &Path, mb: u64| std::fs::File::create(path).unwrap().set_len(mb * 1024 * 1024).unwrap();
+
+    let film_goes = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Running);
+    let held = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Paused);
+    let film = |s: &Snapshot| s.transfers.iter().find_map(|t| t.added.clone());
+    // (beta.4 adds nothing to a send that's under way: what comes later is a delivery of its own there)
+    if common::before() != "beta.4" {
+        let out = dir.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        sparse(&out.join("film.mov"), 600);
+        old.told(&format!("send {}", out.join("film.mov").display()));
+        // (held here while things are added: a fast computer has all of it after a second)
+        let tid = mac.wait_for("it comes", film_goes).await.transfers[0].id;
+        mac.core.pause(tid).await;
+        mac.wait_for("it's held", held).await;
+        for n in 0..60 {
+            let path = out.join(format!("{n}.txt"));
+            std::fs::write(&path, n.to_string()).unwrap();
+            old.told(&format!("add {}", path.display()));
+        }
+        let added = film(&mac.wait_for("they were added", |s| film(s).is_some_and(|a| a.items == 60)).await).unwrap();
+        assert!(added.things.is_empty() && added.joined.is_empty(), "nothing has a ×: {added:?}");
+        mac.core.resume(tid).await;
+        let there = mac.received();
+        let loose = |dir: &Path| std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).count();
+        let all = |s: &Snapshot| {
+            assert_eq!(loose(&there), 0, "never loose");
+            let done = s.transfers.iter().filter(|t| t.phase == TransferPhase::Done);
+            done.filter_map(|t| t.result.as_ref()).any(|r| r.files == 61)
+        };
+        mac.wait_for_within(LONG * 2, "all of it", all).await;
+        let folders: Vec<_> = std::fs::read_dir(&there).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+        let folders: Vec<_> = folders.iter().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+        assert_eq!((folders.len(), loose(&folders[0].path())), (1, 61), "{folders:?}");
+    }
+
+    let mine = mac.dir.path().join("mine");
+    std::fs::create_dir(&mine).unwrap();
+    sparse(&mine.join("second.mov"), 600);
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(mine.join(name), name).unwrap();
+    }
+    mac.core.send(&id, vec![mine.join("second.mov")]).await.unwrap();
+    let tid = mac
+        .wait_for("it goes", film_goes)
+        .await
+        .transfers
+        .iter()
+        .find(|t| t.phase == TransferPhase::Running)
+        .unwrap()
+        .id;
+    mac.core.pause(tid).await;
+    mac.wait_for("it's held", held).await;
+    for (_, added) in mac.core.send_many(vec![id.clone()], vec![mine.join("a.txt"), mine.join("b.txt")]).await {
+        added.unwrap();
+    }
+    let listed = |s: &Snapshot| film(s).is_some_and(|a| a.things.len() == 2);
+    let s = mac.wait_for("both are listed", listed).await;
+    let a = film(&s).unwrap().things[0].clone();
+    assert_eq!(a.name, "a.txt");
+    mac.core.take_off(tid, Some(vec![a.id])).await.unwrap();
+    mac.core.resume(tid).await;
+    let received = dir.path().join("Received");
+    until("the other one arrives", || received.join("b.txt").is_file()).await;
+    assert!(received.join("second.mov").is_file() && !received.join("a.txt").exists(), "{}", old.all());
+}
+
+/// Nobody can read this one while what comes back is there. (Windows: another program has it for itself.)
+fn locked(path: &Path) -> Option<std::fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        Some(std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap())
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, PermissionsExt::from_mode(0o000)).unwrap();
+        None
+    }
+}
+
+/// Mission 12 §37: one of two can't be read. The older version hands the reason back to nobody; here it's known.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn why_one_stayed_is_known_here_with_an_older_version() {
+    let (mut mac, _, old, dir, _) = both().await;
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    let [a, b] = ["a.txt", "b.txt"].map(|n| mac.dir.path().join(n));
+    [&a, &b].iter().for_each(|f| std::fs::write(f, "x").unwrap());
+    let _lock = locked(&a);
+    mac.core.send(&id, vec![a, b]).await.unwrap();
+    let over = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
+    let s = mac.wait_for_within(LONG, "it's over", over).await;
+    let m = s.transfers.last().unwrap().missed.clone().expect("it's said");
+    let why = if cfg!(windows) { "Another app has it open." } else { "Ithmo isn’t allowed to open it." };
+    assert_eq!((m.files, m.of, &*m.items[0].path, &*m.items[0].why), (1, 2, "a.txt", why), "{}", old.all());
+    assert!(dir.path().join("Received/b.txt").is_file());
+}
+
+/// …and after a Pause in which they have come, it's an ordinary send again: nothing of the cloud's step is left.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn a_pause_until_the_cloud_is_through_with_an_older_version() {
+    let cloud = Arc::new(InCloud::with([("a.heic", Duration::from_secs(4), None)]));
+    let tweak = |c: &mut Config| {
+        c.fault_cloud = Some(cloud);
+        c.fault_rate = Some(4 * 1024 * 1024);
+    };
+    let (mut mac, _, old, dir, _) = both_with(tweak).await;
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    let paths: Vec<PathBuf> = ["a.heic", "film.mov"].map(|n| mac.dir.path().join(n)).to_vec();
+    std::fs::write(&paths[0], "a picture").unwrap();
+    std::fs::write(&paths[1], vec![3; 8 * 1024 * 1024]).unwrap();
+    mac.core.send(&id, paths).await.unwrap();
+    let step = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.from_cloud.is_some_and(|c| !c.over));
+    let tid = mac.wait_for("it gets it first", step).await.transfers[0].id;
+    mac.core.pause(tid).await;
+    mac.wait_for("paused", |s| s.transfers[0].phase == TransferPhase::Paused).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    mac.core.resume(tid).await;
+    let moves = |s: &Snapshot| s.transfers[0].phase == TransferPhase::Running && s.transfers[0].bytes > 1024 * 1024;
+    let s = mac.wait_for_within(LONG, "it goes", moves).await;
+    assert!(!step(&s), "{:?}", s.transfers[0].from_cloud);
+    let over = |s: &Snapshot| s.transfers[0].phase == TransferPhase::Done;
+    let s = mac.wait_for_within(LONG, "it's over", over).await;
+    assert!(s.transfers[0].missed.is_none());
+    for name in ["a.heic", "film.mov"] {
+        assert!(dir.path().join("Received").join(name).is_file(), "{name}: {}", old.all());
+    }
+}
+
+/// Mission 12 §36: files come from the cloud first, and the older version, which hears nothing of it, waits. One doesn't
+/// come: the rest goes, and it's named here with its reason.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn from_the_cloud_first_with_an_older_version() {
+    let (long, no_answer) = (Duration::from_secs(8), if cfg!(windows) { 426 } else { 60 });
+    let files = [("a.heic", long, None), ("b.heic", Duration::from_millis(100), Some(no_answer))];
+    let cloud = Arc::new(InCloud::with(files));
+    let (mut mac, _, old, dir, _) = both_with(|c| c.fault_cloud = Some(cloud)).await;
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    let paths: Vec<PathBuf> = ["a.heic", "b.heic", "c.heic"].map(|n| mac.dir.path().join(n)).to_vec();
+    paths.iter().for_each(|f| std::fs::write(f, "a picture").unwrap());
+    mac.core.send(&id, paths).await.unwrap();
+    let asks = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.asks.is_some());
+    let s = mac.wait_for_within(LONG * 2, "it asks about the one", asks).await;
+    let received = dir.path().join("Received");
+    assert!(!received.join("c.heic").exists(), "nothing went before they were all here: {}", old.all());
+    mac.core.send_the_rest(s.transfers.last().unwrap().id).await.unwrap();
+    let over = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
+    let s = mac.wait_for_within(LONG, "it's over", over).await;
+    let m = s.transfers.last().unwrap().missed.clone().expect("it's said");
+    assert_eq!((m.files, m.of, &*m.items[0].path), (1, 3, "b.heic"));
+    assert!(m.items[0].why.contains("didn’t answer"), "{:?}", m.items);
+    for name in ["a.heic", "c.heic"] {
+        assert!(received.join(name).is_file(), "{name}: {}", old.all());
+    }
 }

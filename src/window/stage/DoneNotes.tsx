@@ -4,11 +4,10 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { InfoIcon } from '@phosphor-icons/react'
 import { shortName } from '../../components/FileName/splitName'
-import { Key } from '../../components/Key/Key'
 import { opensSheet } from '../../components/Sheet/opensSheet'
-import { Sheet } from '../../components/Sheet/Sheet'
 import { plural } from '../../engine/format'
 import type { ListedItem, TransferResult } from '../../engine/types'
+import { ListSheet } from './ListSheet'
 import s from './Stage.module.css'
 
 interface List {
@@ -89,28 +88,7 @@ export function DoneNotes({ result, said }: { result?: TransferResult; said?: st
           ))}
         </div>
       )}
-      {open && (
-        <Sheet
-          name={open.name}
-          title={open.title}
-          onClose={() => setOpen(null)}
-          keys={
-            <Key variant="ink" onClick={() => setOpen(null)}>
-              Done
-            </Key>
-          }
-        >
-          <ul className={s.listed} tabIndex={0} aria-label={open.title}>
-            {open.items.map((i, n) => (
-              <li key={n}>
-                <span className={s.listedPath}>{i.path}</span>
-                <span className={s.listedWhy}>{i.why}</span>
-              </li>
-            ))}
-            {open.total > open.items.length && <li className={s.listedWhy}>…and {open.total - open.items.length} more</li>}
-          </ul>
-        </Sheet>
-      )}
+      {open && <ListSheet name={open.name} title={open.title} items={open.items} total={open.total} onClose={() => setOpen(null)} />}
     </div>
   )
 }

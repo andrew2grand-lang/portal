@@ -29,6 +29,14 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 /// On screen, in front, with the keyboard: somebody asked for it. `why` is for
 /// the log. Main thread only, like everything here.
 pub fn show(app: &AppHandle, why: &'static str) {
+    if crate::shell::QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
+    // Windows: there's none, or nobody draws it. It's made anew, and comes like that
+    #[cfg(windows)]
+    if crate::webviews::somebody_opens(app, true) {
+        return tracing::info!(target: "window", "there’s no window to show, so one is made: {why}");
+    }
     let Some(w) = main_window(app) else { return };
     because(why);
     // Windows: shown first. A window that was closed while it was minimised would otherwise
@@ -52,6 +60,13 @@ pub fn show(app: &AppHandle, why: &'static str) {
 /// icon bounces once (the taskbar button flashes on Windows) for when the
 /// system keeps the window behind.
 pub fn bring_forward(app: &AppHandle, why: &'static str) {
+    if crate::shell::QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
+    #[cfg(windows)]
+    if crate::webviews::somebody_opens(app, false) {
+        return tracing::info!(target: "window", "there’s no window to show, so one is made: {why}");
+    }
     let Some(w) = main_window(app) else { return };
     because(why);
     #[cfg(target_os = "macos")]
@@ -117,8 +132,65 @@ pub fn hide(app: &AppHandle, why: &'static str) {
     changed(app);
 }
 
+/// Windows: nothing draws the window any more (`webviews`). It goes, and what comes back is how it was;
+/// `put_back` makes another one, once the framework has forgotten this one.
+#[cfg(windows)]
+pub fn take_down(app: &AppHandle) -> Option<Look> {
+    let w = main_window(app)?;
+    let was = Look::of(&w);
+    crate::window_place::save();
+    if let Err(e) = w.destroy() {
+        tracing::warn!(target: "window", "the window that nobody draws any more didn’t go: {e}");
+    }
+    Some(was)
+}
+
+/// …where that one was, as large, and on screen only if that one was; or if somebody has opened it meanwhile
+/// (`wanted`: true, with the keyboard).
+#[cfg(windows)]
+pub fn put_back(app: &AppHandle, was: Option<Look>, wanted: Option<bool>) -> tauri::Result<()> {
+    crate::main_window(app, crate::shell::appearance(), &app.path().app_data_dir()?)?;
+    let Some(w) = main_window(app) else { return Ok(()) };
+    let look = as_wanted(was, wanted);
+    because("it was made anew");
+    if look.shown && look.large {
+        let _ = w.maximize();
+    }
+    if look.shown && look.front {
+        w.show()?;
+        let _ = w.set_focus();
+    } else if look.shown {
+        // (whatever the person is typing in keeps the keyboard: see `bring_forward`)
+        let _ = w.set_focusable(false);
+        w.show()?;
+        let _ = w.set_focusable(true);
+        // (only one that's shown can be minimised: a hidden one has no key on the taskbar)
+        if look.minimised {
+            w.minimize()?;
+        }
+    }
+    changed(app);
+    Ok(())
+}
+
+/// How a window that's made anew comes.
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has to; tried on every system"))]
+fn as_wanted(was: Option<Look>, wanted: Option<bool>) -> Look {
+    let was = was.unwrap_or(Look { shown: false, minimised: false, large: false, front: false });
+    match wanted {
+        Some(front) => Look { shown: true, minimised: false, front: front || (was.front && was.seen()), ..was },
+        None => Look { minimised: was.minimised && was.shown, front: was.front && was.seen(), ..was },
+    }
+}
+
 pub fn visible(app: &AppHandle) -> bool {
     main_window(app).and_then(|w| w.is_visible().ok()).unwrap_or(false)
+}
+
+/// Can it be seen, as far as Ithmo knows: open, and not minimised? (Not whether another window
+/// lies over it: nobody asks the system about those.)
+pub fn on_screen(app: &AppHandle) -> bool {
+    visible(app) && !main_window(app).and_then(|w| w.is_minimized().ok()).unwrap_or(false)
 }
 
 pub fn focused(app: &AppHandle) -> bool {
@@ -280,6 +352,22 @@ mod tests {
     const BEHIND: Look = Look { front: false, ..IN_FRONT };
     const HIDDEN: Look = Look { shown: false, front: false, ..IN_FRONT };
     const MINIMISED: Look = Look { minimised: true, front: false, ..IN_FRONT };
+
+    #[test]
+    fn a_window_that_is_made_anew_comes_as_the_one_before_or_as_somebody_opened_it_meanwhile() {
+        for was in [IN_FRONT, BEHIND, HIDDEN, MINIMISED] {
+            assert_eq!(as_wanted(Some(was), None), was, "as it was");
+            assert_eq!(as_wanted(Some(was), Some(true)), IN_FRONT, "somebody has opened it");
+        }
+        assert_eq!(as_wanted(Some(MINIMISED), Some(false)), BEHIND, "something arrived: it doesn't take the keyboard");
+        assert_eq!(as_wanted(Some(IN_FRONT), Some(false)), IN_FRONT);
+        assert_eq!(as_wanted(None, None), HIDDEN, "there was none");
+        assert_eq!(as_wanted(None, Some(true)), IN_FRONT, "nor could one be made, and now somebody opens it");
+        let closed_while_minimised = Look { minimised: true, ..HIDDEN };
+        assert_eq!(as_wanted(Some(closed_while_minimised), None), HIDDEN);
+        let large = Look { large: true, ..HIDDEN };
+        assert_eq!(as_wanted(Some(large), Some(true)), Look { large: true, ..IN_FRONT }, "and as large as it was");
+    }
 
     #[test]
     fn each_change_is_one_line_with_what_caused_it() {

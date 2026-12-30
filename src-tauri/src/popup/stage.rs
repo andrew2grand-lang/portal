@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use portal_core::news::{Does, Message, News};
+use portal_core::news::{Does, Kind, Message, News};
 
 /// Pointed at for this long, it opens (passing by doesn't count)…
 const OPENS_AFTER: Duration = Duration::from_millis(90);
@@ -88,6 +88,8 @@ struct Showing {
 pub struct Stage {
     now: Option<Showing>,
     waiting: VecDeque<News>,
+    /// Of a delivery or a send whose bar in the window isn't full yet, by number: said once it is.
+    bars: Vec<(u64, News)>,
     catching: bool,
     ids: u64,
     ticked: Option<Instant>,
@@ -99,6 +101,25 @@ impl Stage {
         self.now.is_some() || !self.waiting.is_empty()
     }
 
+    /// Does anything here have to hear of what's answered, taken back or put away?
+    pub fn listens(&self) -> bool {
+        self.busy() || !self.bars.is_empty()
+    }
+
+    /// This is said a little later (`waited`), unless it's over by then.
+    pub fn waits(&mut self, news: News) -> u64 {
+        self.ids += 1;
+        self.bars.push((self.ids, news));
+        self.ids
+    }
+
+    /// Now it's time. None: it's over already. (It came up all the same, and was gone again with the next
+    /// state of the core, a sixth of a second later: the walk of 27 December)
+    pub fn waited(&mut self, id: u64) -> Option<News> {
+        let at = self.bars.iter().position(|(its, _)| *its == id)?;
+        Some(self.bars.remove(at).1)
+    }
+
     /// Is it on screen, so that the pointer matters?
     pub fn showing(&self) -> bool {
         self.now.is_some()
@@ -108,15 +129,25 @@ impl Stage {
     pub fn tell(&mut self, news: News, now: Instant) -> Vec<Act> {
         let kind = news.kind();
         // The same kind: the newer one takes the older one's place, at once and where it stands
-        // (not the one somebody is just reading)
+        // (not the one somebody is just reading; but "Not shared" is about what's copied now, and
+        // its key would do nothing any more: Mission 12, item 23)
         self.waiting.retain(|n| n.kind() != kind || kind.asks());
         if let Some(s) = &mut self.now
             && s.message.kind == kind
             && !kind.asks()
             && s.leaving.is_none()
-            && s.open.is_none()
+            && (s.open.is_none() || kind == Kind::NotShared)
         {
-            return self.show(news, now);
+            let (open, at) = (s.open.is_some(), s.at);
+            let mut acts = self.show(news, now);
+            if open {
+                // (under the same pointer; a press in its first moment was meant for the one before)
+                if let Some(s) = &mut self.now {
+                    s.at = at;
+                }
+                acts.extend(self.open(now));
+            }
+            return acts;
         }
         // A question comes before the news, but behind the questions that wait already
         let at = if kind.asks() { self.waiting.iter().filter(|n| n.kind().asks()).count() } else { self.waiting.len() };
@@ -127,6 +158,7 @@ impl Stage {
     /// Answered somewhere else, taken back, or out of date: gone from here too.
     pub fn drop_if(&mut self, over: impl Fn(&News) -> bool, now: Instant) -> Vec<Act> {
         self.waiting.retain(|n| !over(n));
+        self.bars.retain(|(_, n)| !over(n));
         match &self.now {
             Some(s) if over(&s.news) => self.leave(now),
             _ => Vec::new(),
@@ -330,11 +362,33 @@ mod tests {
         let names: Vec<String> = (0..files).map(|i| format!("{i}.pdf")).collect();
         let what = Arrived::of(names.iter().map(|n| (&**n, false)));
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false }
+        News::Arrived {
+            transfer: TransferId::from_number(n),
+            from,
+            what,
+            place,
+            together: false,
+            part: None,
+            moved: Duration::ZERO,
+        }
     }
     fn asks(n: u64) -> News {
         let what = "3 files, 24 MB".into();
         News::WantsToSend { transfer: TransferId::from_number(n), from: "Anna’s laptop".into(), laptop: true, what }
+    }
+
+    #[test]
+    fn a_delivery_thats_put_away_before_its_bar_is_full_is_never_said() {
+        let (mut stage, now) = (Stage::default(), Instant::now());
+        let gone =
+            |news: &News| matches!(news, News::Arrived { transfer, .. } if *transfer == TransferId::from_number(1));
+        let (first, second) = (stage.waits(arrived(1, 51)), stage.waits(arrived(2, 1)));
+        assert!(stage.listens() && !stage.busy(), "it hears what becomes of them, and nothing looks at the desktop");
+        assert!(stage.drop_if(gone, now).is_empty());
+        assert_eq!(stage.waited(first), None);
+        assert_eq!(stage.waited(second), Some(arrived(2, 1)));
+        assert_eq!(stage.waited(second), None, "once");
+        assert!(!stage.listens());
     }
 
     /// A stage with a clock and a page that answers at once.
@@ -408,6 +462,33 @@ mod tests {
         fn did(&mut self) -> Vec<String> {
             std::mem::take(&mut self.said)
         }
+    }
+
+    fn private(count: u64) -> News {
+        News::NotShared { app: Some("Bitwarden".into()), count, guessed: None }
+    }
+
+    /// Mission 12, items 23 and 24: five passwords in ten seconds.
+    #[test]
+    fn not_shared_five_times_is_one_pop_up_that_changes_to_the_newest_copy() {
+        let mut p = Play::new();
+        for n in 1..=5 {
+            p.tell(private(n)).wait(2000);
+        }
+        assert_eq!(p.did(), ["show Not shared"; 5], "it changes where it stands: never two, never gone in between");
+        p.wait(2900);
+        assert_eq!(p.did(), Vec::<String>::new(), "its time began again with the last one");
+        p.wait(200);
+        assert_eq!(p.did(), ["leave"]);
+        // Somebody points at it, and copies one more: it says the newest, and stays open
+        p.wait(1000).tell(private(6)).wait(1000).to(ON).wait(200);
+        p.did();
+        p.tell(private(7));
+        assert_eq!(p.did(), ["show Not shared", "lets it through", "open"]);
+        assert_eq!(p.press(Press::Key(Does::SendAnyway)), None, "that press was meant for the one before");
+        p.wait(500);
+        let Some((News::NotShared { count, .. }, _)) = p.press(Press::Key(Does::SendAnyway)) else { panic!() };
+        assert_eq!(count, 7, "Send anyway means what it names");
     }
 
     #[test]

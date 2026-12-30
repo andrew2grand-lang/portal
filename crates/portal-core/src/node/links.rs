@@ -40,19 +40,37 @@
 //! - While there are two, the report is repeated every second, so one that came
 //!   too early, or got lost, is made good.
 //!
+//! # Two programs with one key (Mission 12 §35)
+//! On 26 Dec five Ithmos ran on the owner's PC, each saying it was that PC, and
+//! this computer went over to whichever connected last, back and forth: that
+//! one knew nothing of the 10 GB that were on their way. So **nothing takes the
+//! place of a connection that's alive at both ends, but the word of the program
+//! that's at the other end of it.** (One that has gone silent is replaced within
+//! two seconds, as before.) What tells one program from another is a link's
+//! name, which only its two ends know:
+//!
+//! - The side that decides hears "this one is in use here" on another link than
+//!   the one in use. The program on the one in use would say so there too, and
+//!   is answered there; if it doesn't, that's another program, and it waits.
+//! - The other side obeys "we talk here" when the one that says so has named
+//!   the link it takes the place of (`Lane::kin`), or that one doesn't answer
+//!   any more. A version before this one names nothing, but closes it at once.
+//!
 //! Older versions know neither message and close a second link themselves;
 //! with them the old rules stay (`adopt_link`), only that a silent link never
 //! again turns away the one that works.
 
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::Node;
 use crate::consts::APP_NAME;
-use crate::events::{Tone, TransferPhase};
+use crate::events::{Tone, TransferPhase, WhyAway};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
-use crate::proto::{LinkName, Msg};
+use crate::net::networks;
+use crate::proto::{ByeWhy, LinkName, Msg};
 use crate::transfer::shown::{Facts, Shown};
 
 /// One that's to take over must have spoken this recently.
@@ -67,6 +85,8 @@ const BESIDE_IDLE: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(
 const TELL_EVERY: Duration = Duration::from_millis(250);
 /// …and while all is well with it, but there are two, this often.
 const SAY_EVERY: Duration = Duration::from_secs(1);
+/// So many names of links that have closed are remembered.
+const PAST: usize = 8;
 /// "I hear nothing from you" counts for this long.
 const DEAF_FOR: Duration = Duration::from_secs(1);
 /// A spare that couldn't be made is tried again after this long.
@@ -78,6 +98,22 @@ const DROPPED_FOR: Duration = Duration::from_secs(2);
 const LASTS: Duration = Duration::from_secs(3);
 /// A transfer whose computer was heard this recently is watched ten times a second.
 const WATCHED_FOR: Duration = Duration::from_secs(90);
+/// A computer that isn't found on another network than usual may be on its way
+/// there too: it's looked for this long before that is said (Mission 12 §12).
+const LOOKED: Duration = Duration::from_secs(10);
+/// A computer that was shown as away counts as there once its connection has
+/// stayed this long (Mission 12 §21): a shut Mac wakes for a moment every few
+/// minutes. Only on the screen: whatever waits for it goes at once.
+const STAYS: Duration = Duration::from_secs(5);
+/// After a goodbye the other computer may still let somebody in while it closes (every version
+/// before this one does): a connection that ends without a word this soon after doesn't undo it.
+const CLOSING: Duration = Duration::from_secs(3);
+/// A Mac that's awake only for a moment sends a connection that nothing waits
+/// for away after this long (shorter than what counts as a connection: `effort`).
+const MOMENT: Duration = Duration::from_millis(1500);
+/// Before it's shown as there, something can be pressed for it, once it has been heard from after this
+/// long: longer than that moment, and than the three seconds that another one is awake for.
+const ARRIVING: Duration = Duration::from_secs(3);
 /// An offer is said to wait for an answer after this long (§3.1).
 const UNANSWERED: Duration = Duration::from_secs(1);
 
@@ -106,13 +142,30 @@ pub(super) struct Lane {
     off: Option<Instant>,
     /// Its last connection broke just now, and it was shown as there until then.
     dropped: Option<Instant>,
+    /// It's connected since then, and was shown as away before: not on the
+    /// screen yet (`STAYS`).
+    hidden: Option<Instant>,
     /// When a spare was last dialled.
     spare: Option<Instant>,
+    /// The program on this link has named the one in use: it's the same one.
+    kin: Option<LinkId>,
+    /// The name of the link in use, or of the one used last once that has gone.
+    used: Option<LinkName>,
+    /// The names of links to it that have closed, the last few.
+    past: VecDeque<LinkName>,
     /// Without any link: when it was last heard, how long its answers took at
-    /// most, and whether its last word was goodbye.
+    /// most, and whether its last word was goodbye, and why.
     heard: Option<Instant>,
     limit: Option<Duration>,
-    goodbye: bool,
+    goodbye: Option<ByeWhy>,
+    /// …and when it said goodbye last.
+    went: Option<(ByeWhy, Instant)>,
+    /// That goodbye is from before this Ithmo was started.
+    before: bool,
+    /// Somebody pressed Disconnect there.
+    left: bool,
+    /// Why it isn't there, as last shown.
+    why: Option<WhyAway>,
     /// What happened since nothing comes from it any more, for the log.
     pub(super) away: Option<super::outage::Outage>,
 }
@@ -132,7 +185,7 @@ pub(super) enum Keep {
     Old,
     /// For now: the new one is the spare.
     Both,
-    /// Too early to say: a report about the one in use is on its way.
+    /// A report about the one in use is on its way, or this one is another program's.
     Wait,
 }
 
@@ -141,10 +194,8 @@ pub(super) enum Keep {
 pub(super) struct Two {
     /// How long the one in use has been quiet here…
     pub here: Duration,
-    /// …and there. None: over there another one is in use still…
+    /// …and there. None: over there another one is in use.
     pub there: Option<Duration>,
-    /// …though this one has been in use here for so long.
-    pub since: Duration,
     /// Quiet for longer than this isn't alive.
     pub alive: Duration,
     pub settling: bool,
@@ -158,11 +209,9 @@ pub(super) struct Two {
 /// good as each other (both sides dialled at once) the first. Nothing that
 /// carries a transfer is dropped for a better one.
 pub(super) fn keep(t: Two) -> Keep {
-    // It says so at once when it hears that this one is in use; if it still
-    // hasn't, it hears nothing on this one
-    let there = t.there.unwrap_or(t.since);
     match t.there {
-        _ if t.here.max(there) >= t.alive => Keep::New,
+        _ if t.here.max(t.there.unwrap_or_default()) >= t.alive => Keep::New,
+        // Too early to say; or it's another program over there that says so
         None => Keep::Wait,
         _ if t.settling => Keep::Both,
         _ if t.better && !t.busy => Keep::New,
@@ -203,7 +252,7 @@ impl Node {
     }
 
     /// The other open links to the same computer, with its pinned key.
-    fn other_links(&self, id: &DeviceId, but: LinkId) -> Vec<Link> {
+    pub(super) fn other_links(&self, id: &DeviceId, but: LinkId) -> Vec<Link> {
         self.links
             .values()
             .filter(|l| l.id() != but && !l.is_closed() && &l.info().hello.id == id && self.link_trusted(l))
@@ -246,11 +295,27 @@ impl Node {
     /// doesn't decide says how the one in use is doing there.
     pub(super) fn on_second_link(&mut self, id: &DeviceId, link: &Link) {
         self.tech("link", format!("a second connection to {} ({})", link.info().hello.name, link.info().remote));
+        // (is the one in use still alive? An idle one only shows it when it's asked)
+        if let Some(used) = self.link_for(id) {
+            used.ping();
+        }
         if let Some(used) = self.link_for(id)
             && !self.leads(id)
         {
             self.say_how(id, &used, link, used.quiet_for());
         }
+    }
+
+    /// The one in use answers, and hears this side.
+    fn both_hear(&self, used: &Link) -> bool {
+        !used.is_closed() && !silent(used) && self.quiet_there(&used.info().hello.id).is_none()
+    }
+
+    /// Is this a link to that computer that this program has, or had? (Another
+    /// one with the same key wouldn't know its name.)
+    fn knows(&self, id: &DeviceId, name: LinkName) -> bool {
+        let has = |l: &Link| l.info().name == name && &l.info().hello.id == id;
+        self.links.values().any(has) || self.lanes.get(id).is_some_and(|l| l.past.contains(&name))
     }
 
     /// Says on `on` that `used` is in use here, and how long it has been quiet.
@@ -295,7 +360,17 @@ impl Node {
     ) {
         let id = link.info().hello.id.clone();
         // (one that's closed here: said before that, and decided since)
-        if !self.leads(&id) || !link.info().can_move || link.is_closed() {
+        if !link.info().can_move || link.is_closed() {
+            return;
+        }
+        if !self.leads(&id) {
+            // The one that decides says which link this one takes the place of: the one in use here.
+            // (It may have closed by now: both sides close theirs, and links have no order between them.
+            // Any other one isn't enough: a second program with the same key can name an earlier one of its own)
+            let lane = self.lanes.entry(id).or_default();
+            if link.info().name != about && lane.used == Some(about) {
+                lane.kin = Some(link.id());
+            }
             return;
         }
         let Some(used) = self.link_for(&id).filter(|l| l.id() != link.id()) else {
@@ -305,6 +380,9 @@ impl Node {
                 // It's the one in use here already; there an old one still
                 // is, which here broke (or never was: both dialled at once)
                 let quiet = self.lanes.get(&id).is_some_and(|l| l.ended == Some(link.id()));
+                if self.knows(&id, about) {
+                    link.try_send(Msg::LinkHeard { about, ms: 0, spare: false, better: None });
+                }
                 link.try_send(Msg::LinkUse { quiet });
             }
             return;
@@ -319,7 +397,6 @@ impl Node {
         let two = Two {
             here: used.quiet_for(),
             there: (about == used.info().name).then_some(quiet),
-            since: self.lanes.get(&id).and_then(|l| l.since).map_or(Duration::MAX, |s| s.elapsed()),
             alive: used.alive_within(),
             settling: (settling || spare) && !another,
             busy,
@@ -333,12 +410,10 @@ impl Node {
                 let quiet = two.here.max(two.there.unwrap_or_default());
                 let why = if quiet >= two.alive {
                     format!("the other one was quiet for {:.1} s", quiet.as_secs_f32())
-                } else if two.there.is_none() {
-                    "over there it's this one".into()
                 } else {
                     "it's the better path".into()
                 };
-                self.use_link(&id, link, &why, quiet >= two.alive || two.there.is_none());
+                self.use_link(&id, link, &why, quiet >= two.alive);
             }
             Keep::Old => {
                 link.try_send(Msg::Superseded);
@@ -358,10 +433,14 @@ impl Node {
             return;
         }
         if self.peers.get(&id).is_some_and(|p| p.link == Some(link.id())) {
-            self.say_in_use(&id);
-        } else {
-            self.use_link(&id, link, "decided there", quiet);
+            return self.say_in_use(&id);
         }
+        let kin = self.lanes.get(&id).is_some_and(|l| l.kin == Some(link.id()));
+        // (another program's word, perhaps. If it isn't, the one in use closes in a moment)
+        if !kin && self.link_for(&id).is_some_and(|used| self.both_hear(&used)) {
+            return;
+        }
+        self.use_link(&id, link, "decided there", quiet);
     }
 
     /// From now on, this link. What was under way on the others continues
@@ -370,12 +449,16 @@ impl Node {
     pub(super) fn use_link(&mut self, id: &DeviceId, link: &Link, why: &str, quiet: bool) {
         let leads = self.leads(id);
         let Some(peer) = self.peers.get_mut(id) else { return };
-        peer.link = Some(link.id());
+        let before = peer.link.replace(link.id()).filter(|l| *l != link.id());
         self.dirty = true;
         let quiet = quiet || self.lanes.get(id).is_some_and(|l| l.outage);
         // Said before anything else on it: what's asked there is answered
         // only by one that knows it's in use
         if leads {
+            if let Some(before) = before.and_then(|l| self.links.get(&l)) {
+                let (about, ms) = (before.info().name, before.quiet_for().as_millis() as u64);
+                link.try_send(Msg::LinkHeard { about, ms, spare: false, better: None });
+            }
             link.try_send(Msg::LinkUse { quiet });
         } else {
             self.say_in_use(id);
@@ -406,10 +489,23 @@ impl Node {
         let under_way = self.under_way_with(id);
         let lane = self.lanes.entry(id.clone()).or_default();
         lane.since = Some(Instant::now());
+        lane.used = Some(link.info().name);
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
-        (lane.said_deaf, lane.off, lane.dropped) = (false, None, None);
+        (lane.said_deaf, lane.off, lane.dropped, lane.kin) = (false, None, None, None);
+        let pressed = std::mem::take(&mut lane.left);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
+        // Shown as away: it has to stay first, unless something waits for it, or somebody
+        // has just pressed Connect there
+        let away = self.reach.is_unreachable(id) && !under_way && !pressed;
+        lane.hidden = away.then(|| lane.hidden.unwrap_or_else(Instant::now));
+        if away {
+            link.watch_closely(true); // (one that goes silent again within the five seconds hasn't stayed)
+        } else {
+            lane.goodbye = None;
+            self.reach.connected(id);
+            self.store.set_went(id, None);
+        }
         self.came_back(id, link, None);
         let lane = self.lanes.entry(id.clone()).or_default();
         if outage && under_way && link.info().can_move {
@@ -438,7 +534,7 @@ impl Node {
     /// would only flicker (Mission 11 §13.3).
     pub(super) fn online(&self, id: &DeviceId) -> bool {
         let lane = self.lanes.get(id);
-        let off = lane.is_some_and(|l| l.off.is_some());
+        let off = lane.is_some_and(|l| l.off.is_some() || l.hidden.is_some());
         if self.link_for(id).is_some() {
             return !off;
         }
@@ -448,6 +544,63 @@ impl Node {
             && lane.is_some_and(Lane::lasted);
         let dropped = lane.and_then(|l| l.dropped).is_some_and(|t| t.elapsed() < DROPPED_FOR);
         self.wants_link(id) && (just_now || dropped)
+    }
+
+    /// It's connected, and not shown as there yet (`STAYS`).
+    pub(super) fn arriving(&self, id: &DeviceId) -> bool {
+        let since = self.lanes.get(id).filter(|l| l.off.is_none()).and_then(|l| l.hidden);
+        let Some((link, since)) = self.link_for(id).zip(since) else { return false };
+        since.elapsed() >= ARRIVING && !silent(&link) && link.heard_since(since + ARRIVING)
+    }
+
+    /// Shown as there from now on: it has stayed, something is under way with
+    /// it, or a person has pressed something for it.
+    pub(super) fn show_now(&mut self, id: &DeviceId) {
+        if let Some(lane) = self.lanes.get_mut(id).filter(|l| l.hidden.is_some()) {
+            (lane.hidden, lane.goodbye) = (None, None);
+            self.reach.connected(id);
+            self.store.set_went(id, None);
+            self.dirty = true;
+            if let Some(link) = self.link_for(id).filter(|_| self.lanes.get(id).is_some_and(|l| l.settling.is_none())) {
+                link.watch_closely(false);
+            }
+        }
+    }
+
+    /// Every second: who has stayed for long enough to count. One that goes silent
+    /// meanwhile starts over (it may speak again on the same connection in its next
+    /// wake), and it has to be heard from after the five seconds: that one is gone
+    /// again isn't noticed at once.
+    pub(super) fn show_who_stays(&mut self) {
+        let hidden: Vec<(DeviceId, Instant)> =
+            self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.hidden?))).collect();
+        for (id, since) in hidden {
+            let Some(link) = self.link_for(&id) else { continue };
+            if self.under_way_with(&id) {
+                self.show_now(&id);
+            } else if silent(&link) {
+                self.lanes.entry(id).or_default().hidden = Some(Instant::now());
+            } else if since.elapsed() >= STAYS && link.heard_since(since + STAYS) {
+                self.show_now(&id);
+            } else if since.elapsed() >= ARRIVING {
+                self.dirty = true; // (the window hears of it: `arriving`)
+            }
+        }
+    }
+
+    /// Every second, while this Mac is awake only for a moment: a connection
+    /// that nothing waits for would go silent any second. It hears "asleep" now;
+    /// at the end of such a wake nobody tells this app (`system`).
+    pub(super) fn send_away_while_half_awake(&mut self) {
+        if !self.half_awake() {
+            return;
+        }
+        for link in self.open_links() {
+            let old = self.link_born.get(&link.id()).is_none_or(|t| t.elapsed() >= MOMENT);
+            if old && !self.under_way_with(&link.info().hello.id) {
+                link.close_saying(Some(ByeWhy::Asleep));
+            }
+        }
     }
 
     /// Those that didn't come back in time are shown as they are from now on.
@@ -463,23 +616,39 @@ impl Node {
     /// A link to it closed. Was that a goodbye (asleep, or closed there)?
     pub(super) fn note_closed(&mut self, id: &DeviceId, link: &Link) -> bool {
         let heard = Instant::now().checked_sub(link.quiet_for());
+        let alone = self.link_for(id).is_none();
         let lane = self.lanes.entry(id.clone()).or_default();
+        lane.past.push_back(link.info().name);
+        if lane.past.len() > PAST {
+            lane.past.pop_front();
+        }
         lane.heard = lane.heard.max(heard);
         lane.limit = Some(link.quiet_limit());
-        // An older version says goodbye without a reason, also when it quits.
-        lane.goodbye = match link.goodbye() {
-            Some(why) => why.is_some() || !link.info().can_move,
-            None => false,
-        };
-        let (goodbye, since) = (lane.goodbye, lane.heard.unwrap_or_else(Instant::now));
-        let shown = lane.off.is_none();
-        if self.link_for(id).is_none() {
+        // (only what it said: 0.6.0-beta.4 says bye without a reason whenever it closes a connection,
+        // and what a newer version may have for a reason isn't known here)
+        let mut said = link.goodbye().flatten().filter(|why| *why != ByeWhy::Other);
+        match said {
+            Some(why) => lane.went = Some((why, Instant::now())),
+            // (let in while it was closing: `CLOSING`)
+            None if alone => said = lane.went.filter(|(_, t)| t.elapsed() < CLOSING).map(|(why, _)| why),
+            None => {}
+        }
+        // (one that never got onto the screen: what it said before still stands)
+        let hidden = lane.hidden.is_some();
+        lane.goodbye = said.or(lane.goodbye.filter(|_| hidden));
+        if said.is_some() {
+            lane.before = false;
+        }
+        let (goodbye, since) = (said.is_some(), lane.heard.unwrap_or_else(Instant::now));
+        let shown = lane.off.is_none() && !hidden;
+        if alone {
             if let Some(lane) = self.lanes.get_mut(id) {
                 lane.dropped = (shown && !goodbye && lane.lasted()).then(Instant::now);
             }
             self.went_away(id, since);
             if goodbye {
                 self.went_with_goodbye(id);
+                self.store.set_went(id, said);
             }
         }
         goodbye
@@ -488,7 +657,9 @@ impl Node {
     /// Nothing heard from it on any link for this long, here or there (None:
     /// not since this app started).
     pub(super) fn silent_for(&self, id: &DeviceId) -> Option<Duration> {
-        let open = self.links.values().filter(|l| !l.is_closed() && &l.info().hello.id == id && self.link_trusted(l));
+        // (one that has closed counts until this core has read that it has, and why: in between
+        // the computer would look as if it hadn't been heard for hours, Mission 12 §5)
+        let open = self.links.values().filter(|l| &l.info().hello.id == id && self.link_trusted(l));
         let closed = self.lanes.get(id).and_then(|l| l.heard).map(|t| t.elapsed());
         let here = open.map(|l| l.quiet_for()).chain(closed).min();
         here.map(|here| here.max(self.quiet_there(id).unwrap_or_default()))
@@ -516,9 +687,93 @@ impl Node {
         (said.elapsed() < DEAF_FOR).then_some(quiet)
     }
 
+    /// Somebody pressed Disconnect there: that's why it isn't there, and nothing has to be waited for.
+    pub(super) fn left(&mut self, id: &DeviceId) {
+        self.lanes.entry(id.clone()).or_default().left = true;
+        self.reach.gone(id);
+        self.dirty = true;
+    }
+
+    /// What it said last, before this Ithmo was started.
+    pub(super) fn went_before(&mut self, id: &DeviceId, why: ByeWhy) {
+        let lane = self.lanes.entry(id.clone()).or_default();
+        (lane.goodbye, lane.before) = (Some(why), true);
+    }
+
     /// Its last word was goodbye: asleep, or closed there.
-    pub(super) fn said_goodbye(&self, id: &DeviceId) -> bool {
-        self.link_for(id).is_none() && self.lanes.get(id).is_some_and(|l| l.goodbye)
+    pub(super) fn said_goodbye(&self, id: &DeviceId) -> Option<ByeWhy> {
+        self.lanes.get(id).and_then(|l| l.goodbye).filter(|_| !self.seen(id))
+    }
+
+    /// There's a connection to it that answers, and it's more than a moment's (`STAYS`).
+    fn seen(&self, id: &DeviceId) -> bool {
+        self.link_for(id).is_some() && self.lanes.get(id).is_none_or(|l| l.hidden.is_none() && l.off.is_none())
+    }
+
+    /// It went before it was ever shown as there: nothing begins anew for it.
+    pub(super) fn went_unseen(&mut self, id: &DeviceId) -> bool {
+        self.lanes.get_mut(id).is_some_and(|l| l.hidden.take().is_some())
+    }
+
+    /// This computer is on another network than the one where the two last met,
+    /// and has been for long enough to have found it there too.
+    fn on_another_network(&self, id: &DeviceId) -> bool {
+        let now = Instant::now();
+        now.saturating_duration_since(self.networks.since()) >= LOOKED
+            && !self.seen(id)
+            && self.store.peer(id).is_some_and(|t| networks::last_met_elsewhere(&t.known, self.networks.place(now)))
+    }
+
+    /// Why it isn't there: this computer first (without a network it knows nothing of
+    /// any other), then the network (what it said last was said on the other one),
+    /// then what it said when it went. That counts until it has been seen again.
+    pub(super) fn why_away(&self, id: &DeviceId) -> WhyAway {
+        match self.said_goodbye(id) {
+            _ if self.offline() => WhyAway::Offline,
+            _ if self.on_another_network(id) => WhyAway::OtherNetwork,
+            _ if self.lanes.get(id).is_some_and(|l| l.left) => WhyAway::Disconnected,
+            Some(ByeWhy::Asleep) => WhyAway::Asleep,
+            Some(_) => WhyAway::Closed,
+            None => WhyAway::NotFound,
+        }
+    }
+
+    /// Every second: it's another reason than was shown last.
+    pub(super) fn look_at_why_away(&mut self) {
+        let away: Vec<(DeviceId, Option<WhyAway>)> =
+            self.store.peers().iter().map(|t| (t.id.clone(), self.reach_view(&t.id).map(|r| r.why))).collect();
+        for (id, why) in away {
+            let lane = self.lanes.entry(id).or_default();
+            if std::mem::replace(&mut lane.why, why) != why {
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// "Try again now" (Mission 12 §5): it's tried this moment, and whatever waits for it says so.
+    pub(super) fn try_now(&mut self, id: &DeviceId) {
+        let now = Instant::now();
+        self.show_now(id);
+        // (a connection that has gone quiet isn't given up for a while: "Reconnecting" is there before)
+        let away = self.transfers.iter().any(|t| &t.peer == id && t.active() && t.showing.shown().away());
+        let there = self.link_for(id).is_some() && self.online(id) && !away;
+        if there || !self.wants_link(id) || !self.effort.press(id, now) {
+            return;
+        }
+        self.reach.start(id, now);
+        for t in self.transfers.iter_mut().filter(|t| &t.peer == id && t.active()) {
+            t.showing.try_now(now);
+            t.trying = t.showing.tries(now);
+        }
+        self.dirty = true;
+        if let Some(name) = self.store.peer(id).map(|t| t.name.clone()) {
+            self.say("link", format!("Trying {name} now"), None, None);
+        }
+        // (one that has gone quiet is tried beside, as it always is)
+        if self.link_for(id).is_some() {
+            self.dial_beside(id, now);
+        }
+        self.reach_out();
     }
 
     /// What every transfer under way shows from now on.
@@ -542,11 +797,17 @@ impl Node {
                     silent,
                     // By the other side's own word it's silence there
                     limit: if self.quiet_there(&t.peer).is_some() { limit.min(silent) } else { limit },
-                    goodbye: self.said_goodbye(&t.peer),
+                    // (what it said before this Ithmo was started: only once it's been looked for)
+                    goodbye: self.said_goodbye(&t.peer).filter(|_| {
+                        self.lanes.get(&t.peer).is_none_or(|l| !l.before) || self.reach.is_unreachable(&t.peer)
+                    }),
+                    elsewhere: self.on_another_network(&t.peer),
                     offline,
                     bytes: t.moved_bytes(),
                     settled: matches!(t.phase, TransferPhase::Preparing | TransferPhase::Offered)
-                        || t.moved_bytes() >= t.total(),
+                        || t.moved_bytes() >= t.total()
+                        // (files come from the cloud first, here or there: Mission 12 §36)
+                        || t.from_cloud.comes(),
                 };
                 (t.tid, facts)
             })
@@ -562,6 +823,9 @@ impl Node {
             }
             let was = t.showing.shown();
             let shown = t.showing.look(&facts, now);
+            if std::mem::replace(&mut t.trying, t.showing.tries(now)) != t.trying {
+                self.dirty = true;
+            }
             if shown != was {
                 self.dirty = true;
                 self.say_shown(tid, was, shown);
@@ -589,9 +853,27 @@ impl Node {
                 None,
                 Some(Tone::Warn),
             ),
+            Shown::Looking => self.say(
+                "pause",
+                format!("{name} can’t be reached; it carries on when it’s back"),
+                Some(format!("at {pct} %")),
+                Some(Tone::Warn),
+            ),
             Shown::Asleep => self.say(
                 "pause",
-                format!("{name} is asleep, or {APP_NAME} was closed there; it carries on when it’s back"),
+                format!("{name} is asleep; it carries on when it’s back"),
+                Some(format!("at {pct} %")),
+                None,
+            ),
+            Shown::Closed => self.say(
+                "pause",
+                format!("{APP_NAME} was closed on {name}; it carries on when it’s back"),
+                Some(format!("at {pct} %")),
+                None,
+            ),
+            Shown::OtherNetwork => self.say(
+                "pause",
+                format!("{name} is on another network; it carries on once both are on the same one"),
                 Some(format!("at {pct} %")),
                 None,
             ),
@@ -642,7 +924,9 @@ impl Node {
         if lane.off.is_some() != off {
             lane.off = off.then(Instant::now);
             self.dirty = true;
-            if off {
+            if lane.hidden.is_some() {
+                // (it isn't shown as there at all)
+            } else if off {
                 self.reach.start(id, Instant::now());
             } else {
                 self.reach.connected(id);
@@ -774,15 +1058,8 @@ mod tests {
     }
 
     /// Both alive, nothing special.
-    const TWO: Two = Two {
-        here: ms(100),
-        there: Some(ms(100)),
-        since: ms(60_000),
-        alive: ms(1000),
-        settling: false,
-        busy: false,
-        better: true,
-    };
+    const TWO: Two =
+        Two { here: ms(100), there: Some(ms(100)), alive: ms(1000), settling: false, busy: false, better: true };
 
     #[test]
     fn a_silent_link_never_turns_away_the_one_that_works() {
@@ -791,20 +1068,21 @@ mod tests {
         assert_eq!(keep(Two { busy: true, better: false, here: ms(2100), ..TWO }), Keep::New);
         // …also when only the other side hears nothing (one direction is dead)
         assert_eq!(keep(Two { busy: true, there: Some(ms(2100)), ..TWO }), Keep::New);
-        // …or has given it up, or never got to know of it
-        assert_eq!(keep(Two { busy: true, there: None, ..TWO }), Keep::New);
+        // …or has given it up, or never got to know of it: once it's silent here too
+        assert_eq!(keep(Two { busy: true, there: None, here: ms(1000), ..TWO }), Keep::New);
     }
 
+    /// Mission 12 §35 (it replaces Mission 11 §2.5's "over there it's this one", which took the
+    /// connection over after a second): five Ithmos ran on one PC, and the newest took a 10 GB send away.
+    /// Said before "we talk here" was heard over there, it decides nothing either.
     #[test]
-    fn a_report_about_another_link_decides_nothing_while_the_one_in_use_is_new() {
-        // It was said before "we talk here" was heard over there
-        let new = Two { there: None, since: ms(40), ..TWO };
-        assert_eq!(keep(new), Keep::Wait);
-        assert_eq!(keep(Two { settling: true, busy: true, better: false, ..new }), Keep::Wait);
-        // One that has gone silent here too gives way at once
-        assert_eq!(keep(Two { here: ms(1000), ..new }), Keep::New);
-        // …and a second later "hasn't heard yet" is "doesn't hear it"
-        assert_eq!(keep(Two { since: ms(1000), ..new }), Keep::New);
+    fn what_another_program_says_takes_nothing_from_a_link_that_answers() {
+        for (busy, settling, better) in [(false, false, true), (true, false, true), (true, true, false)] {
+            let two = Two { busy, settling, better, there: None, ..TWO };
+            assert_eq!(keep(two), Keep::Wait);
+            assert_eq!(keep(Two { here: ms(999), ..two }), Keep::Wait, "alive");
+            assert_eq!(keep(Two { here: ms(1000), ..two }), Keep::New, "silent");
+        }
     }
 
     #[test]

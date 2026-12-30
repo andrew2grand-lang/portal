@@ -23,6 +23,7 @@ export const exceptions = [
     'Send to <computer> · Drop or click to choose',
     'Send to N computers · Drop or click to choose',
     'Settings, Received files · Change…',
+    'Received · Change…',
   ].map((key) => ({ key, on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' })),
   { key: 'Note “It wasn’t sent again” · Add files', on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' },
   ...['That couldn’t be shown', 'That file didn’t open'].map((title) => ({ key: `Note “${title}” · Open the folder`, on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with' })),
@@ -30,6 +31,11 @@ export const exceptions = [
   // The walk doesn't come by these at all, or only for a moment
   ...['Settings, General', 'Update <this computer>'].flatMap((place) =>
     ['Restart Ithmo to update', 'Update and restart Ithmo'].map((name) => ({ key: `${place} · ${name}`, rare: true, why: 'only a newer release brings it up, and it would put that in the place of the Ithmo that’s walked through' })),
+  ),
+  ...['iCloud', 'OneDrive'].map((cloud) => ({ key: `Downloading from ${cloud} · Send the rest`, rare: true, why: 'only a cloud that hasn’t answered for ten minutes brings it up' })),
+  // Mission 12 §36: GitHub's computers have no cloud of their own; the core's tests play one (tests/cloud.rs, cloud_windows.rs)
+  ...['Try again', 'Send the rest', 'Cancel', 'Show all N'].flatMap((name) =>
+    ['file', 'files'].map((what) => ({ key: `N ${what} didn’t come from ${process.platform === 'win32' ? 'OneDrive' : 'iCloud'} · ${name}`, rare: true, why: 'only a file that’s in the cloud and doesn’t come brings it up' })),
   ),
   ...['Try again', 'OK'].map((name) => ({ key: `Window · ${name}`, rare: true, why: 'only an update that couldn’t be installed brings it up' })),
 ]

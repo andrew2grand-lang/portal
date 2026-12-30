@@ -81,6 +81,7 @@ async fn a_ghost_link_opened_before_pairing_never_inherits_trust() {
             dir_count: 0,
             skipped: vec![],
             sender_role: Role::Both,
+            chosen: vec![],
         }))
         .await;
     tokio::time::sleep(Duration::from_millis(300)).await;

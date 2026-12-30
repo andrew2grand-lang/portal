@@ -45,6 +45,11 @@ export const underWay = (s: Session) => s.phase === 'transfer' || s.phase === 'p
 
 /** Somebody here has to answer it */
 const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
+/** A delivery that's done, and not put away yet */
+const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
+
+/** Who asks at the moment whether they may send something */
+export const askedNow = (w: World) => w.sessions.filter(asksHere).map((s) => s.id)
 
 /** Transfers this window shows (refused or declined ones are only news to the
     sender). Mission 08 §4.1, only what's moving: while anything is under way,
@@ -54,6 +59,10 @@ const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 export function shownSessions(w: World): Session[] {
   const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
   const going = all.filter(underWay)
+  // Received came over something, a page or a transfer that goes on: it's there until it's put away, or until somebody
+  // asks something meanwhile
+  const done = w.back && askedNow(w).every((id) => w.asked?.includes(id)) ? all.filter(arrived) : []
+  if (done.length) return done
   if (!going.length) return all
   const begun = going.filter((s) => !(s.late && s.phase === 'offer' && s.direction === 'out' && !s.unanswered))
   return begun.length ? begun : going
@@ -70,23 +79,40 @@ export function sending(w: World): boolean {
   return w.sessions.some((s) => s.direction === 'out' && underWay(s))
 }
 
+/** Something can go to it this moment. (One that was away shows as there once it has stayed for five
+    seconds; whoever presses something for it doesn't wait for that: Mission 12 §21) */
+export const canGet = (p: Pick<Peer, 'status' | 'arriving'>) => p.status === 'connected' || !!p.arriving
+/** …and what's on the screen says so only then. A Mac with its lid shut is awake for a moment every few minutes:
+    nothing to look at changes for that, or it flickers. Until then a key is grey, and can be pressed. */
+const showsAsThere = (p: Pick<Peer, 'status'>) => p.status === 'connected'
+
 /** The ticked devices: where the next files go now, which are busy with a
     transfer (connected this moment or not: it goes on by itself, and they go
-    with it or after it), and which aren't connected */
-export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
+    with it or after it), and which aren't connected. For what a press does; what's drawn: `shownTargets` */
+export function targets(w: World, can: (p: Peer) => boolean = canGet): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
   const free = chosen.filter((p) => !busyWith(w, p.id))
   return {
-    to: free.filter((p) => p.status === 'connected'),
+    to: free.filter(can),
     busy: chosen.filter((p) => busyWith(w, p.id)),
-    away: free.filter((p) => p.status !== 'connected'),
+    away: free.filter((p) => !can(p)),
   }
 }
+
+/** Who Send clipboard goes to: every ticked computer that's connected, busy or not. A copy doesn't wait for
+    a transfer, it goes in between (Mission 12, item 18) */
+export function clipTargets(w: World, can: (p: Peer) => boolean = canGet): { to: Peer[]; away: Peer[] } {
+  const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
+  return { to: chosen.filter(can), away: chosen.filter((p) => !can(p)) }
+}
+/** The same, as the screen says it */
+export const shownTargets = (w: World) => targets(w, showsAsThere)
+export const shownClipTargets = (w: World) => clipTargets(w, showsAsThere)
 
 /** The send list's title: "Ready to send" only when something can go now;
     else what the ticked computer is busy with (Mission 05 §1.5) */
 export function sendListTitle(w: World): string {
-  const { to, busy } = targets(w)
+  const { to, busy } = shownTargets(w)
   if (to.length || !busy.length) return 'Ready to send'
   if (busy.length > 1) return `Busy with ${names(busy.map((p) => p.name))}.`
   const p = busy[0]
@@ -117,6 +143,17 @@ export function screenName(w: World): string {
   return `${view}: ${shownSessions(w).slice(0, 4).map((s) => `${s.direction} ${s.phase}`).join(', ')}`
 }
 
+/** Deliveries that are done and not put away yet, on screen or not */
+export const receivedIds = (w: World) => w.sessions.filter(arrived).map((s) => s.id)
+
+/** …and a page is over them (Mission 12, item 10): Received is to be shown, whatever else is under way. Not in the
+    middle of a pairing */
+export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
+
+
+/** Is one of them on the screen now? */
+export const showsReceived = (w: World): boolean => ['session', 'sessions'].includes(viewFor(w)) && shownSessions(w).some(arrived)
+
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'
   if (w.panel) return w.panel
@@ -124,8 +161,9 @@ export function viewFor(w: World): ViewKind {
   const sessions = shownSessions(w)
   // Files collected for a send: their list shows, also while something arrives
   // (an offer waiting for an answer comes first). Never in place of a send
-  // that's under way: that one stays on screen until it ends (Mission 11 §3.1)
-  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w)) return 'idle'
+  // that's under way: that one stays on screen until it ends (Mission 11 §3.1), nor of
+  // Received that came over a page
+  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w) && !(w.back && sessions.length)) return 'idle'
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)
@@ -143,7 +181,7 @@ export function viewFor(w: World): ViewKind {
   switch (paired[0].status) {
     case 'connecting':
       return 'connecting'
-    // Mission 09 §4: asleep or off is the Send screen with "Waiting for
+    // Mission 09 §4: nobody there is the Send screen with "Waiting for
     // your computers" (one computer as for several)
     case 'unreachable':
       return 'idle'
