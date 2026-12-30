@@ -128,7 +128,7 @@ jobs:
           shared-key: windows
           save-if: false
       # Mission 11 §2.9: two cores with a network between them that fails like Wi-Fi.
-      # On its own: the cases measure tenths of a second. (Also when a test above
+      # On its own: the cases measure tenths of a second. (The two after it run also when it
       # failed: one bad test mustn't hide what the others say.)
       - name: The outage table (loopback)
         run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3

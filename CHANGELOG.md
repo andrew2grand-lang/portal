@@ -7,11 +7,12 @@ Each version's notes appear in the app's update notice ("What's new: …") and o
 - A send is never thrown away because a connection changes. When the other computer is gone, the screen comes to rest after ten seconds and says what Ithmo knows: "Asleep", "Ithmo is closed there", "On another network" or "Not found". "Try again now" tries at once.
 - "Sent" only when something went: "Sent 25 of 27" names the two that didn't, with the reason, on both computers.
 - Files that are only in iCloud, OneDrive or another cloud are downloaded first, all of them, with a bar of their own. Then they're sent.
-- Passwords copied from a browser stay on your computer, and "Not shared" says so every time, with "Send anyway". An old copy never goes over again by itself.
+- Passwords saved in your browser stay on your computer when you copy them (on a Mac: Chrome and Edge), and "Not shared" says so every time, with "Send anyway". One on a web page looks like any text, and goes. An old copy never goes over again by itself.
 - More than 50 files arrive in one folder, and it's said before. Choose the folder your files go to right where they arrive.
 - A pop-up says when a send or a delivery is complete, and Received comes up from every page.
-- Windows: "Add files" takes the folders you mark, too.
-- What you type on the Shelf is still there after any end of Ithmo. Its page has a key that makes it small again, and Clipboard's Recent opens and shows what's on the Shelf.
+- Windows: "Add files" takes the folders you mark, too. One picture file you copy goes over as a picture.
+- History: "Clear all" asks first, and can't be undone any more.
+- What you type on the Shelf is still there after any end of Ithmo (a private note isn't). Its page has a key that makes it small again, and Clipboard's Recent opens and shows what's on the Shelf.
 - A wide window keeps what you're about to send together in the middle, and your computers share the row.
 - An update keeps every setting and asks nothing again.
 

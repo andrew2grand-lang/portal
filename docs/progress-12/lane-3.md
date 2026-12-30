@@ -91,6 +91,25 @@ All seven were right. Red first, on the code as it was: 52205107542 and, for 6 a
 
 How point 7 was read: "the key is there as soon as there's a rest" holds once it says that it's taking its time. Before that nothing changes: a cloud that answers shows no such key.
 
+## The review of the whole (30 Dec, 3.1 to 3.8)
+
+3.1 to 3.7 were right. Red first, on the code as it was: 52768227403; 3.5 with enough files 52768949608 (1.1 s where 0.25 are allowed); the list after list 52770611823. Green on Linux and Windows: 52768692989, 52768697790 (`lib cloud join nothing_lost put_away resume received next proto`), 52768963543, 52768968570 (`lib`), 52770625854, 52770630658 (`evil_peer`).
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 3.1 after a Pause the cloud's step stays for the whole send | The step is forgotten with the list, when the send runs again, on both sides. Found with it: the pause would have been taken off twice from how long it took | `cloud`: `whats_here_after_a_pause_is_sent_without_a_word_of_the_cloud`, paused here and there; with the real beta.4 and beta.5: `old_version`, `a_pause_until_the_cloud_is_through_with_an_older_version` (@OLD9@) |
+| 3.2 a drop as a cloud file joins | What's missing of the send itself goes first and waits for nothing; then the joined ones are waited for, and nobody is asked about them | `cloud`: `a_drop_as_one_from_the_cloud_joins_holds_up_nothing` |
+| 3.3 memory | Lists only once it has begun (the sender says its list again then); at most 65,536 things, things that were on earlier lists, and numbers taken off (an offer has no limit of its own but the 4 MiB of a message, which is about that many); names only if they were offered; sums that never wrap. Also: more files left out than were offered end the transfer, since each was kept with its name | `evil_peer`: seven new cases, one for each |
+| 3.4 threads | At most 64 at once | `cloud`: `never_more_than_64_are_asked_for_at_once` |
+| 3.5 the window's view of many added files | A set first | `xfer.rs`: `many_that_joined_are_told_in_no_time`, 30,000 of them |
+| 3.6 `make_room` | It asks first whether anything's missing | By reading: one line moved. It has no test of its own; those of the kept transfers are green |
+| 3.7 a name in the made-up core | "House plan.pdf"; no test looked for the old one | `Done.test.tsx`, `overlap`: unchanged |
+| 3.8 Google Drive on Windows | To know, see below; no code changed | |
+
+**3.8, to know:** Microsoft says what the three attributes mean (offline; recall on open; recall on data access) and that a program that syncs with Windows' own cloud files sets them. Google's pages say only that streamed files are kept in the cloud and fetched when they're opened, on a drive of their own (usually G:); they say nothing about attributes. One measurement by somebody else: on that drive (it says FAT32) a file marked "Online only" had none of the three, just like one that was there; its author adds that Google's cache may still have held it. So most likely Ithmo doesn't know them as cloud files on Windows: no line before sending, no step, and each is read slowly when its turn comes, as in beta.5. Nothing is lost by it. Not tried on a real computer. Sources: learn.microsoft.com/windows/win32/fileio/file-attribute-constants; support.google.com/drive/answer/13401938 and /16631477; github.com/randyjreid/gramps-agent-data-entry/issues/365.
+
+Seen, and left as it was (not in the decisions): a computer that asks again and again to take something off is answered with the whole list each time. The list is this computer's own, at most 256 answers wait on a connection, and what doesn't fit is dropped.
+
 ## Red checks, and what they were
 
 - **The walk of 5836b61** (e2e 52154110597, both systems): "History: × and the right mouse button": nobody's code. Only some parts were walked, `history` without `recent`, and `seventh.txt` is sent in `recent`. Written down in `e2e/smoke.mjs`.
