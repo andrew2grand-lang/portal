@@ -17,9 +17,10 @@ pub fn asleep_so_far() -> Duration {
 mod imp {
     use std::time::Duration;
 
-    #[cfg(target_os = "macos")]
+    // (phones are of the same two families: portal-core has to build for them)
+    #[cfg(target_vendor = "apple")]
     const CLOCKS: (libc::clockid_t, libc::clockid_t) = (libc::CLOCK_MONOTONIC_RAW, libc::CLOCK_UPTIME_RAW);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     const CLOCKS: (libc::clockid_t, libc::clockid_t) = (libc::CLOCK_BOOTTIME, libc::CLOCK_MONOTONIC);
 
     fn read(clock: libc::clockid_t) -> Option<Duration> {
