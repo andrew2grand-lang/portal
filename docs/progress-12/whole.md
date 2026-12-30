@@ -220,7 +220,7 @@ there (52210645271); **W** the walk through the real app on Windows and Linux (5
 | §5 | Do | 36, 37, 17 in one honest sentence | `whats_taken_off_hides_nothing…`, `an_added_one…`; pop-up and History by the same list | met |
 | §5 | Do | 23 and 24: one pill | `not_shared_five_times…`, `five_private_copies…`, C | met |
 | §5 | Do | 18 and 35 | `send_clipboard_arrives_while_a_large_transfer_goes_on` (same connection, rate), C, M | met |
-| §5 | Do | 3 and doing nothing | Windows 0.18 % (52150048436); a Mac never measured (lane 4 says so) | met on Windows: 0.18 % (52150048436); on a Mac see the last round in `docs/PROGRESS.md` |
+| §5 | Do | 3 and doing nothing | Windows 0.18 % (52150048436); a Mac never measured (lane 4 says so) | met: ten minutes each, 0.18 % of a processor on Windows (52150048436), 0.15 % on a Mac where beta.5 took 0.16 % (52811424169); 0.5 % are allowed |
 | §5 | Do | new words and beta.4/5 | `from_the_cloud_first_with_an_older_version`, `why_one_stayed…`, both tags: C (Windows), and on the Mac in 52210645271 | met |
 | §5 | Do | 27 and the update | `Shelf.test.tsx`, `a_note_that_is_not_kept_holds_an_update…` | met |
 | §5 | Do | 32 and the updater (45): only a person's start brings the window | `launch.mjs` "first start of a new version… / next login is quiet again", "starts itself again": W | met |
