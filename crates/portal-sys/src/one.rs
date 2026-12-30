@@ -176,7 +176,10 @@ mod imp {
             HOW => say(Asked::How),
             WM_COPYDATA => {
                 // SAFETY: with this message Windows hands over a COPYDATASTRUCT that lives until it's answered.
-                let what = unsafe { &*(l.0 as *const COPYDATASTRUCT) };
+                // (Another program may send it with nothing at all.)
+                let Some(what) = (unsafe { (l.0 as *const COPYDATASTRUCT).as_ref() }) else {
+                    return LRESULT(0);
+                };
                 if what.dwData != OPEN || what.lpData.is_null() {
                     return LRESULT(0);
                 }

@@ -1862,13 +1862,11 @@
   overflow-wrap: anywhere;
 }
 .recentLine,
-.recentWhen,
-.historyGone {
+.recentWhen {
   color: var(--text-2);
   font-size: var(--text-meta);
 }
-.recentWhen,
-.historyGone {
+.recentWhen {
   flex: none;
 }
 
