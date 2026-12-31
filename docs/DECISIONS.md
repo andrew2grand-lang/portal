@@ -765,3 +765,4 @@ One line each: what and why. Newest at the bottom. Decisions given in the brief 
 | 781 | 2026-12-30 | **What stopped or didn't go is said on every page, as a note with Open**, unless its own screen is there (§11) | Success was said and failure wasn't |
 | 782 | 2026-12-30 | **"Finishing…" waits for the bar, and the bar reaches its end:** news that says the same doesn't start its glide anew | It stood there with a quarter of the bar empty; the core repeats its news ten times a second |
 | 783 | 2026-12-30 | **Send grows with the computer's name up to a row of 720 px, then the name is cut in its middle** (§6) | From 15 letters on the words ran out of the key |
+| 784 | 2026-12-31 | **0.6.0-beta.6 is released** | The owner's yes, after Mission 12's last full round was green on Windows, Linux and GitHub's Macs |
