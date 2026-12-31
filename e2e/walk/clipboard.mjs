@@ -207,9 +207,11 @@ export async function clipboard(t) {
         console.log(`  (Finder was in front already for ${finder() - late} of the eight)`)
         if (finder() === late) throw new Error('Chrome was still in front each time: nothing is shown by that')
         // A real screenshot to the clipboard (Ctrl+Shift+Cmd+4) with Chrome in front: that's no password
+        const so = log().length
         await system.shootsWithInFront('Google Chrome')
         await until('a screenshot goes by itself', async () => (await theirs())?.image > 0, 8000)
-        if (!log().includes('app com.google.chrome')) throw new Error('Chrome wasn’t in front: nothing is shown by that')
+        const read = log().slice(so).split('\n').filter((l) => l.includes('clipread'))
+        if (!read.some((l) => /app com\.google\.chrome;/i.test(l))) throw new Error(`Chrome wasn’t in front, nothing is shown by that: ${read.join(' | ')}`)
       } finally {
         chrome.kill()
         await t.front()
