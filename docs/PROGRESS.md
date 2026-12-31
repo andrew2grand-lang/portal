@@ -13,7 +13,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
    **GitHub's Macs, the third run (52811414234, `c78a1547`):** green: starts and ends on the newest macOS and on 15, the long outages beside the real beta.4 and beta.5, the app as it's installed, the scanner, the outage table, the real clipboard, exFAT and FAT. The walk: 356 right, 1 not (the test's, table below). The window: 23 of 24 steps (the test's). The core: 1,172 right, 2 not (the test's), and the table of the core's answers didn't build (mended in `a21312eb`). macOS 15's core: GitHub had no Mac. **Nothing in Ithmo was wrong but the two names for phones.** What was red runs again on `a21312eb`: 52827476262 (core, app and macOS 15), 52826276049 (the walk's pop-up part). Since `c78a1547` only tests, documents and those two names have changed.
 
-**The way back in (30 Dec, 21:40): Mission 12 is on `main`, version 0.6.0-beta.6, and NOT released: that's the owner's word** (`docs/RELEASING.md`: tag `v0.6.0-beta.6`; no tag, release or push to the downloads repo before it).
+**The way back in (31 Dec): 0.6.0-beta.6 is released.** The owner's yes; tag `v0.6.0-beta.6` on `37d3f15b`, release run 52939906037, published from this Mac on 31 Dec 2026, 09:50 GMT, as a pre-release (no `RELEASES_TOKEN`). Checked from outside: the beta feed says 0.6.0-beta.6, both packages can be fetched, signed with `DB69BAFD0114E17E`, checksums right. **Next: the owner's test round** (`docs/MANUAL-TESTS.md`, top), and his answers under "Needs the owner".
 
 1. **What's in it:** all 45 items of the brief, line by line in `docs/progress-12/whole.md` (223 lines; 5 "partly", each with its reason); decisions 718 to 783; the lanes' files `docs/progress-12/`.
 2. **What was green, and where** (`c78a1547`, and after it only tests, documents and two names for phones):
@@ -32,7 +32,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
    | What doing nothing costs on a Mac | 52811424169: 0.15 % (beta.5: 0.16 %) |
 
 3. **Not tried, because it can't be here:** the update inside the app from the real beta.5 (his step 1), and what stands under "Can't be tried here" below.
-4. **After his yes:** tag, release run, publish, then his test round (`docs/MANUAL-TESTS.md`, top). Steps 5, 7 and 10 want beta.6 on this Mac too: that needs his OK for a build here.
+4. **For the test round:** steps 5, 7 and 10 want beta.6 on this Mac too: that needs his OK for a build here.
 5. **Item 2 stays open:** whether Ithmo's own tries make a Mac silent for 20 s. GitHub's Mac didn't let the test ask at all ("no route to host" from the first try on), so that was no answer. The change built for it stays out (local branch `mission-12-asks-first`).
 
 **What was open and serious at the first pause (27 Dec, 23:22), and what it was:**
@@ -174,7 +174,7 @@ Nothing here holds the beta up: the safest choice is built each time.
 
 **Can't be tried here, so it's in your test round:** a Mac with its lid shut, a real drop of the Wi-Fi, iCloud and OneDrive with real files, the password keys in Edge and Chrome, Wispr Flow, the end of a real Windows session, a phone's folder in "Add files".
 
-**To delete, only when you say so:** the lanes' worktrees in `.claude/worktrees/` with their build folders (`target/lanes`, about 35 GB), the review's worktrees among them, and the side branches on GitHub (`mission-12-*-try*`, `-red*`, `-rare*`, `-speed*`, `-macs-*`, `-all-walk`, `-files-runs`, `-window-frames-*` and such).
+**Cleaned up on 31 Dec, on your word:** on this Mac `target/debug`, `target/lanes`, the build folders for other systems, all 24 worktrees and the helpers' temporary files, about 90 GB. Every branch is still there. (A path like `.claude/worktrees/m12-…` in older notes is gone; the work is in the branch of that name, and in `main`.) **Still there, only when you say so:** the side branches on GitHub (`mission-12-*-try*`, `-red*`, `-rare*`, `-speed*`, `-macs-*`, `-all-walk` and such); they take no room on this Mac.
 
 # Mission 11: bulletproof
 
