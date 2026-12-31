@@ -368,7 +368,7 @@ mod tests {
             }
             let Read::Contents { contents, beside, .. } = read_from(&own.0, false) else { panic!("words") };
             let held = |app: &str| {
-                browser::held_back(browser::Made::Near(Some(app)), &beside, contents.text.as_deref()).is_some()
+                browser::held_back(browser::Made::Near(Some(app)), &beside, contents.text.as_deref(), false).is_some()
             };
             (beside.page.clone(), held("com.google.Chrome"), held("com.apple.TextEdit"))
         };
