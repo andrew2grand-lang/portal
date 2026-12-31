@@ -193,6 +193,11 @@ const can = {
     programs.byName(to).frontmost = true
     return {}
   },
+  'to the front'({ name }) {
+    Application('System Events').processes.byName(name).frontmost = true
+    delay(0.9)
+    return {}
+  },
   folders() {
     const finder = Application('Finder')
     const path = (item) => decodeURIComponent(item.url().replace(/^file:\/\//, '')).replace(/\/$/, '')

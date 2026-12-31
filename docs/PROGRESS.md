@@ -13,6 +13,8 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
    **GitHub's Macs, the third run (52811414234, `c78a1547`):** green: starts and ends on the newest macOS and on 15, the long outages beside the real beta.4 and beta.5, the app as it's installed, the scanner, the outage table, the real clipboard, exFAT and FAT. The walk: 356 right, 1 not (the test's, table below). The window: 23 of 24 steps (the test's). The core: 1,172 right, 2 not (the test's), and the table of the core's answers didn't build (mended in `a21312eb`). macOS 15's core: GitHub had no Mac. **Nothing in Ithmo was wrong but the two names for phones.** What was red runs again on `a21312eb`: 52827476262 (core, app and macOS 15), 52826276049 (the walk's pop-up part). Since `c78a1547` only tests, documents and those two names have changed.
 
+**For the next version (not released, no date):** a screenshot or Web capture with a browser in front goes by itself (785; the owner's find in beta.6), on `next-screenshots` until it's green, then `main`. Later: pictures on the Shelf (788).
+
 **The way back in (31 Dec): 0.6.0-beta.6 is released.** The owner's yes; tag `v0.6.0-beta.6` on `37d3f15b`, release run 52939906037, published from this Mac on 31 Dec 2026, 09:50 GMT, as a pre-release (no `RELEASES_TOKEN`). Checked from outside: the beta feed says 0.6.0-beta.6, both packages can be fetched, signed with `DB69BAFD0114E17E`, checksums right. **Next: the owner's test round** (`docs/MANUAL-TESTS.md`, top), and his answers under "Needs the owner".
 
 1. **What's in it:** all 45 items of the brief, line by line in `docs/progress-12/whole.md` (223 lines; 5 "partly", each with its reason); decisions 718 to 783; the lanes' files `docs/progress-12/`.
@@ -155,11 +157,9 @@ GitHub's Windows, Mac and Linux. What no test can hold is on the owner's short l
 
 Nothing here holds the beta up: the safest choice is built each time.
 
+**Decided on 31 Dec** (DECISIONS 785 to 788): pictures from a browser go by themselves, but for those from its own pages; Desktop, Documents, Downloads and iCloud Drive stay as they are; "Disconnected" stays; the Shelf keeps pictures in a later version.
+
 **To decide, whenever you like:**
-- **Pictures a browser takes itself** (Edge's Web capture) say "Not shared" now, because they come without a page, as a password does. One press sends them. Should they go by themselves?
-- **A picture copied in Desktop, Documents, Downloads or iCloud Drive on a Mac:** macOS asks before an app may read there. Ithmo doesn't bring that question up by itself; it says "Not synced" with "Send it now", and after that press they go by themselves from there. Should Ithmo ask once, at a moment of its own?
-- **The Shelf keeps only text,** so pictures in Clipboard's Recent have no bookmark, though the drawing shows one. Should it keep pictures one day?
-- **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
 - **Four things of the look,** as they were in beta.5 or as built, none of them broken: a switch that's off in dark looks dead (its knob hardly stands out from its track); Copy on a Shelf note is grey until your change is saved, your drawing 04 shows it live; in a wide window, files that wait while nobody's there keep the older, narrow column (picture on this Mac: `docs/design-refs-12/work/final/s34/pics2/waitf-1274-dark.png`), and Settings' title and Done stand at the window's edges.
 
 **To know:**

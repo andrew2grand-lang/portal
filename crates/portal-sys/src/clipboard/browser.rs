@@ -89,7 +89,7 @@ const NO_PAGE: &str = "copied in the browser’s own window";
 const NO_APP: &str = "copied before Ithmo looked";
 /// A browser that names its pages, but not for everything that's copied from one.
 const UNSAID: &str = "copied where no page is named";
-/// Without words: a browser's own picture (Edge's Web capture). A password is none.
+/// A picture from such a page. (One without a page goes: `held_back`.)
 const PICTURE: &str = "a picture that isn’t from a web page";
 
 /// Who made a copy, as far as that's known.
@@ -125,12 +125,15 @@ pub struct Beside {
 /// for the log, which never say more than the kind of page.
 ///
 /// In doubt it stays: that costs one press on Send anyway, and the other way
-/// round a password is given away.
-pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<String> {
+/// round a password is given away. **But a password is words.** `picture`: it's
+/// a picture and nothing else, and then only a page of the browser's own keeps it
+/// here. (On a Mac a screenshot says nothing of itself, only which app is in
+/// front: beta.6 held back every one that was made over a browser.)
+pub fn held_back(made: Made, beside: &Beside, text: Option<&str>, picture: bool) -> Option<String> {
     let page = beside.page.as_deref();
     let app = made.app().unwrap_or_default().to_ascii_lowercase();
     let own_page = |page: &str| {
-        let what = if text.is_none() { PICTURE } else { OWN_PAGE };
+        let what = if picture { PICTURE } else { OWN_PAGE };
         Some(format!("{what}, {page}"))
     };
     let browser = is_one(&app);
@@ -145,11 +148,9 @@ pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<Stri
         Some("https:" | "http:" | "file:" | "read:" | "pdf:") => None,
         Some(page) if matches!(made, Made::In(_)) || BROWSER_PAGES.contains(&page) => own_page(page),
         Some(_) => None,
-        // Nothing says where it's from: a link from the address bar, or a password
-        None if beside.native || text.is_some_and(is_web_address) => None,
-        // (measured: Firefox says no page for a picture from one)
-        None if LIKE_FIREFOX.contains(&&*app) => text.map(|_| UNSAID.to_owned()),
-        None => Some(if text.is_none() { PICTURE } else { NO_PAGE }.to_owned()),
+        // Nothing says where it's from: a screenshot, a link from the address bar, or a password
+        None if picture || beside.native || text.is_some_and(is_web_address) => None,
+        None => Some(if LIKE_FIREFOX.contains(&&*app) { UNSAID } else { NO_PAGE }.to_owned()),
     }
 }
 
@@ -238,7 +239,24 @@ mod tests {
     }
 
     fn held_back(app: Option<&str>, page: Option<&str>, text: Option<&str>) -> Option<String> {
-        super::held_back(made(app), &Beside { page: page.map(Into::into), native: false }, text)
+        // (no words: it's a picture)
+        super::held_back(made(app), &Beside { page: page.map(Into::into), native: false }, text, text.is_none())
+    }
+
+    /// The rule is for passwords, and those are words (the owner, 31 December): a screenshot with a browser in front,
+    /// Edge's own Web capture. From a page of the browser's own a picture stays, too.
+    #[test]
+    fn a_picture_goes_unless_its_from_a_page_of_the_browsers_own() {
+        for app in [CHROME, EDGE, Some("com.microsoft.edgemac"), Some("com.brave.Browser"), Some("firefox.exe")] {
+            assert_eq!(held_back(app, None, None), None, "{app:?}");
+            assert_eq!(held_back(app, Some("https:"), None), None, "{app:?}");
+        }
+        for page in ["edge:", "chrome:", "brave:", "chrome-extension:", "about:"] {
+            assert!(held_back(EDGE, Some(page), None).is_some_and(|m| of_a_picture(&m)), "{page}");
+        }
+        // Neither words nor a picture (formatted words alone): in doubt it stays
+        let bare = Beside::default();
+        assert_eq!(super::held_back(made(CHROME), &bare, None, false).as_deref(), Some(NO_PAGE));
     }
 
     /// Every way a copy left a browser in the owner's logs of 7 to 26 December.
@@ -283,7 +301,6 @@ mod tests {
         ] {
             assert!(!goes(not_one), "{not_one}");
         }
-        assert!(held_back(CHROME, None, None).is_some(), "a copy without words says nothing for itself");
     }
 
     #[test]
@@ -346,10 +363,10 @@ mod tests {
     #[test]
     fn words_from_a_macs_own_apps_go_though_a_browser_is_in_front_by_then() {
         let native = Beside { page: None, native: true };
-        assert_eq!(super::held_back(Made::Near(CHROME), &native, PASSWORD), None);
+        assert_eq!(super::held_back(Made::Near(CHROME), &native, PASSWORD, false), None);
         let page = Beside { page: Some("chrome:".into()), native: true };
         assert!(
-            super::held_back(Made::Near(CHROME), &page, PASSWORD).is_some(),
+            super::held_back(Made::Near(CHROME), &page, PASSWORD, false).is_some(),
             "but never what a browser's own page says it's from"
         );
         // Nor words from an app whose pages are of a kind that no browser has
@@ -363,7 +380,7 @@ mod tests {
     #[test]
     fn of_a_copy_from_before_ithmo_looked_only_whats_beside_it_tells() {
         let of = |page: Option<&str>, native, text| {
-            super::held_back(Made::Before, &Beside { page: page.map(Into::into), native }, text)
+            super::held_back(Made::Before, &Beside { page: page.map(Into::into), native }, text, text.is_none())
         };
         assert_eq!(of(None, false, PASSWORD).as_deref(), Some("copied before Ithmo looked"));
         assert!(guessed(&of(None, false, PASSWORD).unwrap()));
@@ -426,7 +443,6 @@ mod tests {
         assert!(!guessed("org.nspasteboard.ConcealedType") && !guessed("copied in com.apple.Passwords"));
         // Of a picture nobody says that it's a password, and Firefox doesn't say where an address was copied
         for (app, page, text, marker) in [
-            (EDGE, None, None, "a picture that isn’t from a web page"),
             (EDGE, Some("edge:"), None, "a picture that isn’t from a web page, edge:"),
             (Some("firefox.exe"), None, PASSWORD, "copied where no page is named"),
         ] {

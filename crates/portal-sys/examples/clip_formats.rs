@@ -32,7 +32,7 @@ fn line(count: Option<(u64, Option<Duration>)>) -> String {
             {
                 use portal_sys::clipboard::browser::{Made, held_back};
                 let made = if cfg!(windows) { Made::In(app.as_deref()) } else { Made::Near(app.as_deref()) };
-                held_back(made, &beside, contents.text.as_deref())
+                held_back(made, &beside, contents.text.as_deref(), contents.only_a_picture())
             }
             .map_or("contents".into(), |why| format!("held back: {why}"))
         }

@@ -64,6 +64,11 @@ pub struct Contents {
 }
 
 impl Contents {
+    /// A picture, and no words with it: a screenshot, say. (`browser::held_back`)
+    pub fn only_a_picture(&self) -> bool {
+        self.png.is_some() && self.text.as_deref().is_none_or(|t| t.trim().is_empty())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.text.as_deref().is_none_or(str::is_empty)
             && self.rtf.is_none()
