@@ -238,6 +238,11 @@ async function macos(first) {
     copy: (what) => ask('copy', what),
     /** Copied in a browser's own window (it has to be running), and on to Finder within a tenth of a second */
     copyAndGoOn: (text, from) => ask('copy and go on', { text, from, to: 'Finder' }),
+    /** A piece of the screen onto the clipboard, as Ctrl+Shift+Cmd+4 does it, with this program in front */
+    shootsWithInFront: async (name) => {
+      await ask('to the front', { name })
+      await run('screencapture', ['-c', '-x', '-R', '40,40,200,150'])
+    },
     folders: async () => (await ask('folders')).folders,
     selected: async () => real((await ask('folders')).selected),
     closeFolders: () => ask('close folders'),

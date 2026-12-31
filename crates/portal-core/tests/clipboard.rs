@@ -699,6 +699,34 @@ async fn links_and_what_is_copied_from_web_pages_go_as_before() {
     assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say about any of them");
 }
 
+/// The rule is for passwords, and those are words (the owner, 31 December). A screenshot to the clipboard with a
+/// browser in front says nothing of itself on a Mac, only which app is in front: beta.6 held every one of them back.
+/// Edge's own Web capture goes as well; what's from a page of the browser's own waits, a picture too.
+#[tokio::test]
+async fn a_picture_goes_by_itself_whichever_browser_is_in_front() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    let _ = mac.drain_logs_keeping(|_| true);
+    let shot = |n| Contents { png: Some(png_of(n)), ..Default::default() };
+    for (n, app, name) in
+        [(8, "com.google.Chrome", "Chrome"), (9, "com.microsoft.edgemac", "Edge"), (10, "msedge.exe", "Edge")]
+    {
+        mac_clip.set_front(Some(app), Some(name));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        mac_clip.copy_from_page(shot(n), None);
+        arrives(&pc_clip, holds(&shot(n))).await;
+    }
+    assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say about any of them");
+
+    for (n, page) in [(11, "edge:"), (12, "chrome:")] {
+        mac_clip.copy_from_page(shot(n), Some(page));
+        tokio::time::sleep(Duration::from_millis(2600)).await;
+        assert!(holds(&shot(10))(&pc_clip.current()), "{page}: it went across");
+        let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+        assert!(matches!(news[..], [News::NotShared { guessed: Some(clip::Guess::Picture), .. }]), "{news:?}");
+    }
+}
+
 /// §1.1.3: every path that reads the clipboard to send it goes through the
 /// one gate: the watcher, its retry while another app holds the clipboard,
 /// and Send clipboard (window, tray and shortcut share it).
