@@ -922,11 +922,7 @@ pub fn gate(read: Read, made: browser::Made) -> Read {
     let Read::Contents { ours: false, contents, beside } = &read else { return read };
     let marker = match made.app() {
         Some(app) if private_app(app) => Some(format!("copied in {app}")),
-        _ => {
-            let words = contents.text.as_deref();
-            let picture = contents.png.is_some() && words.is_none_or(|t| t.trim().is_empty());
-            browser::held_back(made, beside, words, picture)
-        }
+        _ => browser::held_back(made, beside, contents.text.as_deref(), contents.only_a_picture()),
     };
     match marker {
         Some(marker) => Read::Private { marker, source: made.app().map(Into::into) },
