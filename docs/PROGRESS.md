@@ -13,7 +13,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
    **GitHub's Macs, the third run (52811414234, `c78a1547`):** green: starts and ends on the newest macOS and on 15, the long outages beside the real beta.4 and beta.5, the app as it's installed, the scanner, the outage table, the real clipboard, exFAT and FAT. The walk: 356 right, 1 not (the test's, table below). The window: 23 of 24 steps (the test's). The core: 1,172 right, 2 not (the test's), and the table of the core's answers didn't build (mended in `a21312eb`). macOS 15's core: GitHub had no Mac. **Nothing in Ithmo was wrong but the two names for phones.** What was red runs again on `a21312eb`: 52827476262 (core, app and macOS 15), 52826276049 (the walk's pop-up part). Since `c78a1547` only tests, documents and those two names have changed.
 
-**For the next version (not released, no date):** a screenshot or Web capture with a browser in front goes by itself (785; the owner's find in beta.6), on `next-screenshots` until it's green, then `main`. Later: pictures on the Shelf (788).
+**For the next version (not released, no date):** a screenshot or Web capture with a browser in front goes by itself (785; the owner's find in beta.6). On `main` since 31 Dec: red on beta.6's code (52945978376; on a real Mac 52945982408), green with it (52947971241; a real screenshot over a real Chrome on GitHub's Mac, 52948494467). Later: pictures on the Shelf (788).
 
 **The way back in (31 Dec): 0.6.0-beta.6 is released.** The owner's yes; tag `v0.6.0-beta.6` on `37d3f15b`, release run 52939906037, published from this Mac on 31 Dec 2026, 09:50 GMT, as a pre-release (no `RELEASES_TOKEN`). Checked from outside: the beta feed says 0.6.0-beta.6, both packages can be fetched, signed with `DB69BAFD0114E17E`, checksums right. **Next: the owner's test round** (`docs/MANUAL-TESTS.md`, top), and his answers under "Needs the owner".
 
@@ -34,7 +34,7 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
    | What doing nothing costs on a Mac | 52811424169: 0.15 % (beta.5: 0.16 %) |
 
 3. **Not tried, because it can't be here:** the update inside the app from the real beta.5 (his step 1), and what stands under "Can't be tried here" below.
-4. **For the test round:** steps 5, 7 and 10 want beta.6 on this Mac too: that needs his OK for a build here.
+4. **The test round has begun.** This Mac has beta.6 since 31 Dec, 11:34: built here from the tag, on his yes, the app alone without a disk image (`tauri build --no-bundle`, then `tauri bundle --bundles app` once he had quit Ithmo). No alert, no file removed.
 5. **Item 2 stays open:** whether Ithmo's own tries make a Mac silent for 20 s. GitHub's Mac didn't let the test ask at all ("no route to host" from the first try on), so that was no answer. The change built for it stays out (local branch `mission-12-asks-first`).
 
 **What was open and serious at the first pause (27 Dec, 23:22), and what it was:**
