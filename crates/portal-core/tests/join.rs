@@ -70,7 +70,7 @@ impl Two {
     async fn film(&mut self) -> TransferId {
         let film = self.file("film.mov", 24 * MB);
         self.mac.core.send(&self.pc.id().await, vec![film]).await.unwrap();
-        self.pc.wait_for("4 MB", |s| s.transfer().is_some_and(|t| t.bytes >= 4 * MB as u64)).await;
+        self.pc.wait_for_within(LONG, "4 MB", |s| s.transfer().is_some_and(|t| t.bytes >= 4 * MB as u64)).await;
         view(&self.mac.core.snapshot().await.unwrap()).id
     }
 
@@ -529,15 +529,15 @@ async fn cancelled(by_the_receiver: bool, after_they_joined: bool) {
     let tid = two.film().await;
     two.add(vec![two.file("a.bin", 6 * MB), two.file("b.bin", 6 * MB)]).await;
     let at = if after_they_joined { 27 * MB } else { 8 * MB };
-    two.pc.wait_for("so far", |s| view(s).bytes >= at as u64).await;
+    two.pc.wait_for_within(LONG, "so far", |s| view(s).bytes >= at as u64).await;
     if by_the_receiver {
         two.pc.core.cancel(tid).await
     } else {
         two.mac.core.cancel(tid).await
     }
     let over = |s: &Snapshot| view(s).phase == TransferPhase::Cancelled && s.next.is_empty();
-    two.mac.wait_for("cancelled", over).await;
-    two.pc.wait_for("cancelled there", over).await;
+    two.mac.wait_for_within(LONG, "cancelled", over).await;
+    two.pc.wait_for_within(LONG, "cancelled there", over).await;
     common::assert_nothing_partial(&two.pc.received()).await;
     tokio::time::sleep(1200 * MS).await;
     let s = two.pc.core.snapshot().await.unwrap();
@@ -579,14 +579,20 @@ async fn added_at_the_very_end_all_arrive_once() {
 
 /// Added, and taken off again with × while they're still being listed, when everything else
 /// is out already and the send only waits to hear about them (Mission 11 §13).
+///
+/// It has ended long before the list would have been there: so it's the × that ended it. How long that takes isn't
+/// asked more closely. The PC puts a film on its disk for good before it says that it has it, and beside the other
+/// tests here that took GitHub's Windows up to 5.5 s (3 s were allowed once: red on the commit of beta.6).
 #[tokio::test]
 async fn taken_back_while_theyre_listed_at_the_end_the_send_still_ends() {
+    let lists_for = Duration::from_secs(20);
     let on_mac = |c: &mut Config| {
         slow(c);
-        c.fault_plan_delay = Some(6000 * MS);
+        c.fault_plan_delay = Some(lists_for);
     };
     let mut two = Two::with(on_mac, |_| {}).await;
     two.film().await;
+    let added = std::time::Instant::now();
     two.add(vec![two.file("notes.txt", 5000)]).await;
     let s = two.mac.wait_for("waiting", |s| s.next.len() == 1).await;
     let all_out = |s: &Snapshot| view(s).bytes >= 24 * MB as u64;
@@ -594,8 +600,10 @@ async fn taken_back_while_theyre_listed_at_the_end_the_send_still_ends() {
     tokio::time::sleep(300 * MS).await;
     assert!(!done(&two.pc.core.snapshot().await.unwrap()), "it waits for the list");
     two.mac.core.unqueue_next(s.next[0].id).await;
-    two.mac.wait_for_within(Duration::from_secs(3), "sent", done).await;
-    two.pc.wait_for_within(Duration::from_secs(3), "received", done).await;
+    two.mac.wait_for_within(LONG, "sent", done).await;
+    let ended = added.elapsed();
+    assert!(ended < lists_for - Duration::from_secs(2), "it waited for the list all the same: {ended:?}");
+    two.pc.wait_for_within(LONG, "received", done).await;
     two.arrived(&["film.mov"]);
 }
 
