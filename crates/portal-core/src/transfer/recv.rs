@@ -1035,6 +1035,7 @@ fn writer(
                 // Flush big files to disk before they're moved into place; for
                 // thousands of small files a sync each would dominate the time.
                 if file.metadata().map(|m| m.len() >= 8 * 1024 * 1024).unwrap_or(false) {
+                    std::thread::sleep(std::time::Duration::from_secs(5)); // TRIAL: a slow disk
                     flushed(file.sync_data(), &path)?;
                 } else {
                     unsynced.push(path.clone());
